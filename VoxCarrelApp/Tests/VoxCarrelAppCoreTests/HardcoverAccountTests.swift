@@ -64,7 +64,8 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
             return URL(string: "http://127.0.0.1:\(port)/hardcover/callback?code=C0DE&state=\(state)&iss=https%3A%2F%2Fapi.hardcover.app")
         }
         h.audible.answer("/oauth2/token", with: ["access_token": "hc_at_one", "refresh_token": "hc_rt_one", "expires_in": 604_800])
-        h.audible.answer("/v1/graphql", with: ["data": ["me": [["id": 77, "username": "ann"]]]])
+        h.audible.answer(bodyContaining: "query Me", with: ["data": ["me": [["id": 77, "username": "ann"]]]])
+        h.audible.answer(bodyContaining: "query Library", with: ["data": ["user_books": []]])
         h.audible.answer("/oauth2/revoke", with: [:])
         return Setup(h: h, keys: keys, back: back)
     }
@@ -84,8 +85,10 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         #expect(s.keys.load()?.accessToken == "hc_at_one" && s.keys.load()?.refreshToken == "hc_rt_one")
         let saved = s.h.defaults.dictionaryRepresentation().values.compactMap { $0 as? String }
         #expect(!saved.contains { $0.contains("hc_at_") || $0.contains("hc_rt_") } && saved.contains("ann"))
-        // Three things were asked: the keys, whose account it is, and nothing else. The listener was let go.
-        #expect(s.h.audible.asked.map { $0.url?.path ?? "" } == ["/oauth2/token", "/v1/graphql"])
+        // What was asked: the keys, whose account it is, and then the library, read at once. Nothing was sent
+        // to change anything: every question to the library's address is a query.
+        #expect(s.h.audible.asked.map { $0.url?.path ?? "" } == ["/oauth2/token", "/v1/graphql", "/v1/graphql", "/v1/graphql"])
+        #expect(s.h.audible.asked.dropFirst().allSatisfy { !String(decoding: $0.httpBody ?? Data(), as: UTF8.self).contains("mutation") })
         #expect(s.back.started == 1 && s.back.stopped >= 1)
         // Started again, the app is still connected.
         let again = s.h.relaunched()
@@ -210,6 +213,100 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         await #expect(throws: HardcoverError.signedOut) { _ = try await s.h.model.hardcoverSessionForUse(now: later.addingTimeInterval(7 * 86_400)) }
         #expect(!s.h.model.isHardcoverConnected && s.keys.load() == nil)
         await #expect(throws: HardcoverError.signedOut) { _ = try await s.h.model.hardcoverSessionForUse() }
+    }
+
+    private func entry(_ id: Int, title: String, author: String, status: Int, extra: [String: Any] = [:]) -> [String: Any] {
+        var item: [String: Any] = [
+            "id": id, "book_id": id + 1_000, "status_id": status, "rating": NSNull(), "privacy_setting_id": 3,
+            "updated_at": "2026-11-28T11:43:37+00:00", "book": ["title": title, "cached_contributors": [["author": ["name": author]]]],
+            "edition": NSNull(), "user_book_reads": [],
+        ]
+        for (key, value) in extra { item[key] = value }
+        return item
+    }
+
+    @Test func HC17_theLibraryIsReadMatchedAndShownOnItsBooks() async throws {
+        let h = try await Harness.demo()
+        let keys = InMemoryHardcoverKeyStore()
+        // Keys with no end said, so that none of this depends on the day the test is run.
+        try keys.save(HardcoverSession(accessToken: "hc_at_one", refreshToken: "hc_rt_one", expiresAt: nil))
+        h.model.hardcoverBuiltInClientId = "client-of-a-test"
+        h.model.useHardcoverKeys(keys)
+        #expect(h.model.isHardcoverConnected && h.model.hardcoverReadLines == [HardcoverText.notReadYet] && h.model.canReadHardcover)
+        let salt = try #require(h.model.rows.first { $0.book.title == "Salt Road" })
+        let rivers = try #require(h.model.rows.first { $0.book.title == "Quiet Rivers" })
+        let paper: [String: Any] = ["id": 8, "isbn_13": NSNull(), "isbn_10": NSNull(), "asin": NSNull(), "pages": 400, "audio_seconds": NSNull(), "reading_format_id": 1]
+        let audio: [String: Any] = ["id": 9, "isbn_13": NSNull(), "isbn_10": NSNull(), "asin": NSNull(), "pages": NSNull(), "audio_seconds": 36_000, "reading_format_id": 2]
+        h.audible.answer(bodyContaining: "query Me", with: ["data": ["me": [["id": 77, "username": "ann"]]]])
+        h.audible.answer(bodyContaining: "query Library", with: ["data": ["user_books": [
+            entry(1, title: "Salt Road", author: salt.book.authors.first ?? "", status: 2, extra: [
+                "rating": 4.5, "edition": paper,
+                "user_book_reads": [["id": 501, "progress_pages": 100, "progress_seconds": NSNull(), "started_at": NSNull(), "edition": paper]],
+            ]),
+            entry(2, title: "Quiet Rivers", author: rivers.book.authors.first ?? "", status: 2, extra: [
+                "user_book_reads": [["id": 502, "progress_pages": NSNull(), "progress_seconds": 9_000, "started_at": NSNull(), "edition": audio]],
+            ]),
+            // The same title by someone else, and a book this library does not have: neither is matched.
+            entry(3, title: "Salt Road", author: "Someone Else", status: 3),
+            entry(4, title: "A Book Not Here", author: "Nobody Known", status: 1),
+        ]]])
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        await h.model.readHardcover(now: now)
+        #expect(h.model.hardcoverProblem == nil && !h.model.hardcoverIsReading)
+        #expect(Set(h.model.hardcoverByBook.keys) == [salt.id, rivers.id])
+        let lines = h.model.hardcoverReadLines
+        #expect(lines.first == "4 books in your Hardcover library; 2 are matched to books here." && lines.count == 2)
+        #expect(lines.last?.hasPrefix("Read ") == true && lines.last?.hasSuffix("Nothing is changed on Hardcover.") == true)
+        // On the book itself: its status, the rating and how far.
+        _ = try await h.select("Salt Road")
+        #expect(h.model.inspectorHardcoverText == "On Hardcover: Currently Reading · rated 4.5 · page 100 of 400 (25%)")
+        _ = try await h.select("Quiet Rivers")
+        #expect(h.model.inspectorHardcoverText == "On Hardcover: Currently Reading · 2:30:00 of 10:00:00 (25%)")
+        // A book Hardcover does not have says nothing of Hardcover; nor do two books at once.
+        let other = try #require(h.model.rows.first { $0.id != salt.id && $0.id != rivers.id })
+        h.model.click(other.id, modifiers: [])
+        await h.model.settle()
+        #expect(h.model.inspectorHardcoverText == nil)
+        try await h.select(["Salt Road", "Quiet Rivers"])
+        #expect(h.model.inspectorHardcoverText == nil)
+        // Only questions were asked, each a query, and nothing of this library was sent but the account's number.
+        let bodies = h.audible.asked.map { String(decoding: $0.httpBody ?? Data(), as: UTF8.self) }
+        #expect(bodies.count == 2 && bodies.allSatisfy { !$0.contains("mutation") && !$0.contains("Salt Road") })
+
+        // Hardcover out of reach on a later reading: said, and what was read before is kept.
+        h.audible.fails = true
+        await h.model.readHardcover()
+        #expect(h.model.hardcoverProblem == HardcoverText.problem(HardcoverError.notReachable) && h.model.hardcoverByBook.count == 2)
+        // Disconnected, nothing of the account is kept or shown.
+        h.audible.fails = false
+        await h.model.disconnectHardcover()
+        #expect(h.model.hardcoverByBook.isEmpty && h.model.hardcoverReadLines.isEmpty && !h.model.canReadHardcover)
+        _ = try await h.select("Salt Road")
+        #expect(h.model.inspectorHardcoverText == nil)
+        // Not connected, a reading asks nothing.
+        let asked = h.audible.asked.count
+        await h.model.readHardcover()
+        #expect(h.audible.asked.count == asked)
+    }
+
+    @Test func HC18_whatHardcoverHasOfABookIsSaidInOneLine() {
+        func book(status: HardcoverStatus?, rating: Double? = nil, read: HardcoverRead? = nil) -> HardcoverOwnedBook {
+            HardcoverOwnedBook(id: 1, bookId: 2, title: "T", status: status, rating: rating, privacy: 3, edition: nil, read: read, updated: nil)
+        }
+        let paper = HardcoverEdition(id: 1, pages: 320, formatId: 1)
+        #expect(HardcoverText.line(for: book(status: .wantToRead)) == "On Hardcover: Want to Read")
+        #expect(HardcoverText.line(for: book(status: .read, rating: 4)) == "On Hardcover: Read · rated 4")
+        #expect(HardcoverText.line(for: book(status: .didNotFinish, rating: 2.5)) == "On Hardcover: Did Not Finish · rated 2.5")
+        #expect(HardcoverText.line(for: book(status: nil)) == "On Hardcover")
+        #expect(HardcoverText.line(for: book(status: .paused, read: HardcoverRead(id: 1, pages: 80, edition: paper)))
+            == "On Hardcover: Paused · page 80 of 320 (25%)")
+        // An edition that does not say how long it is: the page alone.
+        #expect(HardcoverText.line(for: book(status: .reading, read: HardcoverRead(id: 1, pages: 80, edition: HardcoverEdition(id: 2))))
+            == "On Hardcover: Currently Reading · page 80")
+        // A read not begun says nothing of how far.
+        #expect(HardcoverText.line(for: book(status: .reading, read: HardcoverRead(id: 1, pages: 0, edition: paper))) == "On Hardcover: Currently Reading")
+        #expect(HardcoverText.read(books: 1, matched: 1, at: Date()).first == "1 book in your Hardcover library; 1 is matched to a book here.")
+        #expect(HardcoverStatus.allCases.map(HardcoverText.status).count == 6)
     }
 
     @Test func HC16_theRealListenerHearsOnlyThisMacAndOnlyTheReturn() async throws {

@@ -180,6 +180,60 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         #expect(hardcover.asked.count == 2)
     }
 
+    @Test func HC7_booksAreMatchedByANumberTheyShareOrByTitleWithAnAuthor() {
+        func theirs(_ id: Int, _ title: String, _ authors: [String], asin: String? = nil, isbn13: String? = nil, isbn10: String? = nil, readASIN: String? = nil)
+            -> HardcoverOwnedBook
+        {
+            let edition = HardcoverEdition(id: id * 10, isbn13: isbn13, isbn10: isbn10, asin: asin)
+            let read = readASIN.map { HardcoverRead(id: id, edition: HardcoverEdition(id: id * 10 + 1, asin: $0)) }
+            return HardcoverOwnedBook(id: id, bookId: id + 1_000, title: title, authors: authors, status: .reading, edition: edition, read: read)
+        }
+        func mine(_ id: Int64, _ title: String, _ authors: [String], isbn: String? = nil, asin: String? = nil) -> HardcoverLocalBook {
+            HardcoverLocalBook(id: id, title: title, authors: authors, isbn: isbn, asin: asin)
+        }
+        let hardcover = [
+            theirs(1, "Completely Different Name", ["X"], asin: "b000test01"),
+            theirs(2, "Another Name Again", ["Y"], isbn13: "9780306406157"),
+            theirs(3, "The Long Road: A Novel", ["Ann B. Author"]),
+            theirs(4, "Twice Told", ["Ann Author"]), theirs(5, "Twice Told", ["Ann Author"]),
+            theirs(6, "Common Title", ["Someone Else"]),
+            theirs(7, "Heard Edition", ["Z"], readASIN: "B000READ01"),
+            theirs(8, "Ten Digits", ["W"], isbn10: "0-306-40615-2"),
+        ]
+        let local = [
+            mine(10, "Whatever It Is Called Here", ["Q"], asin: "B000TEST01"),
+            // A ten-digit ISBN here is the same book as the thirteen-digit one there.
+            mine(11, "Named Otherwise", ["R"], isbn: "0306406152"),
+            mine(12, "Long Road (Unabridged)", ["Author, Ann"]),
+            mine(13, "Twice Told", ["Ann Author"]),
+            mine(14, "Common Title", ["Ann Author"]),
+            mine(15, "Heard Edition Here", ["Z"], asin: "B000READ01"),
+            mine(16, "No Author", []), mine(17, "", ["Ann Author"]),
+        ]
+        let result = HardcoverMatching.match(local: local, hardcover: hardcover)
+        #expect(result.matches[10]?.id == 1 && result.ways[10] == .asin)
+        // One book there is matched to one book here: the ISBN is taken by the first, and not again.
+        #expect(result.matches[11]?.id == 2 && result.ways[11] == .isbn)
+        #expect(result.matches[12]?.id == 3 && result.ways[12] == .titleAndAuthor)
+        // Two books there with the title and author: neither is guessed at. Another author's book of the title: not it.
+        #expect(result.matches[13] == nil && result.matches[14] == nil)
+        // The edition being read counts as well as the one chosen.
+        #expect(result.matches[15]?.id == 7)
+        #expect(result.matches[16] == nil && result.matches[17] == nil && result.matches.count == 4)
+        #expect(HardcoverMatching.match(local: [], hardcover: hardcover).matches.isEmpty)
+        #expect(HardcoverMatching.match(local: local, hardcover: []).matches.isEmpty)
+        // The pieces.
+        #expect(HardcoverMatching.isbn13("0-306-40615-2") == "9780306406157" && HardcoverMatching.isbn13("978-0-306-40615-7") == "9780306406157")
+        #expect(HardcoverMatching.isbn13("080442957X") == "9780804429573" && HardcoverMatching.isbn13("12345") == nil && HardcoverMatching.isbn13(nil) == nil)
+        #expect(HardcoverMatching.key(ofTitle: "The Long Road: A Novel") == "longroad" && HardcoverMatching.key(ofTitle: "A  Long-Road (Book 2)") == "longroad")
+        #expect(HardcoverMatching.familyName("Ann B. Author") == "author" && HardcoverMatching.familyName("Author, Ann") == "author")
+        #expect(HardcoverMatching.familyName("Ursula K. Le Guin") == "guin" && HardcoverMatching.familyName("") == "")
+        #expect(HardcoverMatching.asin(" b000test01 ") == "B000TEST01" && HardcoverMatching.asin("short") == nil)
+        // Who wrote a book is read from what Hardcover keeps of its credits, whatever else is there.
+        #expect(HardcoverLibraryReader.names(in: [["author": ["name": "Ann Author"], "contribution": NSNull()], ["author": ["name": " Ann Author "]], ["name": "Bob"], ["other": 1]]) == ["Ann Author", "Bob"])
+        #expect(HardcoverLibraryReader.names(in: "not a list").isEmpty && HardcoverLibraryReader.names(in: nil).isEmpty)
+    }
+
     @Test func HC5_aLongLibraryIsReadAPageAtATime() async throws {
         let hardcover = FakeHardcover()
         hardcover.answer(["data": ["user_books": (1...100).map { entry($0, title: "Book \($0)") }]])

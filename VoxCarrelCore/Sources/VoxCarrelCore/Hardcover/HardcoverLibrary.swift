@@ -16,6 +16,19 @@ public struct HardcoverEdition: Equatable, Sendable {
     /// Hardcover's number for the form of the edition; 2 is an audiobook.
     public var formatId: Int?
 
+    public init(
+        id: Int, isbn13: String? = nil, isbn10: String? = nil, asin: String? = nil, pages: Int? = nil, audioSeconds: Int? = nil,
+        formatId: Int? = nil
+    ) {
+        self.id = id
+        self.isbn13 = isbn13
+        self.isbn10 = isbn10
+        self.asin = asin
+        self.pages = pages
+        self.audioSeconds = audioSeconds
+        self.formatId = formatId
+    }
+
     public var isAudiobook: Bool { formatId == 2 }
 }
 
@@ -26,6 +39,14 @@ public struct HardcoverRead: Equatable, Sendable {
     public var seconds: Int?
     public var started: String?
     public var edition: HardcoverEdition?
+
+    public init(id: Int, pages: Int? = nil, seconds: Int? = nil, started: String? = nil, edition: HardcoverEdition? = nil) {
+        self.id = id
+        self.pages = pages
+        self.seconds = seconds
+        self.started = started
+        self.edition = edition
+    }
 
     /// How far through, 0 to 1, worked out from the edition; nil when it cannot be.
     public var fraction: Double? {
@@ -41,6 +62,8 @@ public struct HardcoverOwnedBook: Equatable, Sendable, Identifiable {
     public var id: Int
     public var bookId: Int
     public var title: String
+    /// Who wrote it, as Hardcover credits them; empty when it does not say.
+    public var authors: [String] = []
     public var status: HardcoverStatus?
     /// 0 to 5, in halves; nil when not rated.
     public var rating: Double?
@@ -49,6 +72,22 @@ public struct HardcoverOwnedBook: Equatable, Sendable, Identifiable {
     public var edition: HardcoverEdition?
     public var read: HardcoverRead?
     public var updated: Date?
+
+    public init(
+        id: Int, bookId: Int, title: String, authors: [String] = [], status: HardcoverStatus? = nil, rating: Double? = nil,
+        privacy: Int? = nil, edition: HardcoverEdition? = nil, read: HardcoverRead? = nil, updated: Date? = nil
+    ) {
+        self.id = id
+        self.bookId = bookId
+        self.title = title
+        self.authors = authors
+        self.status = status
+        self.rating = rating
+        self.privacy = privacy
+        self.edition = edition
+        self.read = read
+        self.updated = updated
+    }
 }
 
 /// Reads the owner's library from Hardcover. Nothing is changed there.
@@ -102,7 +141,7 @@ public enum HardcoverLibraryReader {
         query Library($user: Int!, $limit: Int!, $offset: Int!) {
           user_books(where: {user_id: {_eq: $user}}, order_by: {id: asc}, limit: $limit, offset: $offset) {
             id book_id status_id rating privacy_setting_id updated_at
-            book { title }
+            book { title cached_contributors }
             edition { \(editionFields) }
             user_book_reads(where: {finished_at: {_is_null: true}}, order_by: {id: desc}, limit: 1) {
               id progress_pages progress_seconds started_at
@@ -153,6 +192,18 @@ public enum HardcoverLibraryReader {
         return formatter.date(from: text)
     }
 
+    /// The names in what Hardcover keeps of a book's credits: a list of entries, each
+    /// with an author who has a name. Whatever else is there is passed over.
+    static func names(in credits: Any?) -> [String] {
+        guard let list = credits as? [[String: Any]] else { return [] }
+        var found: [String] = []
+        for entry in list {
+            let name = (entry["author"] as? [String: Any])?["name"] as? String ?? entry["name"] as? String
+            if let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty, !found.contains(name) { found.append(name) }
+        }
+        return found
+    }
+
     static func book(from item: [String: Any]) -> HardcoverOwnedBook? {
         guard let id = item["id"] as? Int, let bookId = item["book_id"] as? Int else { return nil }
         var read: HardcoverRead?
@@ -161,8 +212,9 @@ public enum HardcoverLibraryReader {
                 id: readId, pages: first["progress_pages"] as? Int, seconds: first["progress_seconds"] as? Int,
                 started: first["started_at"] as? String, edition: edition(from: first["edition"]))
         }
+        let about = item["book"] as? [String: Any]
         return HardcoverOwnedBook(
-            id: id, bookId: bookId, title: (item["book"] as? [String: Any])?["title"] as? String ?? "",
+            id: id, bookId: bookId, title: about?["title"] as? String ?? "", authors: names(in: about?["cached_contributors"]),
             status: (item["status_id"] as? Int).flatMap(HardcoverStatus.init(rawValue:)),
             rating: number(item["rating"]).flatMap { $0 > 0 ? $0 : nil }, privacy: item["privacy_setting_id"] as? Int,
             edition: edition(from: item["edition"]), read: read, updated: date(item["updated_at"]))

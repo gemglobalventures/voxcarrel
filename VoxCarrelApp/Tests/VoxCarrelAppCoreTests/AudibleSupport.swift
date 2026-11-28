@@ -10,6 +10,7 @@ import VoxCarrelCore
 final class FakeAudibleTransport: AudibleTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var storedAnswers: [String: (Data, Int)] = [:]
+    private var storedByBody: [(String, Data, Int)] = []
     private var storedAsked: [URLRequest] = []
     private var storedFails = false
     private var storedGate: Gate?
@@ -34,6 +35,16 @@ final class FakeAudibleTransport: AudibleTransport, @unchecked Sendable {
         lock.withLock { storedAnswers[path] = (data, status) }
     }
 
+    /// An answer for a request whose body holds these words, whatever its address: for a
+    /// service asked many things at one address. Looked at before the answers by path.
+    func answer(bodyContaining words: String, with object: Any, status: Int = 200) {
+        let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+        lock.withLock {
+            storedByBody.removeAll { $0.0 == words }
+            storedByBody.append((words, data, status))
+        }
+    }
+
     /// An answer for one address of a path that many are asked by: the path with this query.
     func answer(_ path: String, query: String, with object: Any, status: Int = 200) {
         answer(path + "?" + query, with: object, status: status)
@@ -45,6 +56,8 @@ final class FakeAudibleTransport: AudibleTransport, @unchecked Sendable {
         if fails { throw AudibleAccountError.notReachable }
         let path = request.url?.path ?? ""
         let whole = path + "?" + (request.url?.query ?? "")
+        let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        if let chosen = lock.withLock({ storedByBody.first { body.contains($0.0) } }) { return (chosen.1, chosen.2) }
         let answer = lock.withLock { storedAnswers[whole] ?? storedAnswers[path] } ?? (Data("{}".utf8), 404)
         return (answer.0, answer.1)
     }

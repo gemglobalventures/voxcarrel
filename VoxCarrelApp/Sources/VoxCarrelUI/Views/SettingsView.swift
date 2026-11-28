@@ -276,6 +276,23 @@ private struct HardcoverAccountSettings: View {
                     }
                     .accessibilityIdentifier("settings.hardcover.disconnect")
                 }
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(model.hardcoverReadLines, id: \.self) { line in
+                            Text(line)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("settings.hardcover.read")
+                    Button(HardcoverText.readNowTitle) {
+                        Task { await model.readHardcover() }
+                    }
+                    .disabled(!model.canReadHardcover)
+                    .accessibilityIdentifier("settings.hardcover.readNow")
+                }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(model.hardcoverIsConnecting ? HardcoverText.waiting : HardcoverText.explanation)

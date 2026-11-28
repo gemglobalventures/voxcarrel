@@ -197,6 +197,8 @@ public final class AppModel {
         await openLibrary()
         // PH26: on its own, once the library has been asked for. Nothing waits for it.
         startSendCleanup()
+        // What Hardcover has is read once the books are here to match it to. Nothing waits for it.
+        if isHardcoverConnected { Task { await readHardcover() } }
     }
 
     /// As `start()` the first time it is called, and nothing after that: for the window,
@@ -1691,6 +1693,12 @@ public final class AppModel {
     public internal(set) var hardcoverIsConnecting = false
     /// Why the last attempt to connect did not; nil when it did, or none was made.
     public internal(set) var hardcoverProblem: String?
+    /// What Hardcover has of the books of this library, by the book's id here, as last read.
+    public internal(set) var hardcoverByBook: [Int64: HardcoverOwnedBook] = [:]
+    /// How many books the Hardcover library held when it was last read, and when that was; nil before any reading.
+    public internal(set) var hardcoverLastRead: (books: Int, at: Date)?
+    /// True while the Hardcover library is being read.
+    public internal(set) var hardcoverIsReading = false
 
     // MARK: Audible account
 

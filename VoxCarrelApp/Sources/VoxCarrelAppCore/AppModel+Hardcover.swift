@@ -15,8 +15,9 @@ public enum HardcoverText {
     public static let disconnectTitle = "Disconnect"
     public static let cancelTitle = "Cancel"
     public static let explanation =
-        "Connect your Hardcover account. You sign in on Hardcover's own page; VoxCarrel never sees your password. "
-        + "Connecting changes nothing on Hardcover."
+        "Connect your Hardcover account to see, on each book here, what Hardcover has of it: its status, your rating and "
+        + "how far you have read. You sign in on Hardcover's own page; VoxCarrel never sees your password. "
+        + "Nothing is changed on Hardcover."
     public static let waiting = "Waiting for you to approve on Hardcover's page, in your browser…"
     public static let appIdTitle = "Hardcover app ID"
     public static let appIdPrompt = "The client ID of your own app at Hardcover"
@@ -40,6 +41,58 @@ public enum HardcoverText {
         case .busy: "Hardcover cannot answer just now. Try again in a little while."
         case .unreadable, .none: "Hardcover answered in a way VoxCarrel does not know. Nothing was connected."
         }
+    }
+
+    public static let readNowTitle = "Read Now"
+    public static let reading = "Reading your Hardcover library…"
+    public static let notReadYet = "Your Hardcover library has not been read yet."
+
+    public static func read(books: Int, matched: Int, at date: Date) -> [String] {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        let held = books == 1 ? "1 book" : "\(books.formatted()) books"
+        let here = matched == 1 ? "1 is matched to a book here" : "\(matched.formatted()) are matched to books here"
+        return ["\(held) in your Hardcover library; \(here).", "Read \(formatter.string(from: date)). Nothing is changed on Hardcover."]
+    }
+
+    public static func status(_ status: HardcoverStatus) -> String {
+        switch status {
+        case .wantToRead: "Want to Read"
+        case .reading: "Currently Reading"
+        case .read: "Read"
+        case .paused: "Paused"
+        case .didNotFinish: "Did Not Finish"
+        case .ignored: "Ignored"
+        }
+    }
+
+    static func clock(_ seconds: Int) -> String {
+        seconds >= 3600
+            ? String(format: "%d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+            : String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    static func rating(_ rating: Double) -> String {
+        rating == rating.rounded() ? String(Int(rating)) : String(format: "%.1f", rating)
+    }
+
+    /// "On Hardcover: Currently Reading · rated 4.5 · page 100 of 400 (25%)".
+    public static func line(for book: HardcoverOwnedBook) -> String {
+        var parts: [String] = []
+        if let state = book.status { parts.append(status(state)) }
+        if let rating = book.rating { parts.append("rated \(self.rating(rating))") }
+        if let read = book.read {
+            let percent = read.fraction.map { " (\(Int(($0 * 100).rounded()))%)" } ?? ""
+            if let seconds = read.seconds, seconds > 0 {
+                let whole = read.edition?.audioSeconds.flatMap { $0 > 0 ? " of \(clock($0))" : nil } ?? ""
+                parts.append("\(clock(seconds))\(whole)\(percent)")
+            } else if let pages = read.pages, pages > 0 {
+                let whole = read.edition?.pages.flatMap { $0 > 0 ? " of \($0)" : nil } ?? ""
+                parts.append("page \(pages)\(whole)\(percent)")
+            }
+        }
+        return "On Hardcover" + (parts.isEmpty ? "" : ": " + parts.joined(separator: " · "))
     }
 
     public static let cannotListen = "VoxCarrel could not wait on this Mac for Hardcover's answer. Try again."
@@ -151,6 +204,49 @@ extension AppModel {
             hardcoverSession = session
             hardcoverAccountName = account.name.trimmedOrNil
             defaults.set(hardcoverAccountName, forKey: "hardcoverAccountName")
+            // What Hardcover has is read at once, so that connecting shows something.
+            hardcoverIsConnecting = false
+            await readHardcover()
+        } catch {
+            hardcoverProblem = HardcoverText.problem(error)
+        }
+    }
+
+    // MARK: Reading the library
+
+    /// Whether the Hardcover library can be read now: an account is connected and it is not being read already.
+    public var canReadHardcover: Bool { isHardcoverConnected && !hardcoverIsReading }
+
+    /// What Settings says of the last reading: how many books, how many matched, and when.
+    public var hardcoverReadLines: [String] {
+        if hardcoverIsReading { return [HardcoverText.reading] }
+        guard let last = hardcoverLastRead else { return isHardcoverConnected ? [HardcoverText.notReadYet] : [] }
+        return HardcoverText.read(books: last.books, matched: hardcoverByBook.count, at: last.at)
+    }
+
+    /// What Hardcover has of the one inspected book; nil when it has nothing, or one book is not what is inspected.
+    public var inspectorHardcoverText: String? {
+        guard case .one(let detail, _) = inspecting, let found = hardcoverByBook[detail.row.id] else { return nil }
+        return HardcoverText.line(for: found)
+    }
+
+    /// Reads the owner's library from Hardcover and matches its books to the books of
+    /// this library. Only reads: nothing is sent of this library but the questions, and
+    /// nothing is changed on Hardcover or here beyond what is shown.
+    public func readHardcover(now: Date = Date()) async {
+        guard canReadHardcover else { return }
+        hardcoverIsReading = true
+        defer { hardcoverIsReading = false }
+        do {
+            let session = try await hardcoverSessionForUse(now: now)
+            let account = try await HardcoverLibraryReader.account(session: session, transport: audibleTransport)
+            let theirs = try await HardcoverLibraryReader.books(of: account.id, session: session, transport: audibleTransport)
+            let mine = rows.map {
+                HardcoverLocalBook(id: $0.id, title: $0.book.title, authors: $0.book.authors, isbn: $0.book.isbn, asin: $0.book.asin)
+            }
+            hardcoverByBook = HardcoverMatching.match(local: mine, hardcover: theirs).matches
+            hardcoverLastRead = (theirs.count, now)
+            hardcoverProblem = nil
         } catch {
             hardcoverProblem = HardcoverText.problem(error)
         }
@@ -170,6 +266,9 @@ extension AppModel {
         hardcoverSession = nil
         hardcoverAccountName = nil
         hardcoverProblem = nil
+        // What was read of the account is not kept once it is disconnected.
+        hardcoverByBook = [:]
+        hardcoverLastRead = nil
         hardcoverKeys.remove()
         defaults.removeObject(forKey: "hardcoverAccountName")
         if let clientId = hardcoverClientId {
@@ -191,6 +290,8 @@ extension AppModel {
             // Hardcover no longer takes the keys: they are of no use to keep.
             hardcoverSession = nil
             hardcoverAccountName = nil
+            hardcoverByBook = [:]
+            hardcoverLastRead = nil
             hardcoverKeys.remove()
             throw HardcoverError.signedOut
         }

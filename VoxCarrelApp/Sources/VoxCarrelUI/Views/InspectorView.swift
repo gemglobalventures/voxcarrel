@@ -622,6 +622,14 @@ private struct ReadingControls: View {
                 .accessibilityIdentifier("inspector.ownership")
         }
 
+        if let hardcover = model.inspectorHardcoverText {
+            Label(hardcover, systemImage: "books.vertical")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("inspector.hardcover")
+        }
+
         // Applied at once, like the read status: it is not part of what Save saves.
         Toggle(
             "On Audible",
