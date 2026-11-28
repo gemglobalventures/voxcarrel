@@ -293,6 +293,19 @@ private struct HardcoverAccountSettings: View {
                     .disabled(!model.canReadHardcover)
                     .accessibilityIdentifier("settings.hardcover.readNow")
                 }
+                Picker(HardcoverSyncText.scopeTitle, selection: $model.hardcoverScope) {
+                    ForEach(HardcoverScope.allCases) { scope in
+                        Text(scope.title).tag(scope)
+                    }
+                }
+                .accessibilityIdentifier("settings.hardcover.scope")
+                if model.hardcoverScope == .all {
+                    Text(HardcoverSyncText.allNote)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle(HardcoverSyncText.privateTitle, isOn: $model.hardcoverAddsPrivately)
+                    .accessibilityIdentifier("settings.hardcover.private")
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(model.hardcoverIsConnecting ? HardcoverText.waiting : HardcoverText.explanation)

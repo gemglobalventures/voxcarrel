@@ -198,6 +198,7 @@ public final class AppModel {
         // PH26: on its own, once the library has been asked for. Nothing waits for it.
         startSendCleanup()
         // What Hardcover has is read once the books are here to match it to. Nothing waits for it.
+        await readHardcoverTracked()
         if isHardcoverConnected { Task { await readHardcover() } }
     }
 
@@ -1699,6 +1700,10 @@ public final class AppModel {
     public internal(set) var hardcoverLastRead: (books: Int, at: Date)?
     /// True while the Hardcover library is being read.
     public internal(set) var hardcoverIsReading = false
+    /// The sheet that keeps books in step with Hardcover, while it is up.
+    public internal(set) var hardcoverSync: HardcoverSyncSession?
+    /// The books the owner has ticked to be kept in step, as the catalogue has them.
+    public internal(set) var hardcoverTracked: Set<Int64> = []
 
     // MARK: Audible account
 

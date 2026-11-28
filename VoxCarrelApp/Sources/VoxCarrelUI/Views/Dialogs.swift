@@ -103,6 +103,9 @@ struct Dialogs: ViewModifier {
                 case .highlightsImport(let shown):
                     HighlightsImportSheet(session: shown.state)
                         .modifier(Questions(isActive: true))
+                case .hardcoverSync(let shown):
+                    HardcoverSyncSheet(session: shown.state)
+                        .modifier(Questions(isActive: true))
                 case .extension(let shown):
                     // The view is the extension's own. The model keeps no sheet that
                     // has none, so there is one.

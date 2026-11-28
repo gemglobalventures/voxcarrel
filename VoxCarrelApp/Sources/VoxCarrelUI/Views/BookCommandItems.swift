@@ -145,6 +145,15 @@ struct BookCommandItems: View {
         .disabled(!model.canCheckEdition(for: books))
         .help(model.checkEditionHelp)
         .accessibilityIdentifier("\(prefix).checkEdition")
+        // A tick, kept in the catalogue: nothing is sent to Hardcover by setting it.
+        Toggle(
+            HardcoverSyncText.trackTitle,
+            isOn: Binding(
+                get: { model.isTrackedOnHardcover(books) },
+                set: { tracked in Task { await model.setTrackedOnHardcover(tracked, for: books) } })
+        )
+        .disabled(!model.canTrackOnHardcover(books))
+        .accessibilityIdentifier("\(prefix).hardcoverTrack")
 
         Divider()
 

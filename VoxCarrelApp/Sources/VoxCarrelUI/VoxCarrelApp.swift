@@ -70,6 +70,7 @@ struct AppCommands: Commands {
             AudibleCommandItem(model: model)
             KindleCommandItem(model: model)
             HighlightsCommandItem(model: model)
+            HardcoverCommandItem(model: model)
             Divider()
             Button(AppModel.checkNowTitle) { Task { await model.checkLibraryNow() } }
                 .disabled(!model.canCheckLibraryNow)
@@ -137,6 +138,18 @@ private struct KindleCommandItem: View {
 
 /// Bringing in highlights from Readwise and the marks made on Audible. With neither set
 /// up its sheet says what is needed, so that the way in can be found.
+private struct HardcoverCommandItem: View {
+    let model: AppModel
+
+    var body: some View {
+        Button(HardcoverSyncText.menuTitle) {
+            model.beginHardcoverSync()
+        }
+        .disabled(!model.canSyncHardcover)
+        .accessibilityIdentifier("menu.library.hardcoverSync")
+    }
+}
+
 private struct HighlightsCommandItem: View {
     let model: AppModel
 

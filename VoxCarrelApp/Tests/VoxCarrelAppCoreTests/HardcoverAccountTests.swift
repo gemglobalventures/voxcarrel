@@ -309,6 +309,219 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         #expect(HardcoverStatus.allCases.map(HardcoverText.status).count == 6)
     }
 
+    /// A started model on the test library, connected to Hardcover, whose library there is empty until a test says otherwise.
+    private func connected() async throws -> Harness {
+        let h = try await Harness.demo()
+        let keys = InMemoryHardcoverKeyStore()
+        try keys.save(HardcoverSession(accessToken: "hc_at_one", refreshToken: "hc_rt_one", expiresAt: nil))
+        h.model.hardcoverBuiltInClientId = "client-of-a-test"
+        h.model.useHardcoverKeys(keys)
+        h.audible.answer(bodyContaining: "query Me", with: ["data": ["me": [["id": 77, "username": "ann"]]]])
+        h.audible.answer(bodyContaining: "query Library", with: ["data": ["user_books": []]])
+        h.audible.answer(bodyContaining: "query Edition", with: ["data": ["editions": []]])
+        return h
+    }
+
+    /// Changes a book of the test library as the catalogue has it.
+    private func change(_ h: Harness, _ title: String, _ body: (inout Book) -> Void) async throws -> Int64 {
+        let store = try h.store()
+        var book = try #require(try store.books().first { $0.title == title })
+        body(&book)
+        try store.update(book)
+        return try #require(book.id)
+    }
+
+    /// The sheet, opened and waited for until it has worked out what would change.
+    private func review(_ h: Harness) async throws -> HardcoverSyncSession {
+        await h.model.settle()
+        h.model.beginHardcoverSync()
+        let session = try #require(h.model.hardcoverSync)
+        for _ in 0..<400 where session.phase == .reading { try? await Task.sleep(nanoseconds: 5_000_000) }
+        return session
+    }
+
+    private func bodies(_ h: Harness, containing words: String) -> [[String: Any]] {
+        h.audible.asked.compactMap { request -> [String: Any]? in
+            guard let body = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any],
+                  (body["query"] as? String)?.contains(words) == true
+            else { return nil }
+            return body["variables"] as? [String: Any]
+        }
+    }
+
+    @Test func HC23_aBookIsTickedInTheCatalogueAndNothingIsSent() async throws {
+        let h = try await connected()
+        let salt = try h.id("Salt Road")
+        #expect(h.model.canTrackOnHardcover([salt]) && !h.model.isTrackedOnHardcover([salt]) && !h.model.canTrackOnHardcover([]))
+        let asked = h.audible.asked.count
+        await h.model.setTrackedOnHardcover(true, for: [salt])
+        #expect(h.model.isTrackedOnHardcover([salt]) && h.audible.asked.count == asked)
+        #expect(try h.store().hardcoverTies()[salt]?.tracked == true)
+        await h.model.setTrackedOnHardcover(false, for: [salt])
+        let unticked = try h.store().hardcoverTies()[salt]?.tracked
+        #expect(!h.model.isTrackedOnHardcover([salt]) && unticked == false && h.model.alert == nil)
+        // It is the library's own: ticked again, it is there when the app is started again.
+        await h.model.setTrackedOnHardcover(true, for: [salt])
+        let again = h.relaunched()
+        await again.start()
+        #expect(again.isTrackedOnHardcover([salt]))
+        // Which books are kept in step is the owner's to say: only those ticked, and added privately, until they say otherwise.
+        #expect(h.model.hardcoverScope == .ticked && h.model.hardcoverAddsPrivately)
+        h.model.hardcoverScope = .all
+        h.model.hardcoverAddsPrivately = false
+        #expect(h.model.hardcoverScope == .all && !h.model.hardcoverAddsPrivately)
+        #expect(HardcoverScope.allCases.map(\.title) == ["Only books I tick", "All but hidden books", "All books"])
+    }
+
+    @Test func HC24_aTickedBookIsAddedOnlyWhenTheOwnerSaysSo() async throws {
+        let h = try await connected()
+        // With nothing ticked there is nothing to do, and the sheet says how to tick.
+        var session = try await review(h)
+        #expect(session.phase == .review && session.entries.isEmpty && session.message == HardcoverSyncText.noneInScope && !session.canApply)
+        session.close()
+        #expect(h.model.hardcoverSync == nil)
+
+        let salt = try await change(h, "Salt Road") { $0.isbn = "0-306-40615-2"; $0.readStatus = .finished; $0.rating = 4 }
+        let rivers = try await change(h, "Quiet Rivers") { $0.isbn = nil; $0.asin = nil }
+        await h.model.setTrackedOnHardcover(true, for: [salt, rivers])
+        h.audible.answer(bodyContaining: "query Edition", with: ["data": ["editions": [
+            ["id": 80, "book_id": 8, "title": "Salt Road", "book": ["title": "Salt Road", "cached_contributors": []]],
+        ]]])
+        h.audible.answer(bodyContaining: "mutation Add", with: ["data": ["insert_user_book": ["id": 4_321, "error": NSNull()]]])
+        session = try await review(h)
+        #expect(session.phase == .review && session.entries.map(\.title) == ["Quiet Rivers", "Salt Road"])
+        // A book with no number to find it by is said, and cannot be included.
+        #expect(session.entries[0].lines == [HardcoverSyncText.notFound] && !session.entries[0].canInclude && !session.entries[0].isIncluded)
+        #expect(session.entries[1].lines == ["On Hardcover: add it as Read, rated 4."] && session.entries[1].isIncluded)
+        #expect(session.summary == "1 book would change." && session.canApply)
+        // Working it out changed nothing: no change was sent, and the catalogue knows of no entry.
+        let known = try h.store().hardcoverTies()[salt]?.userBookId
+        #expect(bodies(h, containing: "mutation").isEmpty && known == nil)
+        // The book was looked for by its ISBN as thirteen digits; the one with no number was not looked for.
+        #expect(bodies(h, containing: "query Edition").compactMap { $0["value"] as? String } == ["9780306406157"])
+
+        // Unticked in the sheet, it is not applied.
+        session.setIncluded(false, for: salt)
+        #expect(!session.canApply)
+        session.setIncluded(true, for: salt)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        await session.apply(now: now)
+        #expect(h.model.hardcoverSync == nil && h.model.alert == "1 book was put in step with Hardcover.")
+        let added = try #require(bodies(h, containing: "mutation Add").first?["object"] as? [String: Any])
+        #expect(added["book_id"] as? Int == 8 && added["edition_id"] as? Int == 80 && added["status_id"] as? Int == 3)
+        #expect(added["rating"] as? Double == 4 && added["privacy_setting_id"] as? Int == 3)
+        #expect(bodies(h, containing: "mutation").count == 1)
+        // The catalogue remembers which entry it is there and how both sides stood.
+        let tie = try #require(try h.store().hardcoverTies()[salt])
+        #expect(tie.tracked && tie.hardcoverBookId == 8 && tie.userBookId == 4_321 && tie.editionId == 80 && tie.syncedAt == now)
+        #expect(tie.before == HardcoverPlan.Before(here: .finished, hereRating: 4, there: .read, thereRating: 4))
+        // The book here is as it was.
+        let book = try #require(try h.store().book(id: salt))
+        #expect(book.readStatus == .finished && book.rating == 4)
+    }
+
+    @Test func HC25_whatChangedOnEitherSideIsFollowedAndThenTheyAreInStep() async throws {
+        let h = try await connected()
+        let rivers = try await change(h, "Quiet Rivers") { $0.readStatus = .unread; $0.rating = 0 }
+        await h.model.setTrackedOnHardcover(true, for: [rivers])
+        let author = try #require(try h.store().book(id: rivers)?.authors.first)
+        func there(status: Int, rating: Any) -> [String: Any] {
+            ["data": ["user_books": [entry(55, title: "Quiet Rivers", author: author, status: status, extra: ["rating": rating])]]]
+        }
+        // Finished and rated on Hardcover, untouched here: here follows.
+        h.audible.answer(bodyContaining: "query Library", with: there(status: 3, rating: 4.5))
+        var session = try await review(h)
+        #expect(session.entries.first?.lines == ["Here: Unread becomes Finished.", "Here: the rating becomes 5 stars."])
+        await session.apply()
+        var book = try #require(try h.store().book(id: rivers))
+        #expect(book.readStatus == .finished && book.rating == 5 && bodies(h, containing: "mutation").isEmpty)
+        #expect(try h.store().hardcoverTies()[rivers]?.userBookId == 55)
+        // Now they are in step: nothing would change.
+        session = try await review(h)
+        #expect(session.entries.isEmpty && session.message == HardcoverSyncText.nothing && !session.canApply)
+        session.close()
+
+        // Begun again here: Hardcover follows, backwards, because here is the side that moved.
+        await h.model.setReadStatus(.inProgress, for: [rivers])
+        h.audible.answer(bodyContaining: "mutation Update", with: ["data": ["update_user_book": ["id": 55, "error": NSNull()]]])
+        session = try await review(h)
+        #expect(session.entries.first?.lines == ["On Hardcover: Read becomes Currently Reading."])
+        await session.apply()
+        let sent = try #require(bodies(h, containing: "mutation Update").first)
+        #expect(sent["id"] as? Int == 55 && (sent["object"] as? [String: Int]) == ["status_id": 2])
+        book = try #require(try h.store().book(id: rivers))
+        #expect(book.readStatus == .inProgress)
+
+        // Two ratings that differ with nothing to say which is newer: said, and nothing to apply.
+        _ = try await change(h, "Quiet Rivers") { $0.rating = 2 }
+        h.audible.answer(bodyContaining: "query Library", with: there(status: 2, rating: 4))
+        session = try await review(h)
+        #expect(session.entries.first?.lines == ["The rating is 2 stars here and 4 on Hardcover. Neither is changed."])
+        #expect(session.entries.first?.canInclude == false && !session.canApply)
+        session.close()
+    }
+
+    @Test func HC26_whatAudibleHasOfListeningIsSaidOnHardcoverAndOnlyForwards() async throws {
+        let h = try await connected()
+        try h.link()
+        let salt = try await change(h, "Salt Road") { $0.asin = "B000TEST01"; $0.readStatus = .inProgress; $0.rating = 0 }
+        await h.model.setTrackedOnHardcover(true, for: [salt])
+        let author = try #require(try h.store().book(id: salt)?.authors.first)
+        let audio: [String: Any] = ["id": 9, "isbn_13": NSNull(), "isbn_10": NSNull(), "asin": "B000TEST01", "pages": NSNull(), "audio_seconds": 36_000, "reading_format_id": 2]
+        func library(heard: Int) -> [String: Any] {
+            ["data": ["user_books": [entry(60, title: "Salt Road", author: author, status: 2, extra: [
+                "edition": audio, "user_book_reads": [["id": 601, "progress_pages": NSNull(), "progress_seconds": heard, "started_at": NSNull(), "edition": audio]],
+            ])]]]
+        }
+        h.audible.answer(bodyContaining: "query Library", with: library(heard: 3_600))
+        h.audible.holds([AudibleSamples.item("B000TEST01", "Salt Road", percent: 50)])
+        h.audible.answer(bodyContaining: "mutation Progress", with: ["data": ["update_user_book_read": ["id": 601, "error": NSNull()]]])
+        var session = try await review(h)
+        #expect(session.entries.first?.lines == ["On Hardcover: listened to 5:00:00 of 10:00:00, as Audible has it."])
+        await session.apply()
+        let sent = try #require(bodies(h, containing: "mutation Progress").first)
+        #expect(sent["id"] as? Int == 601 && (sent["object"] as? [String: Int]) == ["progress_seconds": 18_000])
+        // Hardcover further on than Audible: nothing is sent back.
+        h.audible.answer(bodyContaining: "query Library", with: library(heard: 30_000))
+        session = try await review(h)
+        #expect(session.entries.isEmpty && session.message == HardcoverSyncText.nothing)
+        session.close()
+    }
+
+    @Test func HC27_aRefusalLeavesTheBookAsItWasAndTheRestGoOn() async throws {
+        let h = try await connected()
+        let salt = try await change(h, "Salt Road") { $0.isbn = "9780306406157"; $0.readStatus = .finished; $0.rating = 0 }
+        let rivers = try await change(h, "Quiet Rivers") { $0.readStatus = .unread; $0.rating = 0 }
+        await h.model.setTrackedOnHardcover(true, for: [salt, rivers])
+        let author = try #require(try h.store().book(id: rivers)?.authors.first)
+        h.audible.answer(bodyContaining: "query Library", with: ["data": ["user_books": [entry(70, title: "Quiet Rivers", author: author, status: 3)]]])
+        h.audible.answer(bodyContaining: "query Edition", with: ["data": ["editions": [["id": 80, "book_id": 8, "title": "Salt Road", "book": NSNull()]]]])
+        h.audible.answer(bodyContaining: "mutation Add", with: ["data": ["insert_user_book": ["id": NSNull(), "error": "Book not found"]]])
+        h.model.hardcoverAddsPrivately = false
+        let session = try await review(h)
+        #expect(session.entries.count == 2 && session.summary == "2 books would change.")
+        await session.apply()
+        #expect(h.model.alert == "1 book was put in step with Hardcover. 1 could not be: Salt Road (Hardcover refused the sign-in. It said: Book not found.).")
+        // The one that went through is remembered; the one refused has no entry kept and is still ticked.
+        #expect(try h.store().book(id: rivers)?.readStatus == .finished)
+        #expect(try h.store().hardcoverTies()[rivers]?.userBookId == 70)
+        let refused = try #require(try h.store().hardcoverTies()[salt])
+        #expect(refused.tracked && refused.userBookId == nil && refused.before == nil)
+        // Asked to add openly, no privacy was sent.
+        #expect(((bodies(h, containing: "mutation Add").first?["object"] as? [String: Any])?["privacy_setting_id"]) == nil)
+
+        // Hardcover no longer taking the sign-in: said in the sheet, and nothing is offered.
+        h.audible.answer(bodyContaining: "query Me", with: ["error": "invalid_token"], status: 401)
+        let failed = try await review(h)
+        #expect(failed.phase == .failed && failed.message == HardcoverText.problem(HardcoverError.signedOut) && !failed.canApply)
+        failed.close()
+        // Not connected: the sheet is not offered at all.
+        await h.model.disconnectHardcover()
+        #expect(!h.model.canSyncHardcover)
+        h.model.beginHardcoverSync()
+        #expect(h.model.hardcoverSync == nil)
+    }
+
     @Test func HC16_theRealListenerHearsOnlyThisMacAndOnlyTheReturn() async throws {
         let listener = LoopbackReturn()
         let port = try await listener.start()

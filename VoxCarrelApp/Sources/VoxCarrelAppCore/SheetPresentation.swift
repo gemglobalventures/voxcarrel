@@ -73,6 +73,8 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case highlights(SheetObject<HighlightsSession>)
     /// Import Highlights.
     case highlightsImport(SheetObject<HighlightsImportSession>)
+    /// Keep in Step with Hardcover.
+    case hardcoverSync(SheetObject<HardcoverSyncSession>)
     /// EX3: a sheet an extension has put up. Each kind of extension sheet is a kind of
     /// its own, by the sheet's own id.
     case `extension`(ExtensionSheetShown)
@@ -97,6 +99,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .kindleImport: "kindleImport"
         case .highlights: "highlights"
         case .highlightsImport: "highlightsImport"
+        case .hardcoverSync: "hardcoverSync"
         case .extension(let shown): "extension.\(shown.id)"
         }
     }
@@ -158,6 +161,7 @@ extension AppModel {
         if let kindleImport { return .kindleImport(SheetObject(kindleImport)) }
         if let highlights { return .highlights(SheetObject(highlights)) }
         if let highlightsImport { return .highlightsImport(SheetObject(highlightsImport)) }
+        if let hardcoverSync { return .hardcoverSync(SheetObject(hardcoverSync)) }
         if let storedExtensionSheet { return .extension(ExtensionSheetShown(storedExtensionSheet)) }
         return nil
     }
