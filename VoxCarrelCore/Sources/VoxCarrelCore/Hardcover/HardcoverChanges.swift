@@ -75,6 +75,34 @@ public enum HardcoverChanges {
         return ids.compactMap { byId[$0] }
     }
 
+    /// The audiobook edition of a book whose length is nearest to this many seconds;
+    /// nil when it has none that says how long it is. For a book found by its name,
+    /// so that listening is counted against a recording and not against pages.
+    public static func audiobookEdition(
+        of bookId: Int, near seconds: Double, session: HardcoverSession, transport: any AudibleTransport
+    ) async throws -> Int? {
+        let data = try await HardcoverLibraryReader.ask(
+            "query Audio($book: Int!) { editions(where: {book_id: {_eq: $book}, reading_format_id: {_eq: 2}, audio_seconds: {_gt: 0}}, limit: 25) { id audio_seconds } }",
+            variables: ["book": bookId], session: session, transport: transport)
+        guard let editions = data["editions"] as? [[String: Any]] else { throw HardcoverError.unreadable }
+        let known = editions.compactMap { edition -> (id: Int, seconds: Double)? in
+            guard let id = edition["id"] as? Int, let length = HardcoverLibraryReader.number(edition["audio_seconds"]) else { return nil }
+            return (id, length)
+        }
+        return known.min { abs($0.seconds - seconds) < abs($1.seconds - seconds) }?.id
+    }
+
+    /// The latest read of an entry of the owner's library; nil when it has none.
+    public static func latestRead(
+        entry id: Int, session: HardcoverSession, transport: any AudibleTransport
+    ) async throws -> Int? {
+        let data = try await HardcoverLibraryReader.ask(
+            "query Reads($id: Int!) { user_books(where: {id: {_eq: $id}}) { user_book_reads(order_by: {id: desc}, limit: 1) { id } } }",
+            variables: ["id": id], session: session, transport: transport)
+        guard let entries = data["user_books"] as? [[String: Any]] else { throw HardcoverError.unreadable }
+        return ((entries.first?["user_book_reads"] as? [[String: Any]])?.first?["id"]) as? Int
+    }
+
     // MARK: Changing
 
     /// What Hardcover says of a change it would not make; nil when it made it.
@@ -130,6 +158,31 @@ public enum HardcoverChanges {
             "mutation Progress($id: Int!, $object: DatesReadInput!) { update_user_book_read(id: $id, object: $object) { id error } }",
             variables: ["id": id, "object": object], session: session, transport: transport)
         _ = try refusal(in: data, "update_user_book_read")
+    }
+}
+
+extension HardcoverChanges {
+    /// A day as Hardcover takes it: "2026-11-25", by the calendar of this Mac.
+    static func day(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// Says when a read was begun and finished, as this library has it. Only the
+    /// dates given are changed; a finish is never said without being given.
+    public static func dates(
+        read id: Int, started: Date?, finished: Date?, calendar: Calendar = .current, session: HardcoverSession,
+        transport: any AudibleTransport
+    ) async throws {
+        var object: [String: Any] = [:]
+        if let started { object["started_at"] = day(started, calendar: calendar) }
+        if let finished { object["finished_at"] = day(finished, calendar: calendar) }
+        guard !object.isEmpty else { return }
+        let data = try await HardcoverLibraryReader.ask(
+            "mutation Dates($id: Int!, $object: DatesReadInput!) { update_user_book_read(id: $id, object: $object) { id error } }",
+            variables: ["id": id, "object": object], session: session, transport: transport)
+        guard let answer = data["update_user_book_read"] as? [String: Any] else { throw HardcoverError.unreadable }
+        if let error = answer["error"] as? String, !error.isEmpty { throw HardcoverError.refused(200, error) }
     }
 }
 

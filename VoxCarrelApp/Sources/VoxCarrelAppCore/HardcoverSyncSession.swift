@@ -39,6 +39,18 @@ public enum HardcoverSyncText {
     public static let closeTitle = "Close"
     public static let applying = "Making the changes…"
     public static let notFound = "Not found on Hardcover by its ISBN or Audible ID. It is left as it is."
+    public static let findTitle = "Find on Hardcover…"
+    public static let searching = "Asking Hardcover…"
+    public static let noneFound = "Hardcover's search found nothing for this title and author."
+    public static let choose = "Which of these is it?"
+    public static let noneOfThese = "None of These"
+
+    /// A book Hardcover's search gave, as a choice: "Dracula · Bram Stoker".
+    public static func choice(_ found: HardcoverFound) -> String {
+        found.authors.isEmpty ? found.title : "\(found.title) · \(found.authors.joined(separator: ", "))"
+    }
+
+    public static func chosen(_ found: HardcoverFound) -> String { "On Hardcover it is “\(choice(found))”." }
     public static let tooMany = "More books would need looking up on Hardcover than is done at once. The rest wait for the next time."
 
     static func name(_ status: ReadStatus) -> String {
@@ -99,6 +111,11 @@ public final class HardcoverSyncSession {
         /// Whether its changes are to be made; a book that cannot be changed is never included.
         public var isIncluded: Bool
         public var canInclude: Bool
+        /// Whether Hardcover can be asked for this book by its name: it was not found by a number.
+        public var canSearch = false
+        public var isSearching = false
+        /// What Hardcover's search gave, for the owner to choose among; nil before it is asked.
+        public var candidates: [HardcoverFound]?
         var changes: [HardcoverPlan.Change] = []
         var there: HardcoverOwnedBook?
         var found: HardcoverFound?
@@ -106,9 +123,15 @@ public final class HardcoverSyncSession {
         var here: HardcoverPlan.Here
         /// Seconds listened, to be said on Hardcover, with the read they are said of.
         var progress: (read: Int, seconds: Int)?
+        /// Who wrote it, how long its audio is, and when it was begun and finished here.
+        var authors: [String] = []
+        var seconds: Double?
+        var started: Date?
+        var finished: Date?
 
         public static func == (a: Entry, b: Entry) -> Bool {
             a.id == b.id && a.lines == b.lines && a.isIncluded == b.isIncluded && a.canInclude == b.canInclude
+                && a.canSearch == b.canSearch && a.isSearching == b.isSearching && a.candidates == b.candidates
         }
     }
 
@@ -138,6 +161,44 @@ public final class HardcoverSyncSession {
         guard phase == .review, let index = entries.firstIndex(where: { $0.id == id }), entries[index].canInclude else { return }
         entries[index].isIncluded = included
     }
+
+    /// Asks Hardcover's own search for a book that was not found by a number: by its
+    /// title and its first author. What comes back is for the owner to choose among.
+    public func search(for id: Int64) async {
+        guard phase == .review, let session, let index = entries.firstIndex(where: { $0.id == id }),
+              entries[index].canSearch, !entries[index].isSearching
+        else { return }
+        entries[index].isSearching = true
+        let words = ([entries[index].title] + entries[index].authors.prefix(1)).joined(separator: " ")
+        let found = try? await HardcoverChanges.search(words, session: session, transport: model.audibleTransport)
+        guard model.hardcoverSync === self, let at = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[at].isSearching = false
+        entries[at].candidates = found ?? []
+        entries[at].lines = [found == nil ? HardcoverText.problem(HardcoverError.notReachable) : (found!.isEmpty ? HardcoverSyncText.noneFound : HardcoverSyncText.choose)]
+    }
+
+    /// The owner says which book it is, or that it is none of them.
+    public func choose(_ bookId: Int?, for id: Int64) {
+        guard phase == .review, let index = entries.firstIndex(where: { $0.id == id }), entries[index].canSearch else { return }
+        guard let bookId, let found = entries[index].candidates?.first(where: { $0.bookId == bookId }) else {
+            entries[index].candidates = nil
+            entries[index].found = nil
+            entries[index].changes = []
+            entries[index].lines = [HardcoverSyncText.notFound]
+            entries[index].isIncluded = false
+            entries[index].canInclude = false
+            return
+        }
+        entries[index].found = found
+        entries[index].candidates = nil
+        entries[index].changes = HardcoverPlan.changes(here: entries[index].here, there: nil, before: nil)
+        entries[index].lines = [HardcoverSyncText.chosen(found)] + entries[index].changes.map(HardcoverSyncText.line)
+        entries[index].isIncluded = true
+        entries[index].canInclude = true
+        summary = HardcoverSyncText.summary(books: entries.filter(\.canInclude).count, inStep: inStep)
+    }
+
+    @ObservationIgnored private var inStep = 0
 
     /// Reads both sides and works out what would change. Nothing is changed.
     public func start() async {
@@ -187,12 +248,17 @@ public final class HardcoverSyncSession {
                 let tie = ties[id] ?? HardcoverTie(bookId: id)
                 let here = HardcoverPlan.Here(status: book.readStatus, rating: book.rating)
                 var entry = Entry(id: id, title: book.title, lines: [], isIncluded: true, canInclude: true, tie: tie, here: here)
+                entry.authors = book.authors
+                entry.seconds = book.durationSeconds
+                entry.started = book.dateStarted
+                entry.finished = book.dateFinished
                 entry.there = tie.userBookId.flatMap { byEntry[$0] } ?? matched[id]
                 if entry.there == nil {
                     guard book.isbn?.isEmpty == false || book.asin?.isEmpty == false else {
                         entry.lines = [HardcoverSyncText.notFound]
                         entry.isIncluded = false
                         entry.canInclude = false
+                        entry.canSearch = true
                         made.append(entry)
                         continue
                     }
@@ -206,6 +272,7 @@ public final class HardcoverSyncSession {
                         entry.lines = [HardcoverSyncText.notFound]
                         entry.isIncluded = false
                         entry.canInclude = false
+                        entry.canSearch = true
                         made.append(entry)
                         continue
                     }
@@ -237,6 +304,7 @@ public final class HardcoverSyncSession {
             }
             guard model.hardcoverSync === self else { return }
             entries = made
+            self.inStep = inStep
             let changing = made.filter(\.canInclude).count
             if made.isEmpty { message = HardcoverSyncText.nothing }
             summary = made.isEmpty ? nil : HardcoverSyncText.summary(books: changing, inStep: inStep)
@@ -267,15 +335,35 @@ public final class HardcoverSyncSession {
                 tie.hardcoverBookId = entry.there?.bookId ?? entry.found?.bookId ?? tie.hardcoverBookId
                 tie.userBookId = entry.there?.id ?? tie.userBookId
                 tie.editionId = entry.there?.edition?.id ?? entry.found?.editionId ?? tie.editionId
+                // A book the owner has chosen by name is one they want kept in step.
+                if entry.found != nil { tie.tracked = true }
                 for change in entry.changes {
                     switch change {
                     case .add(let status, let rating):
                         guard let found = entry.found else { continue }
-                        tie.userBookId = try await HardcoverChanges.add(
-                            bookId: found.bookId, editionId: found.editionId, status: status, rating: rating, privacy: privacy,
+                        // A book found by its name has no edition yet: for an audiobook, the
+                        // recording nearest in length is taken, so that listening counts as listening.
+                        var edition = found.editionId
+                        if edition == nil, let seconds = entry.seconds, seconds > 0 {
+                            edition = try? await HardcoverChanges.audiobookEdition(
+                                of: found.bookId, near: seconds, session: session, transport: transport)
+                        }
+                        let added = try await HardcoverChanges.add(
+                            bookId: found.bookId, editionId: edition, status: status, rating: rating, privacy: privacy,
                             session: session, transport: transport)
+                        tie.userBookId = added
+                        tie.editionId = edition
                         thereStatus = status
                         thereRating = rating
+                        // Hardcover dates a read from the day it is told of it: it is given the
+                        // days this library has. Without them, or if this fails, the book is added all the same.
+                        let began = status == .wantToRead ? nil : entry.started
+                        let ended = status == .read ? entry.finished : nil
+                        if began != nil || ended != nil,
+                           let read = try? await HardcoverChanges.latestRead(entry: added, session: session, transport: transport)
+                        {
+                            try? await HardcoverChanges.dates(read: read, started: began, finished: ended, session: session, transport: transport)
+                        }
                     case .statusThere(_, let to):
                         guard let entryId = tie.userBookId else { continue }
                         try await HardcoverChanges.update(entry: entryId, status: to, session: session, transport: transport)

@@ -397,10 +397,16 @@ import VoxCarrelFixtures
         try await h.highlight(Self.rivers, [S.incoming("r1", "A kingfisher, once.", note: "halcyon days")])
         // It is a setting, off to begin with: here it is on.
         h.model.searchFindsHighlights = true
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        await h.model.settle()
-        h.model.searchText = "kingfisher"
-        await h.model.settle()
+        // The setting reaches the library a moment after it is set: the search is asked
+        // again until it has, not after a pause of a fixed length, which a busy Mac outlasts.
+        for _ in 0..<80 {
+            h.model.searchText = ""
+            await h.model.settle()
+            h.model.searchText = "kingfisher"
+            await h.model.settle()
+            if h.titles == [Self.rivers] { break }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
         #expect(h.titles == [Self.rivers])
         // By the words of a note, too, in any order.
         h.model.searchText = "days halcyon"

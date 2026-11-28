@@ -522,6 +522,98 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         #expect(h.model.hardcoverSync == nil)
     }
 
+    @Test func HC28_aBookWithNoNumberIsFoundByNameAndTheOwnerSaysWhichItIs() async throws {
+        let h = try await connected()
+        let began = Date(timeIntervalSince1970: 1_795_600_000)
+        let rivers = try await change(h, "Quiet Rivers") {
+            $0.isbn = nil; $0.asin = nil; $0.readStatus = .finished; $0.rating = 0
+            $0.dateStarted = began; $0.dateFinished = began.addingTimeInterval(2 * 86_400); $0.durationSeconds = 21_437
+        }
+        await h.model.setTrackedOnHardcover(false, for: [rivers])
+        await h.model.setTrackedOnHardcover(true, for: [rivers])
+        let author = try #require(try h.store().book(id: rivers)?.authors.first)
+        h.audible.answer(bodyContaining: "query Search", with: ["data": ["search": ["ids": ["12", 11]]]])
+        h.audible.answer(bodyContaining: "query Books", with: ["data": ["books": [
+            ["id": 11, "title": "Quiet Rivers Run Deep", "cached_contributors": []],
+            ["id": 12, "title": "Quiet Rivers", "cached_contributors": [["author": ["name": "Bo Writer"]]]],
+        ]]])
+        let session = try await review(h)
+        // Not found by a number, so it cannot be included yet; but it can be looked for by name.
+        var entry = try #require(session.entries.first)
+        #expect(entry.lines == [HardcoverSyncText.notFound] && !entry.canInclude && entry.canSearch && entry.candidates == nil && !session.canApply)
+        await session.search(for: rivers)
+        entry = try #require(session.entries.first)
+        #expect(entry.lines == [HardcoverSyncText.choose] && !entry.isSearching && !entry.canInclude)
+        // What Hardcover's search gave, in its order, each as a choice.
+        #expect(entry.candidates?.map(HardcoverSyncText.choice) == ["Quiet Rivers · Bo Writer", "Quiet Rivers Run Deep"])
+        // It was asked for by the title and the first author, and nothing was changed by asking.
+        #expect(bodies(h, containing: "query Search").first?["words"] as? String == "Quiet Rivers \(author)")
+        #expect(bodies(h, containing: "mutation").isEmpty)
+
+        // None of them: back to not found. Looked for again and chosen: it can be added.
+        session.choose(nil, for: rivers)
+        #expect(session.entries.first?.lines == [HardcoverSyncText.notFound] && session.entries.first?.candidates == nil && !session.canApply)
+        await session.search(for: rivers)
+        session.choose(12, for: rivers)
+        entry = try #require(session.entries.first)
+        #expect(entry.lines == ["On Hardcover it is \u{201C}Quiet Rivers · Bo Writer\u{201D}.", "On Hardcover: add it as Read."])
+        #expect(entry.canInclude && entry.isIncluded && entry.candidates == nil && session.canApply && session.summary == "1 book would change.")
+        // A book that is not among the choices cannot be chosen.
+        session.choose(999, for: rivers)
+        #expect(session.entries.first?.canInclude == false)
+        await session.search(for: rivers)
+        session.choose(12, for: rivers)
+
+        // Applied: the recording nearest in length is taken, the book is added, and its read is given this library's dates.
+        h.audible.answer(bodyContaining: "query Audio", with: ["data": ["editions": [["id": 1, "audio_seconds": 30_000], ["id": 2, "audio_seconds": 21_420]]]])
+        h.audible.answer(bodyContaining: "mutation Add", with: ["data": ["insert_user_book": ["id": 900, "error": NSNull()]]])
+        h.audible.answer(bodyContaining: "query Reads", with: ["data": ["user_books": [["user_book_reads": [["id": 77]]]]]])
+        h.audible.answer(bodyContaining: "mutation Dates", with: ["data": ["update_user_book_read": ["id": 77, "error": NSNull()]]])
+        await session.apply()
+        #expect(h.model.alert == "1 book was put in step with Hardcover.")
+        let added = try #require(bodies(h, containing: "mutation Add").first?["object"] as? [String: Any])
+        #expect(added["book_id"] as? Int == 12 && added["edition_id"] as? Int == 2 && added["status_id"] as? Int == 3)
+        let dated = try #require(bodies(h, containing: "mutation Dates").first)
+        let days = try #require(dated["object"] as? [String: String])
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd"
+        #expect(dated["id"] as? Int == 77)
+        #expect(days == ["started_at": format.string(from: began), "finished_at": format.string(from: began.addingTimeInterval(2 * 86_400))])
+        let tie = try #require(try h.store().hardcoverTies()[rivers])
+        #expect(tie.tracked && tie.hardcoverBookId == 12 && tie.userBookId == 900 && tie.editionId == 2)
+        #expect(tie.before == HardcoverPlan.Before(here: .finished, hereRating: 0, there: .read, thereRating: nil))
+    }
+
+    @Test func HC29_whenTheSearchFindsNothingOrTheDatesAreRefusedItIsSaidAndTheBookStillGoes() async throws {
+        let h = try await connected()
+        let rivers = try await change(h, "Quiet Rivers") {
+            $0.isbn = nil; $0.asin = nil; $0.readStatus = .inProgress; $0.rating = 3; $0.dateStarted = Date(timeIntervalSince1970: 1_795_600_000)
+            $0.durationSeconds = nil
+        }
+        await h.model.setTrackedOnHardcover(true, for: [rivers])
+        h.audible.answer(bodyContaining: "query Search", with: ["data": ["search": ["ids": []]]])
+        let session = try await review(h)
+        await session.search(for: rivers)
+        #expect(session.entries.first?.lines == [HardcoverSyncText.noneFound] && session.entries.first?.candidates == [] && !session.canApply)
+        // Found on a second asking; with no length here no recording is asked for; the dates being refused does not stop the adding.
+        h.audible.answer(bodyContaining: "query Search", with: ["data": ["search": ["ids": [12]]]])
+        h.audible.answer(bodyContaining: "query Books", with: ["data": ["books": [["id": 12, "title": "Quiet Rivers", "cached_contributors": []]]]])
+        await session.search(for: rivers)
+        session.choose(12, for: rivers)
+        #expect(session.entries.first?.lines == ["On Hardcover it is \u{201C}Quiet Rivers\u{201D}.", "On Hardcover: add it as Currently Reading, rated 3."])
+        h.audible.answer(bodyContaining: "mutation Add", with: ["data": ["insert_user_book": ["id": 901, "error": NSNull()]]])
+        h.audible.answer(bodyContaining: "query Reads", with: ["data": ["user_books": [["user_book_reads": [["id": 78]]]]]])
+        h.audible.answer(bodyContaining: "mutation Dates", with: ["data": ["update_user_book_read": ["error": "No"]]])
+        await session.apply()
+        #expect(h.model.alert == "1 book was put in step with Hardcover." && bodies(h, containing: "query Audio").isEmpty)
+        let added = try #require(bodies(h, containing: "mutation Add").first?["object"] as? [String: Any])
+        #expect(added["edition_id"] == nil && added["status_id"] as? Int == 2 && added["rating"] as? Double == 3)
+        // Begun and not finished: only the day it was begun is said.
+        #expect(((bodies(h, containing: "mutation Dates").first?["object"] as? [String: String])?.keys.sorted()) == ["started_at"])
+        #expect(try h.store().hardcoverTies()[rivers]?.userBookId == 901)
+    }
+
     @Test func HC16_theRealListenerHearsOnlyThisMacAndOnlyTheReturn() async throws {
         let listener = LoopbackReturn()
         let port = try await listener.start()

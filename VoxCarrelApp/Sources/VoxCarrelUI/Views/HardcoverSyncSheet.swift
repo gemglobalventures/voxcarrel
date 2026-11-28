@@ -60,6 +60,24 @@ struct HardcoverSyncSheet: View {
                                             .foregroundStyle(.secondary)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
+                                    if entry.isSearching {
+                                        HStack(spacing: 6) {
+                                            ProgressView().controlSize(.small)
+                                            Text(HardcoverSyncText.searching).font(.callout)
+                                        }
+                                    } else if let candidates = entry.candidates {
+                                        ForEach(candidates, id: \.bookId) { found in
+                                            Button(HardcoverSyncText.choice(found)) { session.choose(found.bookId, for: entry.id) }
+                                                .buttonStyle(.link)
+                                                .accessibilityIdentifier("hardcoverSync.choice.\(found.bookId)")
+                                        }
+                                        Button(HardcoverSyncText.noneOfThese) { session.choose(nil, for: entry.id) }
+                                            .controlSize(.small)
+                                    } else if entry.canSearch, !entry.canInclude {
+                                        Button(HardcoverSyncText.findTitle) { Task { await session.search(for: entry.id) } }
+                                            .controlSize(.small)
+                                            .accessibilityIdentifier("hardcoverSync.find.\(entry.id)")
+                                    }
                                 }
                             }
                             .padding(.vertical, 2)

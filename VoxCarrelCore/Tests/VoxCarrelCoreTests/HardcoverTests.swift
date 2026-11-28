@@ -330,6 +330,46 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         await #expect(throws: HardcoverError.unreadable) { try await HardcoverChanges.progress(read: 1, pages: 2, session: session, transport: hardcover) }
     }
 
+    @Test func HC19_aRecordingIsChosenByItsLengthAndAReadIsGivenItsDates() async throws {
+        let hardcover = FakeHardcover()
+        hardcover.answer(["data": ["editions": [
+            ["id": 1, "audio_seconds": 30_000], ["id": 2, "audio_seconds": 21_420], ["id": 3, "audio_seconds": "21000"], ["id": 4, "audio_seconds": NSNull()],
+        ]]])
+        // The recording nearest in length to the one in this library.
+        #expect(try await HardcoverChanges.audiobookEdition(of: 8, near: 21_437, session: session, transport: hardcover) == 2)
+        var made = try sent(hardcover.asked[0])
+        #expect(made.query.contains("reading_format_id: {_eq: 2}") && made.variables["book"] as? Int == 8)
+        hardcover.answer(["data": ["editions": []]])
+        #expect(try await HardcoverChanges.audiobookEdition(of: 8, near: 100, session: session, transport: hardcover) == nil)
+
+        hardcover.answer(["data": ["user_books": [["user_book_reads": [["id": 7_905_778]]]]]])
+        #expect(try await HardcoverChanges.latestRead(entry: 21, session: session, transport: hardcover) == 7_905_778)
+        hardcover.answer(["data": ["user_books": [["user_book_reads": []]]]])
+        #expect(try await HardcoverChanges.latestRead(entry: 21, session: session, transport: hardcover) == nil)
+        hardcover.answer(["data": ["user_books": []]])
+        #expect(try await HardcoverChanges.latestRead(entry: 21, session: session, transport: hardcover) == nil)
+
+        // The dates this library has, as days by the calendar given; only those given are sent.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let began = Date(timeIntervalSince1970: 1_795_600_000)   // 25 November 2026
+        hardcover.answer(["data": ["update_user_book_read": ["id": 5, "error": NSNull()]]])
+        try await HardcoverChanges.dates(read: 5, started: began, finished: began.addingTimeInterval(86_400 * 2), calendar: utc, session: session, transport: hardcover)
+        made = try sent(try #require(hardcover.asked.last))
+        #expect(made.variables["id"] as? Int == 5 && (made.variables["object"] as? [String: String]) == ["started_at": "2026-11-25", "finished_at": "2026-11-27"])
+        hardcover.answer(["data": ["update_user_book_read": ["id": 5]]])
+        try await HardcoverChanges.dates(read: 5, started: began, finished: nil, calendar: utc, session: session, transport: hardcover)
+        #expect(((try sent(try #require(hardcover.asked.last)).variables["object"] as? [String: String])?.keys.sorted()) == ["started_at"])
+        let asked = hardcover.asked.count
+        try await HardcoverChanges.dates(read: 5, started: nil, finished: nil, session: session, transport: hardcover)
+        #expect(hardcover.asked.count == asked)
+        hardcover.answer(["data": ["update_user_book_read": ["error": "Not your read"]]])
+        await #expect(throws: HardcoverError.refused(200, "Not your read")) {
+            try await HardcoverChanges.dates(read: 5, started: began, finished: nil, calendar: utc, session: session, transport: hardcover)
+        }
+        #expect(HardcoverChanges.day(Date(timeIntervalSince1970: 0), calendar: utc) == "1970-01-01")
+    }
+
     @Test func HC20_whatWouldChangeIsWorkedOutFromBothSidesAndHowTheyLastStood() {
         typealias Plan = HardcoverPlan
         func there(_ status: HardcoverStatus?, rating: Double? = nil) -> HardcoverOwnedBook {
