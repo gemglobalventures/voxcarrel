@@ -1,5 +1,7 @@
 import Foundation
+import GRDB
 import Testing
+import VoxCarrelFixtures
 
 @testable import VoxCarrelCore
 
@@ -378,6 +380,74 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         // The two ways across.
         #expect(ReadStatus.allCases.map(Plan.there(for:)) == [.wantToRead, .reading, .read])
         #expect(HardcoverStatus.allCases.map(Plan.here(for:)) == [.unread, .inProgress, .finished, .inProgress, nil, nil])
+    }
+
+    @Test func HC21_aBooksTieToHardcoverIsKeptInTheCatalogueAndGoesWithTheBook() throws {
+        let root = try makeTempDir()
+        let store = try LibraryStore(libraryRoot: root)
+        let one = try store.insert(Book(metadata: BookMetadata(title: "One", authors: ["A"])), files: []).id!
+        let two = try store.insert(Book(metadata: BookMetadata(title: "Two", authors: ["B"])), files: []).id!
+        #expect(try store.hardcoverTies().isEmpty)
+
+        // Ticked: kept in step, with nothing yet known of where it is there.
+        try store.setHardcoverTracked(true, bookIds: [one, 9_999])
+        #expect(try store.hardcoverTies() == [one: HardcoverTie(bookId: one, tracked: true)])
+        // The whole tie, with how both sides stood; and kept again in its place.
+        let when = Date(timeIntervalSince1970: 1_800_000_000)
+        var link = HardcoverTie(
+            bookId: one, tracked: true, hardcoverBookId: 8, userBookId: 4_321, editionId: 80,
+            before: HardcoverPlan.Before(here: .inProgress, hereRating: 4, there: .reading, thereRating: 4.5), syncedAt: when)
+        try store.saveHardcoverTie(link)
+        #expect(try store.hardcoverTies()[one] == link)
+        link.before = HardcoverPlan.Before(here: .finished, hereRating: 5, there: nil, thereRating: nil)
+        try store.saveHardcoverTie(link)
+        #expect(try store.hardcoverTies()[one]?.before == link.before && (try store.hardcoverTies().count) == 1)
+        // Unticking leaves what else is known; a book that is not in the library has nothing kept.
+        try store.setHardcoverTracked(false, bookIds: [one])
+        #expect(try store.hardcoverTies()[one]?.tracked == false && (try store.hardcoverTies()[one]?.userBookId) == 4_321)
+        try store.saveHardcoverTie(HardcoverTie(bookId: 9_999, tracked: true))
+        #expect(try store.hardcoverTies()[9_999] == nil)
+
+        // Another account: which entries they were is forgotten, the owner's ticks are not.
+        try store.setHardcoverTracked(true, bookIds: [two])
+        try store.saveHardcoverTie(HardcoverTie(bookId: two, tracked: true, hardcoverBookId: 9, userBookId: 5))
+        try store.forgetHardcoverEntries()
+        #expect(try store.hardcoverTies() == [two: HardcoverTie(bookId: two, tracked: true)])
+
+        // It is the catalogue's own: there after the library is opened again, and gone with its book.
+        let again = try LibraryStore(libraryRoot: root)
+        #expect(try again.hardcoverTies()[two]?.tracked == true)
+        try again.dbQueue.write { db in try db.execute(sql: "DELETE FROM book WHERE id = ?", arguments: [two]) }
+        #expect(try again.hardcoverTies().isEmpty)
+    }
+
+    @Test func HC22_aCatalogueFromBeforeTheTieIsGivenItAndLosesNothing() throws {
+        let root = try makeTempDir()
+        do {
+            // A catalogue as the version before left it: everything but the last change.
+            let store = try LibraryStore(libraryRoot: root)
+            var details = BookMetadata(title: "Kept", authors: ["An Author"])
+            details.genres = ["History"]
+            var book = Book(metadata: details)
+            book.rating = 4
+            book.readStatus = .finished
+            try store.insert(book, files: [])
+            try store.dbQueue.write { db in
+                try db.execute(sql: "DROP TABLE hardcoverLink; DELETE FROM grdb_migrations WHERE identifier = 'v27';")
+            }
+            #expect(try store.dbQueue.read { try LibraryStore.migrator.hasCompletedMigrations($0) } == false)
+        }
+        // Opened by this version: the change is made, and the book is as it was.
+        let store = try LibraryStore(libraryRoot: root)
+        #expect(try store.dbQueue.read { try LibraryStore.migrator.hasCompletedMigrations($0) })
+        let book = try #require(try store.books().first)
+        #expect(book.title == "Kept" && book.rating == 4 && book.readStatus == .finished && book.genres == ["History"])
+        #expect(try store.hardcoverTies().isEmpty)
+        try store.setHardcoverTracked(true, bookIds: [try #require(book.id)])
+        #expect(try store.hardcoverTies().count == 1)
+        // The changes are applied in the order they are written down, and this one is the last of them.
+        let names: [String] = LibraryStore.migrator.migrations
+        #expect(names.last == "v27" && Set(names).count == names.count && names.first == "v1")
     }
 
     @Test func HC5_aLongLibraryIsReadAPageAtATime() async throws {

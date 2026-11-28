@@ -512,6 +512,25 @@ public final class LibraryStore: Sendable {
                 t.add(column: "source", .text).notNull().defaults(to: "audible")
             }
         }
+        migrator.registerMigration("v27") { db in
+            // A book's tie to the owner's Hardcover library: whether it is kept in step
+            // there, which book and entry it is there, and how it stood on both sides
+            // when the two were last put in step. It goes when the book goes.
+            try db.create(table: "hardcoverLink") { t in
+                t.column("bookId", .integer).primaryKey().references("book", onDelete: .cascade)
+                t.column("tracked", .boolean).notNull().defaults(to: false)
+                t.column("hardcoverBookId", .integer)
+                t.column("userBookId", .integer)
+                t.column("editionId", .integer)
+                // A `ReadStatus` raw value, the stars here, Hardcover's number for the
+                // status there, and the rating there: null until the two have been in step.
+                t.column("hereStatus", .text)
+                t.column("hereRating", .integer)
+                t.column("thereStatus", .integer)
+                t.column("thereRating", .double)
+                t.column("syncedAt", .datetime)
+            }
+        }
         return migrator
     }
 
