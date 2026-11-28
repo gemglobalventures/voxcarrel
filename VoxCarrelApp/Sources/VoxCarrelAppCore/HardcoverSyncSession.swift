@@ -45,12 +45,36 @@ public enum HardcoverSyncText {
     public static let choose = "Which of these is it?"
     public static let noneOfThese = "None of These"
 
-    /// A book Hardcover's search gave, as a choice: "Dracula · Bram Stoker".
-    public static func choice(_ found: HardcoverFound) -> String {
+    /// A book Hardcover's search gave, by its name: "The Tide Table · Ann Author".
+    public static func name(_ found: HardcoverFound) -> String {
         found.authors.isEmpty ? found.title : "\(found.title) · \(found.authors.joined(separator: ", "))"
     }
 
-    public static func chosen(_ found: HardcoverFound) -> String { "On Hardcover it is “\(choice(found))”." }
+    /// The same as a choice, with what tells like-named books apart:
+    /// "The Tide Table · Ann Author · 2010 · 70 readers · 4 editions".
+    public static func choice(_ found: HardcoverFound) -> String {
+        var parts = [name(found)]
+        if let year = found.year { parts.append(String(year)) }
+        if let readers = found.readers { parts.append(readers == 1 ? "1 reader" : "\(readers.formatted()) readers") }
+        if let editions = found.editions, editions > 0 { parts.append(editions == 1 ? "1 edition" : "\(editions.formatted()) editions") }
+        return parts.joined(separator: " · ")
+    }
+
+    public static func chosen(_ found: HardcoverFound) -> String { "On Hardcover it is “\(name(found))”." }
+
+    /// The order choices are shown in: a book of exactly this title before one whose
+    /// title only holds it, and among those the one more of Hardcover's readers have.
+    public static func ordered(_ found: [HardcoverFound], forTitle title: String) -> [HardcoverFound] {
+        func plain(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        let wanted = plain(title)
+        return found.enumerated().sorted { a, b in
+            let (exactA, exactB) = (plain(a.element.title) == wanted, plain(b.element.title) == wanted)
+            if exactA != exactB { return exactA }
+            let (readersA, readersB) = (a.element.readers ?? -1, b.element.readers ?? -1)
+            if readersA != readersB { return readersA > readersB }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
     public static let tooMany = "More books would need looking up on Hardcover than is done at once. The rest wait for the next time."
 
     static func name(_ status: ReadStatus) -> String {
@@ -173,7 +197,7 @@ public final class HardcoverSyncSession {
         let found = try? await HardcoverChanges.search(words, session: session, transport: model.audibleTransport)
         guard model.hardcoverSync === self, let at = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[at].isSearching = false
-        entries[at].candidates = found ?? []
+        entries[at].candidates = HardcoverSyncText.ordered(found ?? [], forTitle: entries[at].title)
         entries[at].lines = [found == nil ? HardcoverText.problem(HardcoverError.notReachable) : (found!.isEmpty ? HardcoverSyncText.noneFound : HardcoverSyncText.choose)]
     }
 

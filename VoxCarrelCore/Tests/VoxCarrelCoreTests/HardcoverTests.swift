@@ -263,10 +263,15 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         // By name: Hardcover's own search, and then the books it named, in its order.
         hardcover.answer(["data": ["search": ["ids": ["12", 11, "x"]]]])
         hardcover.answer(["data": ["books": [
-            ["id": 11, "title": "Second", "cached_contributors": []], ["id": 12, "title": "First", "cached_contributors": [["author": ["name": "Bo"]]]],
+            ["id": 11, "title": "Second", "cached_contributors": [], "release_year": 2010, "users_count": 70, "editions_count": 4],
+            ["id": 12, "title": "First", "cached_contributors": [["author": ["name": "Bo"]]], "release_year": NSNull(), "users_count": 0],
         ]]])
         let named = try await HardcoverChanges.search("  long road author ", session: session, transport: hardcover)
-        #expect(named == [HardcoverFound(bookId: 12, editionId: nil, title: "First", authors: ["Bo"]), HardcoverFound(bookId: 11, editionId: nil, title: "Second")])
+        // Each with what tells like-named books apart, where Hardcover says it.
+        #expect(named == [
+            HardcoverFound(bookId: 12, editionId: nil, title: "First", authors: ["Bo"], readers: 0),
+            HardcoverFound(bookId: 11, editionId: nil, title: "Second", year: 2010, readers: 70, editions: 4),
+        ])
         #expect(try sent(hardcover.asked[2]).variables["words"] as? String == "long road author")
         #expect((try sent(hardcover.asked[3]).variables["ids"] as? [Int]) == [12, 11])
         // Nothing found, or nothing asked: no second question.

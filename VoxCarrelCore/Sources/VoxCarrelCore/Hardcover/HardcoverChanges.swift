@@ -7,12 +7,23 @@ public struct HardcoverFound: Equatable, Sendable {
     public var editionId: Int?
     public var title: String
     public var authors: [String]
+    /// What tells two books of one name apart: when it came out, how many of
+    /// Hardcover's readers have it, and how many editions it is known in there.
+    public var year: Int?
+    public var readers: Int?
+    public var editions: Int?
 
-    public init(bookId: Int, editionId: Int?, title: String, authors: [String] = []) {
+    public init(
+        bookId: Int, editionId: Int?, title: String, authors: [String] = [], year: Int? = nil, readers: Int? = nil,
+        editions: Int? = nil
+    ) {
         self.bookId = bookId
         self.editionId = editionId
         self.title = title
         self.authors = authors
+        self.year = year
+        self.readers = readers
+        self.editions = editions
     }
 }
 
@@ -62,7 +73,7 @@ public enum HardcoverChanges {
         let ids = ((search["ids"] as? [Any]) ?? []).compactMap { $0 as? Int ?? ($0 as? String).flatMap(Int.init) }
         guard !ids.isEmpty else { return [] }
         let books = try await HardcoverLibraryReader.ask(
-            "query Books($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title cached_contributors } }",
+            "query Books($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title cached_contributors release_year users_count editions_count } }",
             variables: ["ids": ids], session: session, transport: transport)
         guard let list = books["books"] as? [[String: Any]] else { throw HardcoverError.unreadable }
         var byId: [Int: HardcoverFound] = [:]
@@ -70,7 +81,8 @@ public enum HardcoverChanges {
             guard let id = book["id"] as? Int else { continue }
             byId[id] = HardcoverFound(
                 bookId: id, editionId: nil, title: book["title"] as? String ?? "",
-                authors: HardcoverLibraryReader.names(in: book["cached_contributors"]))
+                authors: HardcoverLibraryReader.names(in: book["cached_contributors"]), year: book["release_year"] as? Int,
+                readers: book["users_count"] as? Int, editions: book["editions_count"] as? Int)
         }
         return ids.compactMap { byId[$0] }
     }

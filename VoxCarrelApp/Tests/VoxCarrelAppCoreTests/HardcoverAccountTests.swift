@@ -10,6 +10,8 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
     private var waiting: CheckedContinuation<URL?, Never>?
     private var stoppedCount = 0
     private var startedCount = 0
+    /// True from a stop until the next start: a stop that comes before anyone waits is not lost.
+    private var isStopped = false
     var cannotListen = false
     /// Given the port, the address the owner comes back to; nil has them never come back until stopped.
     var comesBack: (@Sendable (Int) -> URL?)?
@@ -19,18 +21,30 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
 
     func start() async throws -> Int {
         if cannotListen { throw HardcoverError.notReachable }
-        lock.withLock { startedCount += 1 }
+        lock.withLock {
+            startedCount += 1
+            isStopped = false
+        }
         return 51_000
     }
 
     func returned() async -> URL? {
         if let url = comesBack?(51_000) { return url }
-        return await withCheckedContinuation { continuation in lock.withLock { waiting = continuation } }
+        return await withCheckedContinuation { continuation in
+            // Stopped already, as the real listener remembers: nobody is coming.
+            let already = lock.withLock { () -> Bool in
+                if isStopped { return true }
+                waiting = continuation
+                return false
+            }
+            if already { continuation.resume(returning: nil) }
+        }
     }
 
     func stop() {
         let held = lock.withLock { () -> CheckedContinuation<URL?, Never>? in
             stoppedCount += 1
+            isStopped = true
             defer { waiting = nil }
             return waiting
         }
@@ -549,10 +563,11 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         await h.model.setTrackedOnHardcover(false, for: [rivers])
         await h.model.setTrackedOnHardcover(true, for: [rivers])
         let author = try #require(try h.store().book(id: rivers)?.authors.first)
-        h.audible.answer(bodyContaining: "query Search", with: ["data": ["search": ["ids": ["12", 11]]]])
+        h.audible.answer(bodyContaining: "query Search", with: ["data": ["search": ["ids": [11, "12", 13]]]])
         h.audible.answer(bodyContaining: "query Books", with: ["data": ["books": [
-            ["id": 11, "title": "Quiet Rivers Run Deep", "cached_contributors": []],
-            ["id": 12, "title": "Quiet Rivers", "cached_contributors": [["author": ["name": "Bo Writer"]]]],
+            ["id": 11, "title": "Quiet Rivers Run Deep", "cached_contributors": [], "release_year": 2019, "users_count": 400, "editions_count": 6],
+            ["id": 12, "title": "Quiet Rivers", "cached_contributors": [["author": ["name": "Bo Writer"]]], "release_year": 2010, "users_count": 18, "editions_count": 1],
+            ["id": 13, "title": "Quiet Rivers", "cached_contributors": [["author": ["name": "Bo Writer"]]], "release_year": 2010, "users_count": 70, "editions_count": 4],
         ]]])
         let session = try await review(h)
         // Not found by a number, so it cannot be included yet; but it can be looked for by name.
@@ -562,7 +577,12 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         entry = try #require(session.entries.first)
         #expect(entry.lines == [HardcoverSyncText.choose] && !entry.isSearching && !entry.canInclude)
         // What Hardcover's search gave, in its order, each as a choice.
-        #expect(entry.candidates?.map(HardcoverSyncText.choice) == ["Quiet Rivers · Bo Writer", "Quiet Rivers Run Deep"])
+        // Books of exactly this title come first, the one more readers have before the other; each says what
+        // tells it from one of the same name.
+        #expect(entry.candidates?.map(HardcoverSyncText.choice) == [
+            "Quiet Rivers · Bo Writer · 2010 · 70 readers · 4 editions", "Quiet Rivers · Bo Writer · 2010 · 18 readers · 1 edition",
+            "Quiet Rivers Run Deep · 2019 · 400 readers · 6 editions",
+        ])
         // It was asked for by the title and the first author, and nothing was changed by asking.
         #expect(bodies(h, containing: "query Search").first?["words"] as? String == "Quiet Rivers \(author)")
         #expect(bodies(h, containing: "mutation").isEmpty)
