@@ -94,6 +94,29 @@ import ZIPFoundation
         #expect(ProblemReport.commandTitle == "Report a Problem…")
     }
 
+    // XD7: Acknowledgements opens the file the app carries; a copy that carries none offers nothing.
+    @Test func XD7_acknowledgementsOpenTheFileTheAppCarries() async throws {
+        let h = try await Harness.demo(start: false)
+        // A copy run without its bundle has no file: the command is not offered and does nothing.
+        h.model.acknowledgementsFile = nil
+        #expect(!h.model.canShowAcknowledgements)
+        h.model.showAcknowledgements()
+        #expect(h.opener.opened.isEmpty)
+        let file = URL(fileURLWithPath: "/Applications/VoxCarrel.app/Contents/Resources/Acknowledgements.txt")
+        h.model.acknowledgementsFile = file
+        #expect(h.model.canShowAcknowledgements)
+        h.model.showAcknowledgements()
+        #expect(h.opener.opened == [file] && h.opener.openedWeb.isEmpty)
+        #expect(Acknowledgements.commandTitle == "Acknowledgements")
+        // The file itself names every library the open app is built on, with its terms.
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/Acknowledgements.txt")
+        let text = try String(contentsOf: source, encoding: .utf8)
+        for name in ["GRDB.swift", "ZIPFoundation", "TagLib", "UTF8-CPP", "MOZILLA PUBLIC LICENSE", "Permission is hereby granted"] {
+            #expect(text.contains(name), "missing \(name)")
+        }
+    }
+
     // XD4: how each kind of setting is shown.
     @Test func XD4_settingsAreShownByKind() {
         #expect(DiagnosticsText.shown(true) == "on" && DiagnosticsText.shown(false) == "off")

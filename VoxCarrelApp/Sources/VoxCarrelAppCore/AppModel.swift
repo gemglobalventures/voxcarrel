@@ -68,6 +68,8 @@ public enum UnsavedChoice: Sendable {
 public final class AppModel {
     @ObservationIgnored let location: LibraryLocation
     @ObservationIgnored let opener: FileOpener
+    /// The acknowledgements this copy of the app carries; nil when it carries none. A test gives its own.
+    @ObservationIgnored public var acknowledgementsFile: URL? = Acknowledgements.file()
     @ObservationIgnored let defaults: UserDefaults
     /// What has been added to the app by a package that adds features; empty when the
     /// app was started by itself.

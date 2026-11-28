@@ -83,6 +83,10 @@ struct AppCommands: Commands {
             Button("Export Diagnostics…") { Panels.exportDiagnostics(for: model) }
                 .disabled(!model.canExportDiagnostics)
                 .accessibilityIdentifier("menu.help.exportDiagnostics")
+            Divider()
+            Button(Acknowledgements.commandTitle) { model.showAcknowledgements() }
+                .disabled(!model.canShowAcknowledgements)
+                .accessibilityIdentifier("menu.help.acknowledgements")
         }
     }
 }

@@ -201,7 +201,27 @@ public enum ProblemReport {
     public static let address = URL(string: "https://github.com/gemglobalventures/voxcarrel/issues")!
 }
 
+/// The libraries the app is built on and the terms each is used under: a file that
+/// travels inside the app.
+public enum Acknowledgements {
+    /// The command, in the Help menu.
+    public static let commandTitle = "Acknowledgements"
+    /// The file, where this copy of the app has one: a copy run without its bundle has none.
+    public static func file(in bundle: Bundle = .main) -> URL? {
+        bundle.url(forResource: "Acknowledgements", withExtension: "txt")
+    }
+}
+
 extension AppModel {
+    /// Whether the acknowledgements can be shown: this copy of the app carries the file.
+    public var canShowAcknowledgements: Bool { acknowledgementsFile != nil }
+
+    /// Opens the acknowledgements in whatever opens text on this Mac. It needs no library.
+    public func showAcknowledgements() {
+        guard let acknowledgementsFile else { return }
+        opener.open(acknowledgementsFile)
+    }
+
     /// Opens the page where problems are reported, in the browser. Nothing is sent:
     /// what is written there is the person's own to write. It needs no library.
     public func reportAProblem() {
