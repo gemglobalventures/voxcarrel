@@ -1670,6 +1670,28 @@ public final class AppModel {
     /// The smart shelf being made or changed; not nil shows the sheet.
     public internal(set) var shelfEditor: ShelfEditor?
 
+    // MARK: Hardcover account
+
+    /// Where the keys of the sign-in are kept. Only remembered until the app says where.
+    @ObservationIgnored var hardcoverKeys: any HardcoverKeyStore = InMemoryHardcoverKeyStore()
+    /// Waits on this Mac for the owner coming back from Hardcover's page. Tests give their own.
+    @ObservationIgnored var hardcoverReturn: any HardcoverReturning = LoopbackReturn()
+    /// The app's ID at Hardcover that this build carries; nil for a build made without one.
+    @ObservationIgnored var hardcoverBuiltInClientId: String? = HardcoverClient.builtIn()
+    /// How long, in seconds, the owner is waited for on Hardcover's page.
+    @ObservationIgnored var hardcoverWaitsFor: Double = 600
+    @ObservationIgnored var hardcoverGaveUp = false
+    /// The sign-in, as the key store holds it; nil when none is. Its keys are shown nowhere.
+    var hardcoverSession: HardcoverSession?
+    /// Counts changes of the ID the owner entered, so that what depends on it is looked at again.
+    var hardcoverAppIdChanged = 0
+    /// The name of the account that is connected, as Hardcover gave it.
+    public internal(set) var hardcoverAccountName: String?
+    /// True while the owner is away on Hardcover's page.
+    public internal(set) var hardcoverIsConnecting = false
+    /// Why the last attempt to connect did not; nil when it did, or none was made.
+    public internal(set) var hardcoverProblem: String?
+
     // MARK: Audible account
 
     @ObservationIgnored let audibleKeys: any AudibleKeyStore

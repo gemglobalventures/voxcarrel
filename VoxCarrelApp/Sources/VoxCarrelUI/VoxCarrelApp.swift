@@ -27,6 +27,7 @@ struct VoxCarrelApp: App {
     init() {
         let model = AppModel(
             location: LibraryLocation(), opener: SystemFileOpener(), extensions: VoxCarrelMain.extensions)
+        model.useHardcoverKeys(HardcoverKeyStores.standard())
         _model = State(initialValue: model)
         // The delegate is made by the system; this is how it is given the model.
         AppDelegate.model = model

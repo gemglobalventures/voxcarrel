@@ -137,6 +137,7 @@ private struct AccountsSettings: View {
     var body: some View {
         Form {
             AudibleAccountSettings(model: model)
+            HardcoverAccountSettings(model: model)
             KindleAddressSettings(model: model)
             ReadwiseSettings(model: model)
         }
@@ -253,6 +254,65 @@ private struct BackupSettings: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(BackupText.confirmMessage)
+        }
+    }
+}
+
+/// The Hardcover account: connecting one while none is; which is connected, and
+/// disconnecting it, while one is. In a build made without an app ID for Hardcover, a
+/// field for the owner's own.
+private struct HardcoverAccountSettings: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Section(HardcoverText.sectionTitle) {
+            if let summary = model.hardcoverSummary {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(summary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("settings.hardcover.summary")
+                    Button(HardcoverText.disconnectTitle) {
+                        Task { await model.disconnectHardcover() }
+                    }
+                    .accessibilityIdentifier("settings.hardcover.disconnect")
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(model.hardcoverIsConnecting ? HardcoverText.waiting : HardcoverText.explanation)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("settings.hardcover.explanation")
+                    if model.hardcoverIsConnecting {
+                        Button(HardcoverText.cancelTitle) { model.cancelHardcoverConnect() }
+                            .accessibilityIdentifier("settings.hardcover.cancel")
+                    } else {
+                        Button(HardcoverText.connectTitle) {
+                            Task { await model.connectHardcover() }
+                        }
+                        .disabled(!model.canConnectHardcover)
+                        .accessibilityIdentifier("settings.hardcover.connect")
+                    }
+                }
+                if model.hardcoverNeedsAppId {
+                    TextField(HardcoverText.appIdTitle, text: $model.hardcoverEnteredAppId, prompt: Text(HardcoverText.appIdPrompt))
+                        .disabled(model.hardcoverIsConnecting)
+                        .accessibilityIdentifier("settings.hardcover.appId")
+                    Text(HardcoverText.appIdHelp)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+            if let problem = model.hardcoverProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.hardcover.problem")
+            }
         }
     }
 }
