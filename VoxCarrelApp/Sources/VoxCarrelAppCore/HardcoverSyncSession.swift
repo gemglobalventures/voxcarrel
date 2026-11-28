@@ -40,6 +40,30 @@ public enum HardcoverSyncText {
     public static let applying = "Making the changes…"
     public static let notFound = "Not found on Hardcover by its ISBN or Audible ID. It is left as it is."
     public static let findTitle = "Find on Hardcover…"
+    public static let findAllTitle = "Find All on Hardcover"
+
+    /// "25 Nov 2026", for a day as Hardcover writes it ("2026-11-25") or as this library has it.
+    static func said(day: String) -> String {
+        let parse = DateFormatter()
+        parse.locale = Locale(identifier: "en_US_POSIX")
+        parse.dateFormat = "yyyy-MM-dd"
+        guard let date = parse.date(from: day) else { return day }
+        let show = DateFormatter()
+        show.dateStyle = .medium
+        show.timeStyle = .none
+        return show.string(from: date)
+    }
+
+    public static func datesLine(started: String?, finished: String?, was: String?) -> String {
+        var line = "On Hardcover: the read is dated "
+        switch (started, finished) {
+        case (let began?, let ended?): line += began == ended ? said(day: ended) : "\(said(day: began)) to \(said(day: ended))"
+        case (let began?, nil): line += "from \(said(day: began))"
+        case (nil, let ended?): line += said(day: ended)
+        case (nil, nil): line += "as it is"
+        }
+        return line + (was.map { " (it says \(said(day: $0)))" } ?? "") + ", as this library has it."
+    }
     public static let searching = "Asking Hardcover…"
     public static let noneFound = "Hardcover's search found nothing for this title and author."
     public static let choose = "Which of these is it?"
@@ -147,6 +171,10 @@ public final class HardcoverSyncSession {
         var here: HardcoverPlan.Here
         /// Seconds listened, to be said on Hardcover, with the read they are said of.
         var progress: (read: Int, seconds: Int)?
+        /// The days this library has, to be said of a read on Hardcover that was dated by the day it was added.
+        var dates: (read: Int, started: Date?, finished: Date?)?
+        /// How far Audible says the book has been listened to, 0 to 100, where it says.
+        var percent: Double?
         /// Who wrote it, how long its audio is, and when it was begun and finished here.
         var authors: [String] = []
         var seconds: Double?
@@ -199,6 +227,19 @@ public final class HardcoverSyncSession {
         entries[at].isSearching = false
         entries[at].candidates = HardcoverSyncText.ordered(found ?? [], forTitle: entries[at].title)
         entries[at].lines = [found == nil ? HardcoverText.problem(HardcoverError.notReachable) : (found!.isEmpty ? HardcoverSyncText.noneFound : HardcoverSyncText.choose)]
+    }
+
+    /// The books that were not found by a number and have not been looked for by name yet.
+    public var unsearched: [Int64] {
+        phase == .review ? entries.filter { $0.canSearch && !$0.canInclude && $0.candidates == nil && !$0.isSearching }.map(\.id) : []
+    }
+
+    /// Looks for each of them by name, one after another, no more at a time than are looked up by number.
+    public func searchAll() async {
+        for id in unsearched.prefix(Self.mostLookups) {
+            guard model.hardcoverSync === self, phase == .review else { return }
+            await search(for: id)
+        }
     }
 
     /// The owner says which book it is, or that it is none of them.
@@ -257,8 +298,19 @@ public final class HardcoverSyncSession {
                     book.id.map { HardcoverLocalBook(id: $0, title: book.title, authors: book.authors, isbn: book.isbn, asin: book.asin) }
                 }, hardcover: theirs).matches
             // How far Audible says each of its books has been listened to, where an account is linked.
+            // Its whole library is asked for only where that could be said on Hardcover: a book
+            // here with an Audible ID that is being listened to there on a recording of known
+            // length, or is begun here and not there yet. Otherwise the sheet opens without waiting on Audible.
             var listened: [String: Double] = [:]
-            if let audible = model.audibleAccount, wanted.contains(where: { $0.asin?.isEmpty == false }) {
+            let couldSay = wanted.contains { book in
+                guard let id = book.id, book.asin?.isEmpty == false else { return false }
+                let there = (ties[id]?.userBookId).flatMap { byEntry[$0] } ?? matched[id]
+                if let there {
+                    return there.read?.edition?.isAudiobook == true && (there.read?.edition?.audioSeconds ?? 0) > 0
+                }
+                return book.readStatus == .inProgress
+            }
+            if couldSay, let audible = model.audibleAccount {
                 for owned in (try? await AudibleLibraryReader.books(of: audible, transport: transport)) ?? [] {
                     if let percent = owned.percentComplete { listened[owned.asin.uppercased()] = percent }
                 }
@@ -276,6 +328,7 @@ public final class HardcoverSyncSession {
                 entry.seconds = book.durationSeconds
                 entry.started = book.dateStarted
                 entry.finished = book.dateFinished
+                entry.percent = book.asin.flatMap { listened[$0.uppercased()] }
                 entry.there = tie.userBookId.flatMap { byEntry[$0] } ?? matched[id]
                 if entry.there == nil {
                     guard book.isbn?.isEmpty == false || book.asin?.isEmpty == false else {
@@ -314,8 +367,23 @@ public final class HardcoverSyncSession {
                         entry.lines.append(HardcoverSyncText.progressLine(seconds: seconds, of: whole))
                     }
                 }
+                // A read that Hardcover dated by the day this app added the book, where this library
+                // has other days for it: offered to be put right. Only such a read, never one the
+                // owner dated there themselves.
+                if let latest = entry.there?.latest, let synced = tie.syncedAt, entry.changes.isEmpty, here.status != .unread {
+                    let stamped = HardcoverChanges.day(synced)
+                    let began = book.dateStarted.map { HardcoverChanges.day($0) }
+                    let ended = here.status == .finished ? book.dateFinished.map { HardcoverChanges.day($0) } : nil
+                    let wrongEnd = ended != nil && latest.finished == stamped && latest.finished != ended
+                    let noStart = began != nil && latest.started == nil
+                    if wrongEnd || noStart {
+                        entry.dates = (latest.id, book.dateStarted, here.status == .finished ? book.dateFinished : nil)
+                        entry.lines.append(HardcoverSyncText.datesLine(started: began, finished: ended, was: wrongEnd ? latest.finished : nil))
+                    }
+                }
                 // A rating that differs on both sides is said, and is nothing to apply.
                 let acts = entry.changes.contains { if case .ratingsDiffer = $0 { false } else { true } } || entry.progress != nil
+                    || entry.dates != nil
                 if entry.lines.isEmpty {
                     inStep += 1
                     continue
@@ -379,14 +447,22 @@ public final class HardcoverSyncSession {
                         tie.editionId = edition
                         thereStatus = status
                         thereRating = rating
-                        // Hardcover dates a read from the day it is told of it: it is given the
-                        // days this library has. Without them, or if this fails, the book is added all the same.
+                        // What the entry now is, read back: the edition Hardcover has it on where none
+                        // was asked for, and its read. If this fails the book is added all the same.
                         let began = status == .wantToRead ? nil : entry.started
                         let ended = status == .read ? entry.finished : nil
-                        if began != nil || ended != nil,
-                           let read = try? await HardcoverChanges.latestRead(entry: added, session: session, transport: transport)
-                        {
-                            try? await HardcoverChanges.dates(read: read, started: began, finished: ended, session: session, transport: transport)
+                        let now = try? await HardcoverChanges.added(entry: added, session: session, transport: transport)
+                        tie.editionId = now?.edition ?? edition
+                        if let read = now?.read {
+                            // Hardcover dates a read from the day it is told of it: it is given the days this library has.
+                            if began != nil || ended != nil {
+                                try? await HardcoverChanges.dates(read: read, started: began, finished: ended, session: session, transport: transport)
+                            }
+                            // And how far Audible has it, where the book is being listened to on a recording of known length.
+                            if status == .reading, let whole = now?.audioSeconds, whole > 0, let percent = entry.percent, percent > 0, percent < 100 {
+                                try? await HardcoverChanges.progress(
+                                    read: read, seconds: Int(percent / 100 * Double(whole)), session: session, transport: transport)
+                            }
                         }
                     case .statusThere(_, let to):
                         guard let entryId = tie.userBookId else { continue }
@@ -413,6 +489,10 @@ public final class HardcoverSyncSession {
                 }
                 if let progress = entry.progress {
                     try await HardcoverChanges.progress(read: progress.read, seconds: progress.seconds, session: session, transport: transport)
+                }
+                if let dates = entry.dates {
+                    try await HardcoverChanges.dates(
+                        read: dates.read, started: dates.started, finished: dates.finished, session: session, transport: transport)
                 }
                 // How the two stand now is what the next time is measured against.
                 tie.before = HardcoverPlan.Before(here: here.status, hereRating: here.rating, there: thereStatus, thereRating: thereRating)

@@ -115,6 +115,36 @@ public enum HardcoverChanges {
         return ((entries.first?["user_book_reads"] as? [[String: Any]])?.first?["id"]) as? Int
     }
 
+    /// What an entry of the owner's library is, once it is there: its latest read, the
+    /// edition Hardcover has it on (the one asked for, or one of its own choosing), and
+    /// for an audiobook edition how long it is.
+    public struct Added: Equatable, Sendable {
+        public var read: Int?
+        public var edition: Int?
+        public var audioSeconds: Int?
+
+        public init(read: Int? = nil, edition: Int? = nil, audioSeconds: Int? = nil) {
+            self.read = read
+            self.edition = edition
+            self.audioSeconds = audioSeconds
+        }
+    }
+
+    public static func added(
+        entry id: Int, session: HardcoverSession, transport: any AudibleTransport
+    ) async throws -> Added {
+        let data = try await HardcoverLibraryReader.ask(
+            "query Entry($id: Int!) { user_books(where: {id: {_eq: $id}}) { edition_id edition { audio_seconds reading_format_id } user_book_reads(order_by: {id: desc}, limit: 1) { id } } }",
+            variables: ["id": id], session: session, transport: transport)
+        guard let entries = data["user_books"] as? [[String: Any]] else { throw HardcoverError.unreadable }
+        guard let entry = entries.first else { return Added() }
+        let edition = entry["edition"] as? [String: Any]
+        let isAudio = (edition?["reading_format_id"] as? Int) == 2
+        return Added(
+            read: ((entry["user_book_reads"] as? [[String: Any]])?.first?["id"]) as? Int, edition: entry["edition_id"] as? Int,
+            audioSeconds: isAudio ? HardcoverLibraryReader.number(edition?["audio_seconds"]).map { Int($0) } : nil)
+    }
+
     // MARK: Changing
 
     /// What Hardcover says of a change it would not make; nil when it made it.
@@ -175,7 +205,7 @@ public enum HardcoverChanges {
 
 extension HardcoverChanges {
     /// A day as Hardcover takes it: "2026-11-25", by the calendar of this Mac.
-    static func day(_ date: Date, calendar: Calendar = .current) -> String {
+    public static func day(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }

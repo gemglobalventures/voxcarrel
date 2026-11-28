@@ -56,6 +56,20 @@ public struct HardcoverRead: Equatable, Sendable {
     }
 }
 
+/// The latest read of a book, begun or finished, with the days Hardcover has for it.
+public struct HardcoverReadDays: Equatable, Sendable {
+    public var id: Int
+    /// "2026-11-25"; nil when Hardcover has none.
+    public var started: String?
+    public var finished: String?
+
+    public init(id: Int, started: String? = nil, finished: String? = nil) {
+        self.id = id
+        self.started = started
+        self.finished = finished
+    }
+}
+
 /// A book of the owner's library on Hardcover.
 public struct HardcoverOwnedBook: Equatable, Sendable, Identifiable {
     /// The library entry's own number, which changes are made by.
@@ -72,11 +86,15 @@ public struct HardcoverOwnedBook: Equatable, Sendable, Identifiable {
     public var edition: HardcoverEdition?
     public var read: HardcoverRead?
     public var updated: Date?
+    /// The latest read, whether or not it is finished, with its days.
+    public var latest: HardcoverReadDays?
 
     public init(
         id: Int, bookId: Int, title: String, authors: [String] = [], status: HardcoverStatus? = nil, rating: Double? = nil,
-        privacy: Int? = nil, edition: HardcoverEdition? = nil, read: HardcoverRead? = nil, updated: Date? = nil
+        privacy: Int? = nil, edition: HardcoverEdition? = nil, read: HardcoverRead? = nil, updated: Date? = nil,
+        latest: HardcoverReadDays? = nil
     ) {
+        self.latest = latest
         self.id = id
         self.bookId = bookId
         self.title = title
@@ -147,6 +165,7 @@ public enum HardcoverLibraryReader {
               id progress_pages progress_seconds started_at
               edition { \(editionFields) }
             }
+            latest: user_book_reads(order_by: {id: desc}, limit: 1) { id started_at finished_at }
           }
         }
         """
@@ -213,10 +232,14 @@ public enum HardcoverLibraryReader {
                 started: first["started_at"] as? String, edition: edition(from: first["edition"]))
         }
         let about = item["book"] as? [String: Any]
+        var latest: HardcoverReadDays?
+        if let last = (item["latest"] as? [[String: Any]])?.first, let lastId = last["id"] as? Int {
+            latest = HardcoverReadDays(id: lastId, started: last["started_at"] as? String, finished: last["finished_at"] as? String)
+        }
         return HardcoverOwnedBook(
             id: id, bookId: bookId, title: about?["title"] as? String ?? "", authors: names(in: about?["cached_contributors"]),
             status: (item["status_id"] as? Int).flatMap(HardcoverStatus.init(rawValue:)),
             rating: number(item["rating"]).flatMap { $0 > 0 ? $0 : nil }, privacy: item["privacy_setting_id"] as? Int,
-            edition: edition(from: item["edition"]), read: read, updated: date(item["updated_at"]))
+            edition: edition(from: item["edition"]), read: read, updated: date(item["updated_at"]), latest: latest)
     }
 }

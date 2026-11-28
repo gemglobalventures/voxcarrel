@@ -86,6 +86,11 @@ struct HardcoverSyncSheet: View {
                     .frame(minHeight: 160, idealHeight: 320, maxHeight: 420)
                     .accessibilityIdentifier("hardcoverSync.list")
                 }
+                if session.unsearched.count > 1 {
+                    Button(HardcoverSyncText.findAllTitle) { Task { await session.searchAll() } }
+                        .controlSize(.small)
+                        .accessibilityIdentifier("hardcoverSync.findAll")
+                }
                 if let footnote = session.footnote {
                     Text(footnote)
                         .font(.callout)

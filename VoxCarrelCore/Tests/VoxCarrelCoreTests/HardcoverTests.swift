@@ -154,6 +154,7 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
             entry(1, title: "The Long Road", extra: [
                 "rating": 4.5, "edition": paper,
                 "user_book_reads": [["id": 501, "progress_pages": 100, "progress_seconds": NSNull(), "started_at": "2026-11-01", "edition": paper]],
+                "latest": [["id": 501, "started_at": "2026-11-01", "finished_at": NSNull()]],
             ]),
             entry(2, title: "The Tide Table", extra: [
                 "rating": "3.0", "edition": audio,
@@ -168,6 +169,8 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         #expect(road.edition?.isbn13 == "9780000000002" && road.edition?.pages == 400 && road.edition?.isAudiobook == false)
         #expect(road.read?.id == 501 && road.read?.pages == 100 && road.read?.fraction == 0.25)
         #expect(road.updated == Date(timeIntervalSince1970: 1_795_866_217.812))
+        // The latest read and its days, where Hardcover gives one; none where it does not.
+        #expect(road.latest == HardcoverReadDays(id: 501, started: "2026-11-01", finished: nil) && books[2].latest == nil)
         let tide = books[1]
         #expect(tide.rating == 3 && tide.edition?.asin == "B000TEST01" && tide.edition?.isbn10 == nil && tide.edition?.isAudiobook == true)
         #expect(tide.read?.seconds == 9_000 && tide.read?.fraction == 0.25)
@@ -346,6 +349,15 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         #expect(made.query.contains("reading_format_id: {_eq: 2}") && made.variables["book"] as? Int == 8)
         hardcover.answer(["data": ["editions": []]])
         #expect(try await HardcoverChanges.audiobookEdition(of: 8, near: 100, session: session, transport: hardcover) == nil)
+
+        // What an entry is once it is there: its read, the edition Hardcover has it on, and an audiobook's length.
+        hardcover.answer(["data": ["user_books": [["edition_id": 33, "edition": ["audio_seconds": 21_420, "reading_format_id": 2], "user_book_reads": [["id": 7]]]]]])
+        #expect(try await HardcoverChanges.added(entry: 21, session: session, transport: hardcover) == HardcoverChanges.Added(read: 7, edition: 33, audioSeconds: 21_420))
+        // A printed edition has no length to listen through; an entry with nothing known says nothing.
+        hardcover.answer(["data": ["user_books": [["edition_id": 34, "edition": ["audio_seconds": NSNull(), "reading_format_id": 1], "user_book_reads": []]]]])
+        #expect(try await HardcoverChanges.added(entry: 21, session: session, transport: hardcover) == HardcoverChanges.Added(read: nil, edition: 34, audioSeconds: nil))
+        hardcover.answer(["data": ["user_books": []]])
+        #expect(try await HardcoverChanges.added(entry: 21, session: session, transport: hardcover) == HardcoverChanges.Added())
 
         hardcover.answer(["data": ["user_books": [["user_book_reads": [["id": 7_905_778]]]]]])
         #expect(try await HardcoverChanges.latestRead(entry: 21, session: session, transport: hardcover) == 7_905_778)
