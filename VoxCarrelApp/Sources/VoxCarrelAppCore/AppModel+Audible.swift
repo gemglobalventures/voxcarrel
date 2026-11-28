@@ -29,6 +29,26 @@ extension AppModel {
             + "VoxCarrel never sees your password."
     }
 
+    /// Asks Audible something with the linked account, for an extension: a signed
+    /// request that only reads. The path is one of Audible's own, with its query
+    /// ("/1.0/..."); anything else is not sent. Nothing is changed at Audible, and
+    /// the account's keys stay here: the extension is given the answer only.
+    /// - Returns: The answer and its status; nil when no account is linked or the
+    ///   path is not one of Audible's.
+    /// - Throws: As the transport does when Audible cannot be reached.
+    public func askAudible(path: String) async throws -> (data: Data, status: Int)? {
+        guard let account = audibleAccount, path.hasPrefix("/1.0/"), !path.contains(".."),
+              let url = URL(string: "https://\(account.store.host)\(path)"), url.host == account.store.host
+        else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in try AudibleSigner.headers(method: "GET", path: path, account: account) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        return try await audibleTransport.send(request)
+    }
+
     /// Reads the linked account from where its keys are kept.
     func readAudibleKeys() {
         audibleAccount = audibleKeys.load()

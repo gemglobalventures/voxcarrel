@@ -61,6 +61,31 @@ import VoxCarrelFixtures
         #expect(!AudibleKeyStores.isSignedByADeveloper)
     }
 
+    // AL10b: an extension may ask Audible something with the linked account: read-only, signed, and nowhere else.
+    @Test func AL10b_anExtensionAsksAudibleThroughTheAppAndOnlyReads() async throws {
+        let h = try await Harness.empty()
+        // With no account linked nothing is asked.
+        #expect(try await h.model.askAudible(path: "/1.0/library?num_results=1") == nil)
+        #expect(h.audible.asked.isEmpty)
+        try h.link()
+        h.audible.answer("/1.0/annotations/lastpositions", with: ["asin_last_position_heard_annots": []])
+        let answer = try #require(try await h.model.askAudible(path: "/1.0/annotations/lastpositions?asins=B000TEST01"))
+        #expect(answer.status == 200 && String(decoding: answer.data, as: UTF8.self).contains("asin_last_position_heard_annots"))
+        // One request: a GET to the account's own store, signed as the device, with no body.
+        let request = try #require(h.audible.asked.last)
+        #expect(h.audible.asked.count == 1 && request.httpMethod == "GET" && request.httpBody == nil)
+        #expect(request.url?.absoluteString == "https://api.audible.com/1.0/annotations/lastpositions?asins=B000TEST01")
+        #expect(request.value(forHTTPHeaderField: "x-adp-token") != nil && request.value(forHTTPHeaderField: "x-adp-signature") != nil)
+        // What is not one of Audible's own paths is not sent anywhere.
+        for path in ["https://example.com/1.0/library", "/auth/register", "//example.com/1.0/x", "/1.0/../auth/deregister", "1.0/library", ""] {
+            #expect(try await h.model.askAudible(path: path) == nil, "\(path)")
+        }
+        #expect(h.audible.asked.count == 1)
+        // A network that is down is said as the transport says it.
+        h.audible.fails = true
+        await #expect(throws: AudibleAccountError.self) { _ = try await h.model.askAudible(path: "/1.0/library?num_results=1") }
+    }
+
     @Test func AL10_aTestsModelNeverHasTheKeychainTheClipboardOrTheHomeFolder() async throws {
         let h = try await Harness.empty()
         #expect(h.model.audibleKeys is InMemoryAudibleKeyStore)
