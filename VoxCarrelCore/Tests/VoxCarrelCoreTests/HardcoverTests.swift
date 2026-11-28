@@ -234,6 +234,152 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         #expect(HardcoverLibraryReader.names(in: "not a list").isEmpty && HardcoverLibraryReader.names(in: nil).isEmpty)
     }
 
+    private func sent(_ request: URLRequest) throws -> (query: String, variables: [String: Any]) {
+        let body = try #require(try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
+        return (body["query"] as? String ?? "", body["variables"] as? [String: Any] ?? [:])
+    }
+
+    @Test func HC8_aBookIsFoundOnHardcoverByItsNumberOrByItsName() async throws {
+        let hardcover = FakeHardcover()
+        let edition: [String: Any] = ["id": 80, "book_id": 8, "title": "The Long Road (paperback)", "book": ["title": "The Long Road", "cached_contributors": [["author": ["name": "Ann Author"]]]]]
+        hardcover.answer(["data": ["editions": [edition, ["id": 81, "book_id": 8, "title": "again", "book": NSNull()]]]])
+        hardcover.answer(["data": ["editions": [["id": 90, "book_id": 9, "title": "The Long Road (audio)", "book": NSNull()]]]])
+        let found = try await HardcoverChanges.find(isbn: "0-306-40615-2", asin: "b000test01", session: session, transport: hardcover)
+        // By the ISBN as thirteen digits, then by the Audible ID; a book given twice is listed once.
+        #expect(found == [
+            HardcoverFound(bookId: 8, editionId: 80, title: "The Long Road", authors: ["Ann Author"]),
+            HardcoverFound(bookId: 9, editionId: 90, title: "The Long Road (audio)"),
+        ])
+        var first = try sent(hardcover.asked[0])
+        #expect(first.query.contains("editions(where: {isbn_13: {_eq: $value}}") && first.variables["value"] as? String == "9780306406157")
+        first = try sent(hardcover.asked[1])
+        #expect(first.query.contains("editions(where: {asin: {_eq: $value}}") && first.variables["value"] as? String == "B000TEST01")
+        // Neither number: nothing is asked.
+        #expect(try await HardcoverChanges.find(isbn: "nonsense", asin: nil, session: session, transport: hardcover).isEmpty)
+        #expect(hardcover.asked.count == 2)
+
+        // By name: Hardcover's own search, and then the books it named, in its order.
+        hardcover.answer(["data": ["search": ["ids": ["12", 11, "x"]]]])
+        hardcover.answer(["data": ["books": [
+            ["id": 11, "title": "Second", "cached_contributors": []], ["id": 12, "title": "First", "cached_contributors": [["author": ["name": "Bo"]]]],
+        ]]])
+        let named = try await HardcoverChanges.search("  long road author ", session: session, transport: hardcover)
+        #expect(named == [HardcoverFound(bookId: 12, editionId: nil, title: "First", authors: ["Bo"]), HardcoverFound(bookId: 11, editionId: nil, title: "Second")])
+        #expect(try sent(hardcover.asked[2]).variables["words"] as? String == "long road author")
+        #expect((try sent(hardcover.asked[3]).variables["ids"] as? [Int]) == [12, 11])
+        // Nothing found, or nothing asked: no second question.
+        hardcover.answer(["data": ["search": ["ids": []]]])
+        #expect(try await HardcoverChanges.search("zzz", session: session, transport: hardcover).isEmpty)
+        #expect(try await HardcoverChanges.search("   ", session: session, transport: hardcover).isEmpty)
+        #expect(hardcover.asked.count == 5)
+        // None of these changes anything.
+        #expect(try hardcover.asked.allSatisfy { !(try sent($0).query.contains("mutation")) })
+    }
+
+    @Test func HC9_eachChangeSaysOnlyWhatItChangesAndARefusalIsARefusal() async throws {
+        let hardcover = FakeHardcover()
+        hardcover.answer(["data": ["insert_user_book": ["id": 4_321, "error": NSNull()]]])
+        let entry = try await HardcoverChanges.add(
+            bookId: 8, editionId: 80, status: .reading, rating: 4, privacy: 3, session: session, transport: hardcover)
+        #expect(entry == 4_321)
+        var made = try sent(hardcover.asked[0])
+        #expect(made.query.contains("mutation Add($object: UserBookCreateInput!)") && made.query.contains("insert_user_book(object: $object)"))
+        let added = try #require(made.variables["object"] as? [String: Any])
+        #expect(added["book_id"] as? Int == 8 && added["edition_id"] as? Int == 80 && added["status_id"] as? Int == 2)
+        #expect(added["rating"] as? Double == 4 && added["privacy_setting_id"] as? Int == 3 && added.count == 5)
+        // What is not given is not sent.
+        hardcover.answer(["data": ["insert_user_book": ["id": 4_322]]])
+        _ = try await HardcoverChanges.add(bookId: 9, editionId: nil, status: .wantToRead, session: session, transport: hardcover)
+        #expect(Set((try sent(hardcover.asked[1]).variables["object"] as? [String: Any] ?? [:]).keys) == ["book_id", "status_id"])
+
+        hardcover.answer(["data": ["update_user_book": ["id": 4_321, "error": NSNull()]]])
+        try await HardcoverChanges.update(entry: 4_321, status: .read, session: session, transport: hardcover)
+        made = try sent(hardcover.asked[2])
+        #expect(made.query.contains("update_user_book(id: $id, object: $object)") && made.variables["id"] as? Int == 4_321)
+        #expect((made.variables["object"] as? [String: Any])?.keys.sorted() == ["status_id"])
+        hardcover.answer(["data": ["update_user_book": ["id": 4_321]]])
+        try await HardcoverChanges.update(entry: 4_321, rating: 3.5, session: session, transport: hardcover)
+        #expect(((try sent(hardcover.asked[3]).variables["object"] as? [String: Any])?["rating"] as? Double) == 3.5)
+        // Nothing to change: nothing is asked.
+        try await HardcoverChanges.update(entry: 4_321, session: session, transport: hardcover)
+        try await HardcoverChanges.progress(read: 501, session: session, transport: hardcover)
+        #expect(hardcover.asked.count == 4)
+
+        hardcover.answer(["data": ["update_user_book_read": ["id": 501, "error": NSNull()]]])
+        try await HardcoverChanges.progress(read: 501, seconds: 9_000, session: session, transport: hardcover)
+        made = try sent(hardcover.asked[4])
+        #expect(made.query.contains("update_user_book_read(id: $id, object: $object)") && made.variables["id"] as? Int == 501)
+        #expect((made.variables["object"] as? [String: Int]) == ["progress_seconds": 9_000])
+
+        // Hardcover says it would not: that is a refusal with its reason, whatever the status of the answer.
+        hardcover.answer(["data": ["update_user_book": ["id": NSNull(), "error": "Not your book"]]])
+        await #expect(throws: HardcoverError.refused(200, "Not your book")) {
+            try await HardcoverChanges.update(entry: 1, status: .read, session: session, transport: hardcover)
+        }
+        hardcover.answer(["data": ["insert_user_book": ["error": "Book not found"]]])
+        await #expect(throws: HardcoverError.refused(200, "Book not found")) {
+            _ = try await HardcoverChanges.add(bookId: 0, editionId: nil, status: .read, session: session, transport: hardcover)
+        }
+        hardcover.answer(["data": ["insert_user_book": ["error": NSNull()]]])
+        await #expect(throws: HardcoverError.unreadable) {
+            _ = try await HardcoverChanges.add(bookId: 1, editionId: nil, status: .read, session: session, transport: hardcover)
+        }
+        hardcover.answer(["data": [:]])
+        await #expect(throws: HardcoverError.unreadable) { try await HardcoverChanges.progress(read: 1, pages: 2, session: session, transport: hardcover) }
+    }
+
+    @Test func HC20_whatWouldChangeIsWorkedOutFromBothSidesAndHowTheyLastStood() {
+        typealias Plan = HardcoverPlan
+        func there(_ status: HardcoverStatus?, rating: Double? = nil) -> HardcoverOwnedBook {
+            HardcoverOwnedBook(id: 1, bookId: 2, title: "T", status: status, rating: rating)
+        }
+        func here(_ status: ReadStatus, _ rating: Int = 0) -> Plan.Here { Plan.Here(status: status, rating: rating) }
+
+        // Not on Hardcover: added as it stands here, with its rating where it has one.
+        #expect(Plan.changes(here: here(.inProgress, 4), there: nil) == [.add(status: .reading, rating: 4)])
+        #expect(Plan.changes(here: here(.unread), there: nil) == [.add(status: .wantToRead, rating: nil)])
+        // The same on both sides: nothing.
+        #expect(Plan.changes(here: here(.finished, 4), there: there(.read, rating: 4)).isEmpty)
+        #expect(Plan.changes(here: here(.unread), there: there(.wantToRead)).isEmpty)
+        // Paused there is begun here; four and a half there is the five stars here.
+        #expect(Plan.changes(here: here(.inProgress, 5), there: there(.paused, rating: 4.5)).isEmpty)
+
+        // Never put in step before: the side further along is followed, and nothing read is marked unread.
+        #expect(Plan.changes(here: here(.finished), there: there(.reading)) == [.statusThere(from: .reading, to: .read)])
+        #expect(Plan.changes(here: here(.unread), there: there(.read)) == [.statusHere(from: .unread, to: .finished)])
+        #expect(Plan.changes(here: here(.inProgress), there: there(.wantToRead)) == [.statusThere(from: .wantToRead, to: .reading)])
+        // Set aside there: left alone, unless it has been finished here.
+        #expect(Plan.changes(here: here(.inProgress), there: there(.didNotFinish)).isEmpty)
+        #expect(Plan.changes(here: here(.unread), there: there(.ignored)).isEmpty)
+        #expect(Plan.changes(here: here(.finished), there: there(.didNotFinish)) == [.statusThere(from: .didNotFinish, to: .read)])
+
+        // Put in step before: the side that has moved since is followed, even backwards.
+        let before = Plan.Before(here: .finished, hereRating: 4, there: .read, thereRating: 4)
+        #expect(Plan.changes(here: here(.inProgress, 4), there: there(.read, rating: 4), before: before) == [.statusThere(from: .read, to: .reading)])
+        #expect(Plan.changes(here: here(.finished, 4), there: there(.reading, rating: 4), before: before) == [.statusHere(from: .finished, to: .inProgress)])
+        // Both moved, to different places: the further along again.
+        let begun = Plan.Before(here: .unread, hereRating: 0, there: .wantToRead, thereRating: nil)
+        #expect(Plan.changes(here: here(.inProgress), there: there(.read), before: begun) == [.statusHere(from: .inProgress, to: .finished)])
+        // Moved there to something this library has no word for: nothing here.
+        #expect(Plan.changes(here: here(.unread), there: there(.didNotFinish), before: begun).isEmpty)
+
+        // Ratings: one side without takes the other's; a half is rounded here and never below one star.
+        #expect(Plan.changes(here: here(.finished, 3), there: there(.read)) == [.ratingThere(from: nil, to: 3)])
+        #expect(Plan.changes(here: here(.finished), there: there(.read, rating: 3.5)) == [.ratingHere(from: 0, to: 4)])
+        #expect(Plan.changes(here: here(.finished), there: there(.read, rating: 0.5)) == [.ratingHere(from: 0, to: 1)])
+        // Both rated differently and never in step: neither is changed, and it is said.
+        #expect(Plan.changes(here: here(.finished, 2), there: there(.read, rating: 5)) == [.ratingsDiffer(here: 2, there: 5)])
+        // In step before: the one that was changed since is followed.
+        #expect(Plan.changes(here: here(.finished, 2), there: there(.read, rating: 4), before: before) == [.ratingThere(from: 4, to: 2)])
+        #expect(Plan.changes(here: here(.finished, 4), there: there(.read, rating: 1.5), before: before) == [.ratingHere(from: 4, to: 2)])
+        #expect(Plan.changes(here: here(.finished, 2), there: there(.read, rating: 5), before: before) == [.ratingsDiffer(here: 2, there: 5)])
+        // A status and a rating at once.
+        #expect(Plan.changes(here: here(.finished, 5), there: there(.reading)) == [.statusThere(from: .reading, to: .read), .ratingThere(from: nil, to: 5)])
+        // The two ways across.
+        #expect(ReadStatus.allCases.map(Plan.there(for:)) == [.wantToRead, .reading, .read])
+        #expect(HardcoverStatus.allCases.map(Plan.here(for:)) == [.unread, .inProgress, .finished, .inProgress, nil, nil])
+    }
+
     @Test func HC5_aLongLibraryIsReadAPageAtATime() async throws {
         let hardcover = FakeHardcover()
         hardcover.answer(["data": ["user_books": (1...100).map { entry($0, title: "Book \($0)") }]])
