@@ -269,9 +269,26 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         #expect(h.model.inspectorHardcoverText == nil)
         try await h.select(["Salt Road", "Quiet Rivers"])
         #expect(h.model.inspectorHardcoverText == nil)
+        // What is listed in the window just now makes no difference: with the list narrowed to one
+        // other book, both are still matched.
+        h.model.searchText = other.book.title
+        await h.model.settle()
+        await h.model.readHardcover(now: now)
+        #expect(Set(h.model.hardcoverByBook.keys) == [salt.id, rivers.id])
+        h.model.searchText = ""
+        await h.model.settle()
+        // A book whose entry there the catalogue knows is that entry, though nothing else ties them.
+        try h.store().saveHardcoverTie(HardcoverTie(bookId: other.id, tracked: true, hardcoverBookId: 1_004, userBookId: 4))
+        await h.model.readHardcover(now: now)
+        #expect(h.model.hardcoverByBook[other.id]?.title == "A Book Not Here" && h.model.hardcoverByBook.count == 3)
+        try h.store().setHardcoverTracked(false, bookIds: [other.id])
+        try h.store().forgetHardcoverEntries()
+        await h.model.readHardcover(now: now)
+        #expect(Set(h.model.hardcoverByBook.keys) == [salt.id, rivers.id])
+        let askedSoFar = h.audible.asked.count
         // Only questions were asked, each a query, and nothing of this library was sent but the account's number.
         let bodies = h.audible.asked.map { String(decoding: $0.httpBody ?? Data(), as: UTF8.self) }
-        #expect(bodies.count == 2 && bodies.allSatisfy { !$0.contains("mutation") && !$0.contains("Salt Road") })
+        #expect(bodies.count == askedSoFar && bodies.count >= 2 && bodies.allSatisfy { !$0.contains("mutation") && !$0.contains("Salt Road") })
 
         // Hardcover out of reach on a later reading: said, and what was read before is kept.
         h.audible.fails = true

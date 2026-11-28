@@ -241,10 +241,24 @@ extension AppModel {
             let session = try await hardcoverSessionForUse(now: now)
             let account = try await HardcoverLibraryReader.account(session: session, transport: audibleTransport)
             let theirs = try await HardcoverLibraryReader.books(of: account.id, session: session, transport: audibleTransport)
-            let mine = rows.map {
-                HardcoverLocalBook(id: $0.id, title: $0.book.title, authors: $0.book.authors, isbn: $0.book.isbn, asin: $0.book.asin)
+            // Every book of the library, not only those listed in the window just now; and a
+            // book whose entry there the catalogue already knows is that entry, whatever its name.
+            guard let worker else { return }
+            let (books, ties) = try await worker.withService { service in
+                (try service.store.books(), try service.store.hardcoverTies())
             }
-            hardcoverByBook = HardcoverMatching.match(local: mine, hardcover: theirs).matches
+            let mine = books.compactMap { book in
+                book.id.map { HardcoverLocalBook(id: $0, title: book.title, authors: book.authors, isbn: book.isbn, asin: book.asin) }
+            }
+            var found = HardcoverMatching.match(local: mine, hardcover: theirs).matches
+            let byEntry = Dictionary(theirs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for (id, tie) in ties {
+                guard let entry = tie.userBookId, let known = byEntry[entry] else { continue }
+                // The entry is this book's: no other book here is shown as having it.
+                for (other, book) in found where other != id && book.id == entry { found[other] = nil }
+                found[id] = known
+            }
+            hardcoverByBook = found
             hardcoverLastRead = (theirs.count, now)
             hardcoverProblem = nil
         } catch {
