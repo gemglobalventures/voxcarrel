@@ -105,8 +105,37 @@ public enum ReadwiseTokenStores {
     /// Where this build of the app keeps the token: the Keychain when a developer's
     /// certificate signed it, a private file when none did.
     public static func standard() -> any ReadwiseTokenStore {
-        AudibleKeyStores.isSignedByADeveloper
-            ? KeychainReadwiseTokenStore() : FileReadwiseTokenStore(url: FileReadwiseTokenStore.standardURL)
+        let file = FileReadwiseTokenStore(url: FileReadwiseTokenStore.standardURL)
+        return AudibleKeyStores.isSignedByADeveloper ? MovingReadwiseTokenStore(to: KeychainReadwiseTokenStore(), from: file) : file
+    }
+}
+
+/// A token kept in one place that may still lie in another, from an earlier copy of
+/// the app: as `MovingAudibleKeyStore` does for the Audible link.
+public struct MovingReadwiseTokenStore: ReadwiseTokenStore {
+    let new: any ReadwiseTokenStore
+    let old: any ReadwiseTokenStore
+
+    public init(to new: any ReadwiseTokenStore, from old: any ReadwiseTokenStore) {
+        self.new = new
+        self.old = old
+    }
+
+    public func load() -> String? {
+        if let kept = new.load() { return kept }
+        guard let earlier = old.load() else { return nil }
+        if (try? new.save(earlier)) != nil, new.load() == earlier { old.remove() }
+        return earlier
+    }
+
+    public func save(_ token: String) throws {
+        try new.save(token)
+        old.remove()
+    }
+
+    public func remove() {
+        new.remove()
+        old.remove()
     }
 }
 

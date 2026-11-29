@@ -117,7 +117,9 @@ public enum AudibleKeyStores {
     /// Where this build of the app keeps the keys: the Keychain when a developer's
     /// certificate signed it, a private file when none did.
     public static func standard() -> any AudibleKeyStore {
-        isSignedByADeveloper ? KeychainAudibleKeyStore() : FileAudibleKeyStore(url: FileAudibleKeyStore.standardURL)
+        let file = FileAudibleKeyStore(url: FileAudibleKeyStore.standardURL)
+        // A copy signed by a developer may be an update of one that was not: what that one kept in its file comes along.
+        return isSignedByADeveloper ? MovingAudibleKeyStore(to: KeychainAudibleKeyStore(), from: file) : file
     }
 
     /// True when the running app carries a team's signature.
@@ -131,6 +133,38 @@ public enum AudibleKeyStores {
               let details = info as? [String: Any]
         else { return false }
         return (details[kSecCodeInfoTeamIdentifier as String] as? String)?.isEmpty == false
+    }
+}
+
+/// Keys kept in one place that may still lie in another, from an earlier copy of the
+/// app that kept them there: read from the new place, and where that has none, taken
+/// from the old and moved across. The old is removed only once the new truly holds
+/// them; where they cannot be moved they are used from where they are, so that a link
+/// is never lost by an update.
+public struct MovingAudibleKeyStore: AudibleKeyStore {
+    let new: any AudibleKeyStore
+    let old: any AudibleKeyStore
+
+    public init(to new: any AudibleKeyStore, from old: any AudibleKeyStore) {
+        self.new = new
+        self.old = old
+    }
+
+    public func load() -> AudibleAccount? {
+        if let kept = new.load() { return kept }
+        guard let earlier = old.load() else { return nil }
+        if (try? new.save(earlier)) != nil, new.load() == earlier { old.remove() }
+        return earlier
+    }
+
+    public func save(_ account: AudibleAccount) throws {
+        try new.save(account)
+        old.remove()
+    }
+
+    public func remove() {
+        new.remove()
+        old.remove()
     }
 }
 

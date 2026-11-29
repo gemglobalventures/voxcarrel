@@ -119,8 +119,37 @@ public enum HardcoverKeyStores {
     /// Where this build of the app keeps the keys: the Keychain when a developer's
     /// certificate signed it, a private file when none did.
     public static func standard() -> any HardcoverKeyStore {
-        AudibleKeyStores.isSignedByADeveloper
-            ? KeychainHardcoverKeyStore() : FileHardcoverKeyStore(url: FileHardcoverKeyStore.standardURL)
+        let file = FileHardcoverKeyStore(url: FileHardcoverKeyStore.standardURL)
+        return AudibleKeyStores.isSignedByADeveloper ? MovingHardcoverKeyStore(to: KeychainHardcoverKeyStore(), from: file) : file
+    }
+}
+
+/// A sign-in kept in one place that may still lie in another, from an earlier copy of
+/// the app: as `MovingAudibleKeyStore` does for the Audible link.
+public struct MovingHardcoverKeyStore: HardcoverKeyStore {
+    let new: any HardcoverKeyStore
+    let old: any HardcoverKeyStore
+
+    public init(to new: any HardcoverKeyStore, from old: any HardcoverKeyStore) {
+        self.new = new
+        self.old = old
+    }
+
+    public func load() -> HardcoverSession? {
+        if let kept = new.load() { return kept }
+        guard let earlier = old.load() else { return nil }
+        if (try? new.save(earlier)) != nil, new.load() == earlier { old.remove() }
+        return earlier
+    }
+
+    public func save(_ session: HardcoverSession) throws {
+        try new.save(session)
+        old.remove()
+    }
+
+    public func remove() {
+        new.remove()
+        old.remove()
     }
 }
 
