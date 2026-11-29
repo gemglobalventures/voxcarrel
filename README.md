@@ -154,6 +154,7 @@ What is planned, roughly in order. This is a direction, not a promise: things mo
 - Import from an Audiobookshelf server, with its progress and bookmarks.
 - A better copy of an ebook you already have (an EPUB where you had a MOBI) offered as a replacement at import, as audio is now.
 - Finding books scattered across the Mac and network drives.
+- Comics and manga filed like any other book: CBZ, CBR and CB7, with the cover from the first page and the series and number the file already carries. Filed and organised, not read: opening one hands it to your usual reader.
 
 Ideas and reports from real libraries are welcome in the issues.
 
