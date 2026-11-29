@@ -24,12 +24,13 @@ The books in these pictures are generated samples from the demo library.
 Test releases are on the [releases page](https://github.com/gemglobalventures/voxcarrel/releases). They need macOS 15 or later. The website, [voxcarrel.com](https://voxcarrel.com), has the same steps with more about what to try first, and the roadmap.
 
 1. Download the newest `VoxCarrel-x.y.z.zip`, open it, and move VoxCarrel to your Applications folder.
-2. Open it. macOS will say it cannot check the app, because test releases are not yet signed with an Apple Developer ID.
-3. Open System Settings, choose Privacy & Security, scroll down, and click **Open Anyway** beside VoxCarrel. This is needed once.
+2. Open it. From version 0.1.20 the app is signed with an Apple Developer ID and notarised by Apple, so macOS asks once whether you meant to open an app downloaded from the internet, and opens it.
+
+Earlier test releases were not signed, and needed **Open Anyway** in System Settings under Privacy & Security. An installed copy of one updates itself to the signed version, and keeps the accounts you linked.
 
 To look round without touching your own books, choose **Try a Demo Library** on the welcome screen.
 
-To hear when a new version is out, including the first one signed with an Apple Developer ID: on this repository's page choose **Watch**, then **Custom**, then **Releases**; or follow the [releases feed](https://github.com/gemglobalventures/voxcarrel/releases.atom) in a feed reader. An installed copy also offers each new version by itself.
+To hear when a new version is out: on this repository's page choose **Watch**, then **Custom**, then **Releases**; or follow the [releases feed](https://github.com/gemglobalventures/voxcarrel/releases.atom) in a feed reader. An installed copy also offers each new version by itself.
 
 The download is the official build: the code in this repository, plus an updater that offers newer versions and some additions that are not in this repository. A build you make yourself from this source has neither, and is never replaced by the official one.
 
@@ -147,7 +148,7 @@ What is planned, roughly in order. This is a direction, not a promise: things mo
 
 **Next for the download**
 
-- Signing with an Apple Developer ID, so that it opens without the Open Anyway step, and `brew install --cask voxcarrel`.
+- `brew install --cask voxcarrel`.
 
 **After that**
 
