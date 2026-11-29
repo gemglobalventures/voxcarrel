@@ -122,6 +122,13 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 - **Kept once:** the same highlight arriving from two places is one highlight. Looking again brings in only what changed.
 - Books you have highlighted on Kindle and do not have as files are added as entries marked "on Kindle".
 
+### Hardcover
+
+- **Kept in step with [Hardcover](https://hardcover.app):** connect your Hardcover account in Settings ▸ Accounts, and Library ▸ Keep in Step with Hardcover… reads both sides and shows what would change. A status or rating you set here goes there, and one you set there comes here. Nothing changes on either side until you press Apply.
+- **Which books is yours to say:** only the books you tick, to begin with; or all books but hidden ones; or all books. Books added to Hardcover are added as private unless you turn that off.
+- **Found by name when a number fails:** a book Hardcover does not know by its ISBN or Audible ID is searched for by title and author, and you say which of the results it is. A finished book is added with the days you began and finished it; an audiobook you are part-way through on Audible is added with how far you have got.
+- **On each book:** the inspector says what Hardcover has of it: its status, your rating and how far you have read.
+
 ### Your phone and your Kindle
 
 - **Send an audiobook to your phone** by AirDrop, or by a QR code that makes [BookPlayer](https://github.com/TortugaPower/BookPlayer) download it from your Mac. A book in several parts goes as one zip.
@@ -132,7 +139,7 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 
 - It does not play or read books; opening one hands it to your usual player or reader.
 - It does not handle protected files such as Audible downloads (`.aax`, `.aaxc`) or protected Kindle books, and it does not remove protection. Books you own on Audible or Kindle are listed alongside your files instead.
-- It does not download books, and it never sees a password. You are asked for one in two places, neither of them VoxCarrel's: Amazon's own sign-in page in your browser when you link an Audible account, and macOS itself (Touch ID or your Mac's password) when you show hidden books, which tells VoxCarrel only whether the check passed. What it keeps to act for an account, an Audible device registration or a Readwise token, stays on your Mac.
+- It does not download books, and it never sees a password. You are asked for one in two places, neither of them VoxCarrel's: Amazon's own sign-in page in your browser when you link an Audible account, and macOS itself (Touch ID or your Mac's password) when you show hidden books, which tells VoxCarrel only whether the check passed. A Hardcover account is the same: you sign in on Hardcover's own page. What it keeps to act for an account, an Audible device registration, a Readwise token or a Hardcover sign-in, stays on your Mac.
 
 ## What's next
 
@@ -224,6 +231,8 @@ Import Kindle Library uses the same link. Each time you run it, VoxCarrel asks A
 
 Import Highlights reads Readwise with an access token you paste in from your Readwise account. The token is kept on this Mac only, and is sent only to Readwise. Import Highlights only reads from Readwise: it writes nothing to it.
 
+Connecting a Hardcover account (Settings ▸ Accounts) opens Hardcover's own sign-in page in your browser; VoxCarrel never sees your password, and keeps what Hardcover gives it on this Mac (in the Keychain for a signed build of the app, in a private file under Application Support/VoxCarrel for one you built yourself). Connected, it reads your Hardcover library when you ask. It writes to Hardcover only from Keep in Step with Hardcover, only the changes that sheet lists, and only when you press Apply: a book's status, your rating, the days of a read and how far you have got, for the books you have chosen to keep in step. To find a book there, its ISBN or Audible ID is sent to Hardcover, or its title and author when you search by name. With "All books" chosen, hidden books are sent too, and Settings says so. Disconnect removes the sign-in from this Mac. A build you make yourself has no Hardcover app ID of its own: register an app in your Hardcover account and paste its client ID into Settings ▸ Accounts.
+
 Showing hidden books asks macOS to check Touch ID or your Mac's password. VoxCarrel sees only whether the check passed.
 
 ## Contributing
@@ -241,6 +250,8 @@ VoxCarrel builds on these open-source libraries, each under its own licence:
 - [TagLib](https://taglib.org), through the [CXXTagLib](https://github.com/sbooth/CXXTagLib) package, for reading and writing audio tags: LGPL 2.1 or MPL 1.1.
 - [GRDB.swift](https://github.com/groue/GRDB.swift) for the catalogue database: MIT.
 - [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) for reading and writing EPUB files and for zipping a book in several parts: MIT.
+
+Their licence notices are in the app, under Help ▸ Acknowledgements.
 
 It also owes a debt to [calibre](https://calibre-ebook.com) by Kovid Goyal, which has looked after people's ebook libraries for many years. VoxCarrel contains none of calibre's code, but it reads calibre libraries, writes the `metadata.opf` details file in the form calibre established, and, when calibre is installed, asks calibre's own converter to make an EPUB.
 
