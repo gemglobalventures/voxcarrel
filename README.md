@@ -152,6 +152,7 @@ What is planned, roughly in order. This is a direction, not a promise: things mo
 **After that**
 
 - Import from an Audiobookshelf server, with its progress and bookmarks.
+- A better copy of an ebook you already have (an EPUB where you had a MOBI) offered as a replacement at import, as audio is now.
 - Finding books scattered across the Mac and network drives.
 
 Ideas and reports from real libraries are welcome in the issues.
