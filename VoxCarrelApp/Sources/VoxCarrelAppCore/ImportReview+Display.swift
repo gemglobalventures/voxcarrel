@@ -289,9 +289,11 @@ extension ImportReview {
     }
 
     public static let leftInCalibre =
-        "Catalogued where they are: nothing in your calibre library is moved, copied or changed."
+        "Catalogued where they are: nothing in your calibre library is moved, copied or changed. "
+        + "Changes you make here are kept in VoxCarrel and are not made in calibre."
 
-    public static let copiedFromCalibre = "Copied from your calibre library, which is left as it is."
+    public static let copiedFromCalibre =
+        "Copied from your calibre library, which is left as it is. Changes you make here are not made there."
 
     /// What is said when every file that was read is in the library already.
     public static func allAlreadyInLibrary(_ files: Int) -> String {

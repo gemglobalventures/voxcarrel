@@ -148,7 +148,7 @@ import VoxCarrelFixtures
         #expect(road.metadata.series == "The Saga" && road.metadata.genres == ["Fantasy"] && road.files.count == 2)
         // The choice between moving and copying is not offered: it is said instead.
         #expect(!review.offersCopy && review.copyInsteadOfMove)
-        #expect(review.calibreNote == "Copied from your calibre library, which is left as it is.")
+        #expect(review.calibreNote == "Copied from your calibre library, which is left as it is. Changes you make here are not made there.")
         #expect(review.tidyingLines.isEmpty)
         // Any other review says nothing of calibre.
         let plain = ImportReview(seeds: [], skipped: [], copyInsteadOfMove: false)
@@ -167,7 +167,10 @@ import VoxCarrelFixtures
         h.model.updateReview { $0.leavesInPlace = true }
         let review = try #require(h.model.review)
         #expect(review.offersInPlace && review.options.leavesInPlace)
-        #expect(review.calibreNote == "Catalogued where they are: nothing in your calibre library is moved, copied or changed.")
+        #expect(
+            review.calibreNote
+                == "Catalogued where they are: nothing in your calibre library is moved, copied or changed. "
+                + "Changes you make here are kept in VoxCarrel and are not made in calibre.")
         await h.model.confirmImport()
         await h.model.settle()
         #expect(h.model.alert == nil)
