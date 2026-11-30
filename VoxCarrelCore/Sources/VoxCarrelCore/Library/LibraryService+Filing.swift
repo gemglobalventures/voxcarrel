@@ -19,15 +19,20 @@ extension LibraryService {
     static func relativeFolder(
         for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern, titleSuffix: String? = nil
     ) -> String? {
-        kind == .comic
-            ? PathBuilder.comicFolder(metadata: metadata)
-            : PathBuilder.bookFolder(
+        switch kind {
+        // What this version does not know how to file is left where it is.
+        case .notKnown: nil
+        case .comic: PathBuilder.comicFolder(metadata: metadata)
+        case .audiobook, .ebook:
+            PathBuilder.bookFolder(
                 values: FolderPatternValues(metadata: metadata, kind: kind, titleSuffix: titleSuffix), pattern: pattern)
+        }
     }
 
     /// What a book of this kind lacks that its folder needs, in pattern order: for a
     /// comic, only ever a title.
     static func missingTokens(for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern) -> [FolderToken] {
+        if kind == .notKnown { return [] }
         if kind == .comic { return PathBuilder.comicFolder(metadata: metadata) == nil ? [.title] : [] }
         return pattern.missingTokens(for: FolderPatternValues(metadata: metadata, kind: kind))
     }
@@ -97,10 +102,7 @@ extension LibraryService {
         for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern, names: FolderNames? = nil,
         titleSuffix: String? = nil
     ) -> URL? {
-        let values = FolderPatternValues(metadata: metadata, kind: kind, titleSuffix: titleSuffix)
-        guard let relative = kind == .comic
-                ? PathBuilder.comicFolder(metadata: metadata)
-                : PathBuilder.bookFolder(values: values, pattern: pattern),
+        guard let relative = Self.relativeFolder(for: metadata, kind: kind, pattern: pattern, titleSuffix: titleSuffix),
               !isNeededByTheLibrary(relative)
         else { return nil }
         // The folder is the last component of nothing that is moved, so it is adopted
@@ -137,6 +139,10 @@ extension LibraryService {
 
     // MARK: Names the library needs for itself
 
+    /// Why a book with a file of a format this version does not know is left where it is.
+    public static let notKnownReason =
+        "It has a file of a kind this version of VoxCarrel does not know, so it is left where it is. A newer version will know it."
+
     /// Why a book cannot be filed in a folder whose first name is one the library needs.
     public static let ownFilesReason = "Its folder would have the same name as the library's own files."
 
@@ -158,6 +164,7 @@ extension LibraryService {
     /// what the pattern needs and the book lacks, or that its folder would have one of
     /// the library's own names. Nil when it can be filed.
     func unfiledReason(for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern) -> String? {
+        if kind == .notKnown { return Self.notKnownReason }
         let values = FolderPatternValues(metadata: metadata, kind: kind)
         if kind == .comic {
             guard let relative = PathBuilder.comicFolder(metadata: metadata) else {

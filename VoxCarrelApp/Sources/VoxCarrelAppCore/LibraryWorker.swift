@@ -540,7 +540,8 @@ public actor LibraryWorker {
                 id: id, file: file, url: url, name: url.lastPathComponent,
                 // A file on a drive that is away is not a missing file.
                 isMissing: store.booksAreReachable && !FileManager.default.fileExists(atPath: url.path),
-                allowedRoles: FileRow.allowedRoles(for: file.format))
+                // A file of a format this version does not know stays what it is.
+                allowedRoles: file.format.isKnown ? FileRow.allowedRoles(for: file.format) : [file.role])
         }
         let firstAudio = files.first { $0.role == .audio }.map { store.url(for: $0) }
         let chapters = firstAudio.flatMap { try? FileMetadataIO().read($0).chapters } ?? []

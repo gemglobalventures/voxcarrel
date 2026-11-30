@@ -119,7 +119,7 @@ extension LibraryService {
             if Self.titleHasExtras(book) { found[.titleExtras, default: []].insert(id) }
             if book.keptOutside { found[.outsideLibrary, default: []].insert(id) }
             if asked.contains(.manyAudioFiles), (audioFiles[id] ?? 0) > 1 { found[.manyAudioFiles, default: []].insert(id) }
-            if !isComic, !own.isEmpty, !own.contains(.epub), !own.contains(.pdf) { found[.oldFormat, default: []].insert(id) }
+            if !isComic, own.allSatisfy(\.isKnown), !own.isEmpty, !own.contains(.epub), !own.contains(.pdf) { found[.oldFormat, default: []].insert(id) }
         }
 
         // Series.

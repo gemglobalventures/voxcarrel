@@ -38,11 +38,14 @@ extension LibraryService {
         }
         var written = 0
         let fm = FileManager.default
+        let notKnown = (try? store.booksOfUnknownFormat()) ?? []
         for book in books {
             guard let id = book.id, let path = book.folderPath, let key = owners.folder(of: id),
                   !key.isEmpty, !owners.isUsed(key, byOtherThan: id),
                   // A comic's folder is its series': nothing in it speaks for one issue.
-                  !owners.isComic(id)
+                  !owners.isComic(id),
+                  // Nor is anything written beside a book this version does not know the kind of.
+                  !notKnown.contains(id)
             else { continue }
             let folder = store.url(forFolder: path)
             let hasCover = fm.fileExists(atPath: folder.appendingPathComponent(DetailsFile.coverName).path)

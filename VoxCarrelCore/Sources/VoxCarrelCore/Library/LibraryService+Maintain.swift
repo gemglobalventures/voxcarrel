@@ -16,8 +16,10 @@ extension LibraryService {
               let book = try store.book(id: bookId)
         else { throw LibraryError.fileNotFound(fileId) }
         // A comic is only ever read: it is no book's extra.
+        // And a file of a format this version does not know stays what it is.
         let allowed: Set<FileRole> =
-            target.format.defaultRole == .audio ? [.audio] : target.format.isComic ? [.ebook] : [.ebook, .extra]
+            !target.format.isKnown ? [target.role]
+            : target.format.defaultRole == .audio ? [.audio] : target.format.isComic ? [.ebook] : [.ebook, .extra]
         guard allowed.contains(role) else { throw LibraryError.invalidRole }
         guard role != target.role else { return }
         let pattern = try folderPattern()

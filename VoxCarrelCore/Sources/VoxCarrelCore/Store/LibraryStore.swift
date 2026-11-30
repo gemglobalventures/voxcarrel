@@ -784,6 +784,16 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// The books that have a file of a format this version does not know: a later
+    /// version's. They are listed and otherwise left alone.
+    public func booksOfUnknownFormat() throws -> Set<Int64> {
+        let known = FileFormat.allCases.map { "'\($0.rawValue)'" }.joined(separator: ", ")
+        return try dbQueue.read { db in
+            Set(try Int64.fetchAll(
+                db, sql: "SELECT DISTINCT bookId FROM bookFile WHERE bookId IS NOT NULL AND format NOT IN (\(known))"))
+        }
+    }
+
     /// The books that are comics: with no audio, and with something to read of which
     /// every file is a comic's archive (`BookKind`).
     public func comicBookIds() throws -> Set<Int64> {

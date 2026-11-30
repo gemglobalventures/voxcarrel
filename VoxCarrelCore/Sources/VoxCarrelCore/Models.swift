@@ -10,7 +10,13 @@ public enum FileRole: String, Codable, Sendable, CaseIterable {
     case extra
 }
 
-public enum FileFormat: String, Codable, Sendable, CaseIterable {
+/// The format of a book's file. What the catalogue holds is its name, in small letters.
+///
+/// A name this version does not know is kept as it is (`other`): a later version put
+/// it there, for a kind of file this one cannot open. Such a file is listed, is never
+/// opened or changed, and its row is written back with the name it came with. No file
+/// is given such a format by this version: `init?(url:)` knows only the formats named here.
+public enum FileFormat: Hashable, Sendable {
     case m4b, m4a, mp3, epub, pdf, mobi, azw3
     /// Ebooks that are filed and listed but never opened or changed, like MOBI and
     /// AZW3: their details come from their names and from lookups.
@@ -18,11 +24,13 @@ public enum FileFormat: String, Codable, Sendable, CaseIterable {
     /// Comics: an archive of pages, filed and listed, never changed inside. Its first
     /// page is its cover, and what it says of itself is in a `ComicInfo.xml` within.
     case cbz, cbr, cb7
+    /// A format a later version knows and this one does not, by the name the catalogue has for it.
+    case other(String)
 
     /// True for a format the app files without reading or writing what is inside.
     public var isKeptAsItIs: Bool {
         switch self {
-        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7: true
+        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7, .other: true
         case .m4b, .m4a, .mp3, .epub, .pdf: false
         }
     }
@@ -31,22 +39,70 @@ public enum FileFormat: String, Codable, Sendable, CaseIterable {
     public var isComic: Bool {
         switch self {
         case .cbz, .cbr, .cb7: true
-        case .m4b, .m4a, .mp3, .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm: false
+        case .m4b, .m4a, .mp3, .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .other: false
         }
+    }
+
+    /// True for a format this version knows.
+    public var isKnown: Bool {
+        if case .other = self { return false }
+        return true
     }
 
     /// Nil when the extension is not a supported book format.
     public init?(url: URL) {
-        self.init(rawValue: url.pathExtension.lowercased())
+        let named = FileFormat(rawValue: url.pathExtension.lowercased())
+        guard let named, named.isKnown else { return nil }
+        self = named
     }
 
     /// The role a file of this format has unless something says otherwise.
     public var defaultRole: FileRole {
         switch self {
         case .m4b, .m4a, .mp3: .audio
-        case .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7: .ebook
+        case .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7, .other: .ebook
         }
     }
+}
+
+extension FileFormat: RawRepresentable, Codable, CaseIterable {
+    /// The formats this version knows, in the order they were added.
+    public static let allCases: [FileFormat] = [
+        .m4b, .m4a, .mp3, .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7,
+    ]
+
+    /// Never nil: a name this version does not know is `other`, and keeps its name.
+    public init?(rawValue: String) {
+        self = Self.allCases.first { $0.rawValue == rawValue } ?? .other(rawValue)
+    }
+
+    /// Spelled out case by case: comparing two formats goes by their names, so the name
+    /// cannot be found by comparing.
+    public var rawValue: String {
+        switch self {
+        case .m4b: "m4b"
+        case .m4a: "m4a"
+        case .mp3: "mp3"
+        case .epub: "epub"
+        case .pdf: "pdf"
+        case .mobi: "mobi"
+        case .azw3: "azw3"
+        case .djvu: "djvu"
+        case .prc: "prc"
+        case .azw: "azw"
+        case .fb2: "fb2"
+        case .lit: "lit"
+        case .chm: "chm"
+        case .cbz: "cbz"
+        case .cbr: "cbr"
+        case .cb7: "cb7"
+        case .other(let name): name
+        }
+    }
+
+    public static func == (a: FileFormat, b: FileFormat) -> Bool { a.rawValue == b.rawValue }
+
+    public func hash(into hasher: inout Hasher) { hasher.combine(rawValue) }
 }
 
 /// What kind of book a book is, by the files it has: what decides where it is filed
@@ -58,11 +114,20 @@ public enum BookKind: String, Codable, Sendable, CaseIterable {
     case ebook
     /// It has no audio, and every file of it that is read is a comic's archive.
     case comic
+    /// It has a file of a format this version does not know: a later version's kind of
+    /// book, perhaps. It is listed, and left where it is: this version does not file it.
+    case notKnown
 
     /// The kind of a book with these files, each given as its role and its format (nil
     /// for a file of no known format). Extras do not count. A book with no files, or
     /// with extras alone, is an ebook.
     public init(files: [(role: FileRole, format: FileFormat?)]) {
+        // A file to listen to or read whose format cannot be told from its name is one
+        // this version does not know either.
+        if files.contains(where: { $0.format?.isKnown == false || ($0.format == nil && $0.role != .extra) }) {
+            self = .notKnown
+            return
+        }
         if files.contains(where: { $0.role == .audio }) {
             self = .audiobook
             return

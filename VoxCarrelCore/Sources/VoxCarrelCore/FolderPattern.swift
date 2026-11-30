@@ -70,7 +70,7 @@ public struct FolderPatternValues: Equatable, Sendable {
         set(.language, metadata.language)
         switch kind {
         case .audiobook: set(.kind, "Audiobooks")
-        case .ebook: set(.kind, "Ebooks")
+        case .ebook, .notKnown: set(.kind, "Ebooks")
         case .comic: set(.kind, PathBuilder.comicsFolderName)
         }
     }

@@ -320,6 +320,9 @@ extension LibraryService {
                     guess = .audio
                 case .epub, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7:
                     guess = .ebook
+                case .other:
+                    // What this version does not know stays what it is.
+                    guess = file.row.role
                 case .pdf:
                     let named = Self.holdsAudibleId(file.name) || Self.holdsAudibleId(file.row.originalName ?? "")
                     guess = named || hasPDFEbook ? .extra : .ebook
