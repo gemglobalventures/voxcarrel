@@ -10,8 +10,31 @@ public struct CalibreExtras: Equatable, Sendable {
     public var rating = 0
     /// When the book was added to the calibre library.
     public var added: Date?
+    /// The book's values for the columns the calibre library's owner made, each with
+    /// its column: they become values of fields of the same kind in this library.
+    public var custom: [CalibreValue] = []
 
     public init() {}
+}
+
+/// A column a calibre library's owner made, as it is brought across.
+public struct CalibreColumn: Equatable, Sendable {
+    /// The column's label in calibre, which is what it is known by there ("#dateread").
+    public var label: String
+    /// Its name as the owner sees it: "Date Read".
+    public var name: String
+    /// The kind of field it becomes here; nil for a kind that is not brought across.
+    public var kind: CustomFieldKind?
+    /// What calibre calls its kind: "datetime", "composite".
+    public var calibreKind: String
+    /// For a column that is one of a list: the list.
+    public var options: [String] = []
+}
+
+/// One book's value for one such column.
+public struct CalibreValue: Equatable, Sendable {
+    public var column: CalibreColumn
+    public var value: CustomValue
 }
 
 /// A book of a calibre library, ready to be brought in.
@@ -32,6 +55,9 @@ public struct CalibreContents: Equatable, Sendable {
     public var withoutFiles: [String] = []
     /// Kinds of file that were passed over, each with how many: "KFX": 3.
     public var formatsLeftOut: [String: Int] = [:]
+    /// The columns the library's owner made, in calibre's order: those that are
+    /// brought across, and those that are not (`kind` nil).
+    public var columns: [CalibreColumn] = []
 
     public init() {}
 }
@@ -117,6 +143,8 @@ public enum CalibreLibraryReader {
         }
 
         var contents = CalibreContents()
+        let (columns, custom) = try customColumns(db)
+        contents.columns = columns
         let fm = FileManager.default
         for row in try Row.fetchAll(db, sql: "SELECT id, title, path, has_cover, series_index, pubdate, timestamp FROM books ORDER BY id") {
             let id: Int64 = row["id"]
@@ -165,6 +193,7 @@ public enum CalibreLibraryReader {
             // Calibre counts in half stars.
             extras.rating = min(5, max(0, ((ratings[id] ?? 0) + 1) / 2))
             extras.added = date(row["timestamp"] as String?)
+            extras.custom = custom[id] ?? []
 
             var candidate = CandidateBook(files: found, metadata: metadata, sourceFolder: bookFolder)
             let cover = bookFolder.appendingPathComponent("cover.jpg")
@@ -180,6 +209,121 @@ public enum CalibreLibraryReader {
     }
 
     /// "2" for 2.0, "2.5" for 2.5.
+    // MARK: The owner's own columns
+
+    /// What calibre's kinds of column become here. A column worked out from others
+    /// ("composite") has no values of its own and is not brought across.
+    static func kind(ofColumn datatype: String, isMultiple: Bool) -> CustomFieldKind? {
+        switch datatype {
+        case "text": isMultiple ? .names : .text
+        case "comments": .longText
+        case "series": .series
+        case "enumeration": .choice
+        case "int", "float": .number
+        case "bool": .yesNo
+        case "rating": .rating
+        case "datetime": .date
+        default: nil
+        }
+    }
+
+    /// The columns the owner made, and each book's values for those that are brought
+    /// across. A catalogue with no such columns, or an older one with no table of
+    /// them, has none. A column whose own tables cannot be read is passed over.
+    static func customColumns(_ db: Database) throws -> (columns: [CalibreColumn], values: [Int64: [CalibreValue]]) {
+        guard try db.tableExists("custom_columns") else { return ([], [:]) }
+        var columns: [CalibreColumn] = []
+        var values: [Int64: [CalibreValue]] = [:]
+        let rows = try Row.fetchAll(
+            db, sql: "SELECT id, label, name, datatype, is_multiple, normalized, display FROM custom_columns WHERE mark_for_delete = 0 ORDER BY id")
+        for row in rows {
+            let number: Int64 = row["id"]
+            guard let label = LookupText.cleaned(row["label"] as String?, limit: 80),
+                  let datatype: String = row["datatype"]
+            else { continue }
+            let kind = kind(ofColumn: datatype, isMultiple: (row["is_multiple"] as Bool?) ?? false)
+            var column = CalibreColumn(
+                label: label, name: LookupText.cleaned(row["name"] as String?, limit: 80) ?? label, kind: kind,
+                calibreKind: datatype)
+            if kind == .choice, let display = (row["display"] as String?)?.data(using: .utf8),
+               let said = try? JSONSerialization.jsonObject(with: display) as? [String: Any] {
+                column.options = (said["enum_values"] as? [String] ?? []).compactMap { LookupText.cleaned($0, limit: 200) }
+            }
+            columns.append(column)
+            guard let kind else { continue }
+            let table = "custom_column_\(number)"
+            guard try db.tableExists(table) else { continue }
+            let normalized = (row["normalized"] as Bool?) ?? false
+            do {
+                for (book, value) in try self.values(db, table: table, link: "books_\(table)_link", kind: kind, normalized: normalized) {
+                    values[book, default: []].append(CalibreValue(column: column, value: value))
+                }
+            } catch {
+                continue
+            }
+        }
+        return (columns, values)
+    }
+
+    /// One column's values, by book. A column whose values are shared between books
+    /// keeps them in a table of their own, tied to books by another; any other keeps
+    /// a value beside each book.
+    private static func values(
+        _ db: Database, table: String, link: String, kind: CustomFieldKind, normalized: Bool
+    ) throws -> [Int64: CustomValue] {
+        var found: [Int64: CustomValue] = [:]
+        if normalized {
+            guard try db.tableExists(link) else { return [:] }
+            let hasNumber = try db.columns(in: link).contains { $0.name == "extra" }
+            var names: [Int64: [String]] = [:]
+            let sql = "SELECT l.book AS book, v.value AS value\(hasNumber ? ", l.extra AS extra" : "") FROM \(link) l JOIN \(table) v ON v.id = l.value ORDER BY l.id"
+            for row in try Row.fetchAll(db, sql: sql) {
+                let book: Int64 = row["book"]
+                switch kind {
+                case .rating:
+                    if let halves: Int = row["value"], halves > 0 { found[book] = .rating(min(10, halves)) }
+                case .series:
+                    guard let name = LookupText.cleaned(row["value"] as String?, limit: LookupText.lineLimit) else { continue }
+                    found[book] = .series(name: name, number: (row["extra"] as Double?).flatMap(number))
+                case .names:
+                    if let name = LookupText.cleaned(row["value"] as String?, limit: 200) { names[book, default: []].append(name) }
+                default:
+                    if let text = LookupText.cleaned(row["value"] as String?, limit: LookupText.lineLimit) { found[book] = .text(text) }
+                }
+            }
+            for (book, list) in names { found[book] = .names(list) }
+            return found
+        }
+        for row in try Row.fetchAll(db, sql: "SELECT book, value FROM \(table) ORDER BY id") {
+            guard let book: Int64 = row["book"] else { continue }
+            switch kind {
+            case .number:
+                if let number: Double = row["value"], number.isFinite { found[book] = .number(number) }
+            case .yesNo:
+                if let said: Bool = row["value"] { found[book] = .yesNo(said) }
+            case .date:
+                // Calibre keeps a moment; the day it was on this Mac's clock is what its owner saw.
+                if let moment = date(row["value"] as String?), let day = day(of: moment) { found[book] = .date(day) }
+            case .longText:
+                let html: String? = row["value"]
+                if let text = LookupText.cleaned(html.map(LookupText.plainText(fromHTML:)), limit: 20000, multiline: true) {
+                    found[book] = .text(text)
+                }
+            default:
+                if let text = LookupText.cleaned(row["value"] as String?, limit: LookupText.lineLimit) { found[book] = .text(text) }
+            }
+        }
+        return found
+    }
+
+    /// A moment as a day, "2026-03-14", by this Mac's calendar and time zone; nil for
+    /// calibre's "not known" (the year 101).
+    static func day(of moment: Date, calendar: Calendar = .current) -> String? {
+        let parts = calendar.dateComponents([.year, .month, .day], from: moment)
+        guard let year = parts.year, let month = parts.month, let day = parts.day, year >= 1000 else { return nil }
+        return String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
     static func number(_ index: Double) -> String? {
         guard index.isFinite, index >= 0, index < 100_000 else { return nil }
         return index == index.rounded() ? String(Int(index)) : String(format: "%g", index)
@@ -265,6 +409,39 @@ extension LibraryService {
             if book.rating == 0 { book.rating = extras.rating }
             if let added = extras.added, added < book.dateAdded { book.dateAdded = added }
         }
+        try bring(extras.custom, toBook: bookId)
         refreshDetailsFiles(ofBooks: [bookId])
+    }
+
+    /// The field a calibre column is kept as in this library: the one made for that
+    /// column before, or a new one of the column's kind. Nil for a column that is not
+    /// brought across. A column whose kind has changed in calibre since gets a field
+    /// of its own, so that nothing kept is read as what it is not.
+    public func field(for column: CalibreColumn) throws -> CustomField? {
+        guard let kind = column.kind else { return nil }
+        if let known = try store.customFields().first(where: { $0.calibreLabel == column.label && $0.kind == kind }) {
+            // A list that has gained choices in calibre gains them here.
+            let more = column.options.filter { !known.options.contains($0) }
+            guard !more.isEmpty else { return known }
+            var wider = known
+            wider.options += more
+            return try store.save(wider)
+        }
+        return try store.save(CustomField(name: column.name, kind: kind, options: column.options, calibreLabel: column.label))
+    }
+
+    /// Gives a book its values for a calibre library's own columns. It only adds: a
+    /// value the book already has for a field is kept.
+    func bring(_ values: [CalibreValue], toBook bookId: Int64) throws {
+        guard !values.isEmpty else { return }
+        var fields: [(CustomField, CustomValue)] = []
+        for value in values {
+            if let field = try field(for: value.column) { fields.append((field, value.value)) }
+        }
+        _ = try store.modifyBook(id: bookId) { book, _ in
+            for (field, value) in fields where book.customValues[field.key] == nil {
+                book.setValue(value, of: field)
+            }
+        }
     }
 }
