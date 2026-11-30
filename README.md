@@ -26,6 +26,12 @@ Test releases are on the [releases page](https://github.com/gemglobalventures/vo
 1. Download the newest `VoxCarrel-x.y.z.zip`, open it, and move VoxCarrel to your Applications folder.
 2. Open it. From version 0.1.20 the app is signed with an Apple Developer ID and notarised by Apple, so macOS asks once whether you meant to open an app downloaded from the internet, and opens it.
 
+With [Homebrew](https://brew.sh), on a Mac with Apple silicon, one line does the same:
+
+```
+brew install --cask gemglobalventures/tap/voxcarrel
+```
+
 Earlier test releases were not signed, and needed **Open Anyway** in System Settings under Privacy & Security. An installed copy of one updates itself to the signed version, and keeps the accounts you linked.
 
 To look round without touching your own books, choose **Try a Demo Library** on the welcome screen.
@@ -148,7 +154,6 @@ What is planned, roughly in order. This is a direction, not a promise: things mo
 
 **Next for the download**
 
-- `brew install --cask voxcarrel`.
 
 **After that**
 
