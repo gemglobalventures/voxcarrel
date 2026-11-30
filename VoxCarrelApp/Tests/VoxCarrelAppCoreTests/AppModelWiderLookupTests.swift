@@ -182,12 +182,16 @@ private func saltRoadReread(stores: [String] = ["uk", "us", "au"]) -> LookupCand
                 source: .libraryOfCongress, title: "Library of Congress", detail: "Cassette and CD editions with their narrators",
                 note: "Searches to this source are sent unencrypted, so the title, author or ISBN you look up can be seen on your network.",
                 isOn: false),
+            LookupSourceRow(
+                source: .gcd, title: "Grand Comics Database",
+                detail: "Comics: issues with their writers, publishers and covers. No account needed; a few lookups an hour",
+                note: nil, isOn: false),
         ])
         h.model.setLookupSource(.libraryOfCongress, on: true)
         h.model.setLookupSource(.audible, on: false)
-        #expect(h.model.lookupSourceRows.map(\.isOn) == [true, false, true])
+        #expect(h.model.lookupSourceRows.map(\.isOn) == [true, false, true, false])
         // Metron has no switch here: it is asked whenever its token is saved.
-        #expect(h.model.lookupSourceRows.map(\.id) == LookupSource.allCases.filter { !$0.isForComics })
+        #expect(h.model.lookupSourceRows.map(\.id) == LookupSource.allCases.filter { !$0.needsToken })
     }
 
     /// A8b: a source that is off is never contacted.

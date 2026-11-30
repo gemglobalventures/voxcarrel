@@ -367,10 +367,13 @@ private struct ListProvider: LookupProvider {
 
     @Test func M5_theStandardSetIsOpenLibraryAudibleStoresAndTheLibraryOfCongress() {
         let all = LookupService.standard(LookupConfiguration(sources: Set(LookupSource.allCases), audibleStores: [.uk, .us, .au]))
-        #expect(all.sources == [.openLibrary, .audible, .libraryOfCongress])
+        // Metron is not among them: there is no token to ask it with. The Grand Comics
+        // Database needs none.
+        #expect(all.sources == [.openLibrary, .audible, .libraryOfCongress, .gcd])
         #expect(all.providers[0] is OpenLibraryProvider)
         #expect(all.providers[1] is AudibleStoresProvider)
         #expect(all.providers[2] is LibraryOfCongressProvider)
+        #expect(all.providers[3] is GCDProvider)
     }
 
     /// A source that is off has no provider, and its host is never asked.

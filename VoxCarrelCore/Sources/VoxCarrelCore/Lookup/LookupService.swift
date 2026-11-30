@@ -60,7 +60,7 @@ public struct LookupService: Sendable {
     /// The only hosts a cover is downloaded from: the ones the providers produce.
     static let coverHosts: Set<String> = [
         "covers.openlibrary.org", "m.media-amazon.com", "images-na.ssl-images-amazon.com",
-        MetronProvider.host, MetronProvider.coverHost,
+        MetronProvider.host, MetronProvider.coverHost, GCDProvider.coverHost,
     ]
     static let coverByteLimit = 10 * 1024 * 1024
     /// Scores this close count as equal when ordering results.
@@ -93,6 +93,8 @@ public struct LookupService: Sendable {
                 providers.append(AudibleStoresProvider(http: http, stores: configuration.audibleStores))
             case .libraryOfCongress:
                 providers.append(LibraryOfCongressProvider(http: http))
+            case .gcd:
+                providers.append(GCDProvider(http: http))
             case .metron:
                 guard let token = configuration.metronToken, !token.isEmpty else { continue }
                 providers.append(MetronProvider(http: http, token: token))

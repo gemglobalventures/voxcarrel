@@ -559,3 +559,15 @@ Metron's data is kept by its contributors and is used under the Creative
 Commons Attribution-ShareAlike 4.0 International licence:
 https://creativecommons.org/licenses/by-sa/4.0/
 Cover pictures are the property of their publishers.
+
+==============================================================================
+
+The Grand Comics Database: details of comics, when you turn it on as a lookup
+source and look a comic up.
+https://www.comics.org
+
+All portions of the Grand Comics Database, except where noted otherwise, are
+copyrighted by the GCD and are licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International licence:
+https://creativecommons.org/licenses/by-sa/4.0/
+Cover pictures are the property of their publishers.

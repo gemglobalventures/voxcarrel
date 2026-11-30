@@ -131,7 +131,7 @@ extension LookupSource {
         case .openLibrary: "books.vertical"
         case .audible: "headphones"
         case .libraryOfCongress: "building.columns"
-        case .metron: "book.pages"
+        case .metron, .gcd: "book.pages"
         }
     }
 }

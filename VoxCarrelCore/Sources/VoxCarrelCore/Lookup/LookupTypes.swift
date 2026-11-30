@@ -5,6 +5,8 @@ public enum LookupSource: String, Codable, Sendable, CaseIterable {
     case openLibrary, audible, libraryOfCongress
     /// The Metron comic database: asked about comics alone, with the owner's own token.
     case metron
+    /// The Grand Comics Database: asked about comics alone. It needs no account for now.
+    case gcd
 
     public var title: String {
         switch self {
@@ -12,11 +14,16 @@ public enum LookupSource: String, Codable, Sendable, CaseIterable {
         case .audible: "Audible"
         case .libraryOfCongress: "Library of Congress"
         case .metron: "Metron"
+        case .gcd: "Grand Comics Database"
         }
     }
 
     /// True for a source that knows comics, and is asked about nothing else.
-    public var isForComics: Bool { self == .metron }
+    public var isForComics: Bool { self == .metron || self == .gcd }
+
+    /// True for a source that is asked only with a token of the owner's own, and so is
+    /// on while one is saved and has no switch.
+    public var needsToken: Bool { self == .metron }
 }
 
 /// What a comic is searched for by: the series it is an issue of, its number, and what
@@ -30,8 +37,12 @@ public struct ComicQuery: Equatable, Sendable {
     public var yearBegan: Int?
     /// The number of the run, where the name says that instead.
     public var volume: Int?
+    /// True when `number` is a collected volume's, not an issue's: what a source that
+    /// does not say which it is gives back is then kept as a volume.
+    public var isCollected = false
 
-    public init(series: String, number: String? = nil, yearBegan: Int? = nil, volume: Int? = nil) {
+    public init(series: String, number: String? = nil, yearBegan: Int? = nil, volume: Int? = nil, isCollected: Bool = false) {
+        self.isCollected = isCollected
         self.series = series
         self.number = number
         self.yearBegan = yearBegan
@@ -59,8 +70,11 @@ public struct ComicQuery: Equatable, Sendable {
             volume = Int(name[found].filter(\.isNumber))
             name = String(name[name.startIndex..<found.lowerBound])
         }
-        if let asVolume = number.flatMap(ComicName.volume(in:)) { number = asVolume }
-        self.init(series: name, number: number?.isEmpty == false ? number : nil, yearBegan: yearBegan, volume: volume)
+        let asVolume = number.flatMap(ComicName.volume(in:))
+        if let asVolume { number = asVolume }
+        self.init(
+            series: name, number: number?.isEmpty == false ? number : nil, yearBegan: yearBegan, volume: volume,
+            isCollected: asVolume != nil)
     }
 }
 

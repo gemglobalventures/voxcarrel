@@ -43,7 +43,17 @@ import VoxCarrelFixtures
         h.model.saveMetronToken()
         #expect(!h.model.lookupSourceRows.contains { $0.source == .metron })
         #expect(h.model.lookupPrivacyText.hasSuffix(
-            "For a comic, Look Up sends its series, its number and the year its run began to Metron, with your Metron token, and downloads cover images from Metron."))
+            "For a comic, Look Up sends its series, its number and the year its run began to Metron, with your Metron token to Metron, and downloads cover images from there."))
+        // The Grand Comics Database has a switch of its own, off until it is turned on.
+        #expect(h.model.lookupSourceRows.first { $0.source == .gcd }?.isOn == false)
+        h.model.setLookupSource(.gcd, on: true)
+        #expect(h.model.lookupPrivacyText.contains("to Metron and the Grand Comics Database, with your Metron token to Metron"))
+        h.model.removeMetronToken()
+        #expect(h.model.lookupPrivacyText.hasSuffix(
+            "For a comic, Look Up sends its series, its number and the year its run began to the Grand Comics Database, and downloads cover images from there."))
+        #expect(h.model.canLookUpComic(isbn: nil))
+        h.model.setLookupSource(.gcd, on: false)
+        #expect(!h.model.canLookUpComic(isbn: nil))
         #expect(LookupSource.metron.detail == "Comics: issues and collected volumes, their writers and covers")
     }
 

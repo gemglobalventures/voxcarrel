@@ -8,9 +8,9 @@ import Testing
     @Test func theLibraryOfCongressIsASource() {
         #expect(LookupSource.libraryOfCongress.title == "Library of Congress")
         #expect(LookupSource.libraryOfCongress.rawValue == "libraryOfCongress")
-        #expect(LookupSource.allCases == [.openLibrary, .audible, .libraryOfCongress, .metron])
+        #expect(LookupSource.allCases == [.openLibrary, .audible, .libraryOfCongress, .metron, .gcd])
         // Only Metron is for comics, and it is asked about nothing else.
-        #expect(LookupSource.allCases.filter(\.isForComics) == [.metron])
+        #expect(LookupSource.allCases.filter(\.isForComics) == [.metron, .gcd])
     }
 
     @Test func editionFactsStartUnknown() {

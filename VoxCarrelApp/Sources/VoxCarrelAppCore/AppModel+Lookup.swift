@@ -65,12 +65,13 @@ extension LookupSource {
         case .audible: "Audiobook editions, narrators, series and covers"
         case .libraryOfCongress: "Cassette and CD editions with their narrators"
         case .metron: "Comics: issues and collected volumes, their writers and covers"
+        case .gcd: "Comics: issues with their writers, publishers and covers. No account needed; a few lookups an hour"
         }
     }
 
     /// The source in the middle of a sentence: "the Library of Congress".
     var nameInSentence: String {
-        self == .libraryOfCongress ? "the \(title)" : title
+        self == .libraryOfCongress || self == .gcd ? "the \(title)" : title
     }
 }
 
@@ -212,7 +213,7 @@ extension AppModel {
     /// "Open Library", "Audible (United Kingdom)", "Audible (UK, US, Australia)"
     private func sourceName(_ source: LookupSource) -> String {
         switch source {
-        case .openLibrary, .libraryOfCongress, .metron: return source.title
+        case .openLibrary, .libraryOfCongress, .metron, .gcd: return source.title
         case .audible:
             let stores = audibleStores
             let named = stores.count == 1 ? audibleStore.title : stores.map(\.shortTitle).joined(separator: ", ")
@@ -251,7 +252,7 @@ extension AppModel {
     /// on. A8c: the Library of Congress carries a second line.
     public var lookupSourceRows: [LookupSourceRow] {
         // Metron is not switched on here: it is asked whenever its token is saved (Accounts).
-        LookupSource.allCases.filter { !$0.isForComics }.map { source in
+        LookupSource.allCases.filter { !$0.needsToken }.map { source in
             LookupSourceRow(
                 source: source, title: source.title, detail: source.detail,
                 note: source == .libraryOfCongress ? Self.unencryptedNote : nil, isOn: lookupSources.contains(source))
@@ -295,13 +296,18 @@ extension AppModel {
     /// A8, A8b, A8c: what the settings say a lookup sends, and where from it fetches,
     /// naming only the sources that are on.
     public var lookupPrivacyText: String {
-        Self.lookupPrivacyText(for: lookupSources.subtracting([.metron]))
-            + (hasMetronToken ? " " + Self.metronPrivacyText : "")
+        let comics = LookupSource.allCases.filter { $0.isForComics && sourcesInUse.contains($0) }
+        let books = Self.lookupPrivacyText(for: lookupSources.filter { !$0.isForComics })
+        return comics.isEmpty ? books : books + " " + Self.comicsPrivacyText(for: comics)
     }
 
-    /// What is said of Metron while its token is saved.
-    static let metronPrivacyText =
-        "For a comic, Look Up sends its series, its number and the year its run began to Metron, with your Metron token, and downloads cover images from Metron."
+    /// What is said of the sources for comics that are in use.
+    static func comicsPrivacyText(for sources: [LookupSource]) -> String {
+        let names = list(sources.map(\.nameInSentence))
+        var text = "For a comic, Look Up sends its series, its number and the year its run began to \(names)"
+        if sources.contains(.metron) { text += ", with your Metron token to Metron" }
+        return text + ", and downloads cover images from there."
+    }
 
     static func lookupPrivacyText(for sources: Set<LookupSource>) -> String {
         let on = LookupSource.allCases.filter(sources.contains)

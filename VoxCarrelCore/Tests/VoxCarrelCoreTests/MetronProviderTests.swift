@@ -55,7 +55,7 @@ import Testing
         #expect(ComicQuery(metadata: metadata) == ComicQuery(series: "Saga", number: "3", yearBegan: 2012))
         metadata.series = "Akira v2"
         metadata.seriesNumber = "v4"
-        #expect(ComicQuery(metadata: metadata) == ComicQuery(series: "Akira", number: "4", volume: 2))
+        #expect(ComicQuery(metadata: metadata) == ComicQuery(series: "Akira", number: "4", volume: 2, isCollected: true))
         metadata.series = "2000 AD"
         metadata.seriesNumber = nil
         #expect(ComicQuery(metadata: metadata) == ComicQuery(series: "2000 AD"))

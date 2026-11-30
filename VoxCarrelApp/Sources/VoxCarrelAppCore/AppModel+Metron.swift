@@ -50,9 +50,10 @@ extension AppModel {
         hasMetronToken ? lookupSources.union([.metron]) : lookupSources.subtracting([.metron])
     }
 
-    /// Whether a comic with these details has anything to be looked up by: Metron,
-    /// or an ISBN and a source that knows books.
+    /// Whether a comic with these details has anything to be looked up by: a source for
+    /// comics that is in use, or an ISBN and a source that knows books.
     func canLookUpComic(isbn: String?) -> Bool {
-        hasMetronToken || (!(isbn ?? "").trimmed.isEmpty && !lookupSources.isEmpty)
+        sourcesInUse.contains { $0.isForComics }
+            || (!(isbn ?? "").trimmed.isEmpty && lookupSources.contains { !$0.isForComics })
     }
 }
