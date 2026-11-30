@@ -178,7 +178,8 @@ public struct LookupSession: Equatable, Sendable {
     /// K1. The search carries the book's first narrator (a source that can search by
     /// reader then does), and asks for audio editions when the book has audio.
     public init(
-        target: Target, current: BookMetadata, hasCover: Bool, hasAudio: Bool, typed: [MetadataField: String] = [:],
+        target: Target, current: BookMetadata, hasCover: Bool, hasAudio: Bool, isComic: Bool = false,
+        typed: [MetadataField: String] = [:],
         audioSeconds: Double? = nil, editionKind: EditionKindNote? = nil, partsAppearMissing: Bool = false
     ) {
         self.target = target
@@ -196,7 +197,9 @@ public struct LookupSession: Equatable, Sendable {
             // "Full Cast" is a credit, not someone to search for.
             narrator: hasAudio
                 ? current.narrators.lazy.compactMap(\.trimmedOrNil).first { !EditionMatch.isFullCast($0) } : nil,
-            wantsAudioEditions: hasAudio && !adding)
+            wantsAudioEditions: hasAudio && !adding,
+            // A comic is searched for by its series and number, by the sources that know comics.
+            comic: isComic ? ComicQuery(metadata: current) : nil)
         preferAudio = hasAudio
     }
 
@@ -226,6 +229,13 @@ public struct LookupSession: Equatable, Sendable {
     /// Library finds cannot be added as an Audible book.
     public var sources: Set<LookupSource>? {
         isAddMode ? [.audible] : nil
+    }
+
+    /// Whether a search of this session asks a source, as the service decides it: a
+    /// comic is asked of the sources that know comics, and of the others only by an
+    /// ISBN; a book of no source for comics.
+    public func asks(_ source: LookupSource) -> Bool {
+        source.isForComics ? query.comic != nil : query.comic == nil || query.isbn?.trimmedOrNil != nil
     }
 
     /// Whether the Add button applies: adding, with a result selected and nothing in progress.

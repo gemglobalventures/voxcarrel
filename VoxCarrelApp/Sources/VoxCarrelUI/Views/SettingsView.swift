@@ -140,6 +140,7 @@ private struct AccountsSettings: View {
             HardcoverAccountSettings(model: model)
             KindleAddressSettings(model: model)
             ReadwiseSettings(model: model)
+            MetronSettings(model: model)
         }
         .formStyle(.grouped)
         .frame(width: SettingsView.width)
@@ -439,6 +440,52 @@ private struct KindleAddressSettings: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings.kindle.addressHelp")
+        }
+    }
+}
+
+/// The Metron token, for looking comics up: a field to paste it into while none is
+/// saved; that one is saved, and the button that removes it, while one is. A saved
+/// token is never shown.
+private struct MetronSettings: View {
+    let model: AppModel
+
+    var body: some View {
+        @Bindable var model = model
+
+        Section("Metron") {
+            if model.hasMetronToken {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(model.metronSavedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("settings.metron.saved")
+                    Button("Remove") {
+                        model.removeMetronToken()
+                    }
+                    .disabled(!model.canRemoveMetronToken)
+                    .accessibilityIdentifier("settings.metron.remove")
+                }
+            } else {
+                Text(model.metronSettingsText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.metron.explanation")
+                HStack(spacing: 12) {
+                    SecureField("API token", text: $model.metronTokenDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .onSubmit { model.saveMetronToken() }
+                        .accessibilityLabel("Metron API token")
+                        .accessibilityIdentifier("settings.metron.token")
+                    Button("Save") {
+                        model.saveMetronToken()
+                    }
+                    .disabled(!model.canSaveMetronToken)
+                    .accessibilityIdentifier("settings.metron.save")
+                }
+            }
         }
     }
 }

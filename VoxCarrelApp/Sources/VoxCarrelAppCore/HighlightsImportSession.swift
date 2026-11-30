@@ -146,6 +146,9 @@ extension UserMessage {
 
     public static let readwiseTokenNotKept =
         "The Readwise token could not be kept on this Mac, so it was not saved. Try again."
+
+    public static let metronTokenNotKept =
+        "The Metron token could not be kept on this Mac, so it was not saved. Try again."
 }
 
 /// The state of Import Highlights. It decides everything the sheet shows.

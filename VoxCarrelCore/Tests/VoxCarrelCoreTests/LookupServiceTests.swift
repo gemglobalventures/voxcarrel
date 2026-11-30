@@ -395,7 +395,12 @@ private let unusedHTTP = FakeHTTP(throwing: LookupError.notReachable)
         _ = try await LookupService(providers: Self.audible, http: http).cover(for: withCover("https://covers.openlibrary.org/b/id/1-L.jpg"))
         #expect(http.limits == [FakeHTTP.Limits(
             maxBytes: 10 * 1024 * 1024,
-            redirectHosts: ["covers.openlibrary.org", "m.media-amazon.com", "images-na.ssl-images-amazon.com", "archive.org"])])
+            redirectHosts: [
+                "covers.openlibrary.org", "m.media-amazon.com", "images-na.ssl-images-amazon.com", "archive.org",
+                "metron.cloud", "static.metron.cloud",
+            ])])
+        // A cover is asked for with no token, whoever it is fetched from.
+        #expect(http.requests.allSatisfy { $0.headers["Authorization"] == nil })
     }
 
     /// The row's picture: the smaller address when there is one, under the same rules as the cover.

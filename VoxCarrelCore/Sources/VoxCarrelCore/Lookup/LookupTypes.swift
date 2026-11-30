@@ -3,17 +3,69 @@ import Foundation
 /// A place book details can be looked up.
 public enum LookupSource: String, Codable, Sendable, CaseIterable {
     case openLibrary, audible, libraryOfCongress
+    /// The Metron comic database: asked about comics alone, with the owner's own token.
+    case metron
 
     public var title: String {
         switch self {
         case .openLibrary: "Open Library"
         case .audible: "Audible"
         case .libraryOfCongress: "Library of Congress"
+        case .metron: "Metron"
         }
+    }
+
+    /// True for a source that knows comics, and is asked about nothing else.
+    public var isForComics: Bool { self == .metron }
+}
+
+/// What a comic is searched for by: the series it is an issue of, its number, and what
+/// tells one run of the series from another. Sent only to a source that knows comics.
+public struct ComicQuery: Equatable, Sendable {
+    /// The series' name, without the run the library adds to it ("Saga", not "Saga (2012)").
+    public var series: String
+    /// The issue's number, or a collected volume's, as the source writes one: "3".
+    public var number: String?
+    /// The year the run began, where the library's name for the series says it.
+    public var yearBegan: Int?
+    /// The number of the run, where the name says that instead.
+    public var volume: Int?
+
+    public init(series: String, number: String? = nil, yearBegan: Int? = nil, volume: Int? = nil) {
+        self.series = series
+        self.number = number
+        self.yearBegan = yearBegan
+        self.volume = volume
+    }
+
+    /// What to search for, from a comic's details as the library keeps them: the series
+    /// "Saga (2012)" is the series Saga of the run begun in 2012, "Akira v2" the second
+    /// run of Akira, and the number "v2" the volume 2. Nil for a comic of no series,
+    /// which is searched for by its title as the series.
+    public init?(metadata: BookMetadata) {
+        var name = (metadata.series ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var number = metadata.seriesNumber?.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty {
+            name = metadata.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            number = nil
+        }
+        guard !name.isEmpty else { return nil }
+        var yearBegan: Int?
+        var volume: Int?
+        if let found = name.range(of: #"\s+\((\d{4})\)$"#, options: .regularExpression) {
+            yearBegan = Int(name[found].filter(\.isNumber))
+            name = String(name[name.startIndex..<found.lowerBound])
+        } else if let found = name.range(of: #"\s+v(\d{1,3})$"#, options: .regularExpression) {
+            volume = Int(name[found].filter(\.isNumber))
+            name = String(name[name.startIndex..<found.lowerBound])
+        }
+        if let asVolume = number.flatMap(ComicName.volume(in:)) { number = asVolume }
+        self.init(series: name, number: number?.isEmpty == false ? number : nil, yearBegan: yearBegan, volume: volume)
     }
 }
 
-/// What to search for. Only the title, author, ISBN, ASIN and narrator are ever sent to a source.
+/// What to search for. Only the title, author, ISBN, ASIN and narrator are ever sent to a
+/// source that knows books; a source that knows comics is sent only what `comic` holds.
 public struct LookupQuery: Equatable, Sendable {
     public var title: String
     /// First author only.
@@ -25,11 +77,15 @@ public struct LookupQuery: Equatable, Sendable {
     /// True when the book has audio: sources that list a work's editions then offer the
     /// audio ones too. Nothing of it is sent.
     public var wantsAudioEditions: Bool
+    /// Set when what is searched for is a comic: the sources that know comics are then
+    /// asked, and those that know books only when there is an ISBN to ask them by.
+    public var comic: ComicQuery?
 
     public init(
         title: String = "", author: String = "", isbn: String? = nil, asin: String? = nil, narrator: String? = nil,
-        wantsAudioEditions: Bool = false
+        wantsAudioEditions: Bool = false, comic: ComicQuery? = nil
     ) {
+        self.comic = comic
         self.title = title
         self.author = author
         self.isbn = isbn

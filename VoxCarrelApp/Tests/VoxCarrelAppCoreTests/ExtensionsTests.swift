@@ -358,7 +358,7 @@ extension Harness {
             lookupService: lookup.service(for:),
             watcher: FakeFolderWatcher(), ticker: FakeTicker(), inboxNow: { clock.now },
             phoneLink: phoneLink, sleepGuard: sleepGuard, audibleKeys: audibleKeys, audibleTransport: audible,
-            readwiseTokens: readwiseTokens, ownerCheck: ownerCheck, ebookConverter: converter,
+            readwiseTokens: readwiseTokens, metronTokens: metronTokens, ownerCheck: ownerCheck, ebookConverter: converter,
             kindleSender: kindleSender, extensions: extensions)
         model.network = network
         model.sendTempRoot = sendTemp

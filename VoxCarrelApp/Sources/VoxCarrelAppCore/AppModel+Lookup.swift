@@ -64,6 +64,7 @@ extension LookupSource {
         case .openLibrary: "Books and their print and audio editions; covers"
         case .audible: "Audiobook editions, narrators, series and covers"
         case .libraryOfCongress: "Cassette and CD editions with their narrators"
+        case .metron: "Comics: issues and collected volumes, their writers and covers"
         }
     }
 
@@ -108,12 +109,10 @@ extension AppModel {
         guard case .one(let detail, let draft) = inspecting else { return false }
         // The sources know books. A comic is one to them only when it has an ISBN, as a
         // collected volume has.
-        if BookKind(of: detail.files.map(\.file)) == .comic,
-           (draft.typedMetadata.isbn ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
-            return false
-        }
+        let isComic = BookKind(of: detail.files.map(\.file)) == .comic
+        if isComic, !canLookUpComic(isbn: draft.typedMetadata.isbn) { return false }
         // FL12: what a lookup finds is saved, which the library refuses for now.
-        return isQuietForLookup && canAskLookupSources && review == nil && result == nil && libraryCheck == nil
+        return isQuietForLookup && (isComic || canAskLookupSources) && review == nil && result == nil && libraryCheck == nil
             && seriesChoice == nil && !layoutChangeIsUnresolved
     }
 
@@ -134,8 +133,10 @@ extension AppModel {
     /// Not an entry whose files are to join a book already in the library: that book
     /// keeps its own details, and anything found for the entry would be thrown away.
     public func canLookUpEntry(_ id: UUID) -> Bool {
-        guard isQuietForLookup, canAskLookupSources, let entry = review?.entry(id) else { return false }
-        if entry.kind == .comic, (entry.candidate.metadata.isbn ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+        guard isQuietForLookup, let entry = review?.entry(id) else { return false }
+        if entry.kind == .comic {
+            guard canLookUpComic(isbn: entry.candidate.metadata.isbn) else { return false }
+        } else if !canAskLookupSources {
             return false
         }
         return !entry.isAddedToExisting
@@ -166,7 +167,8 @@ extension AppModel {
     /// ones that are on, or Audible alone when an Audible book is being added.
     private func askedSources(for session: LookupSession?) -> [LookupSource] {
         LookupSource.allCases.filter { source in
-            lookupSources.contains(source) && (session?.sources?.contains(source) ?? true)
+            sourcesInUse.contains(source) && (session?.sources?.contains(source) ?? true)
+                && (session?.asks(source) ?? !source.isForComics)
         }
     }
 
@@ -210,7 +212,7 @@ extension AppModel {
     /// "Open Library", "Audible (United Kingdom)", "Audible (UK, US, Australia)"
     private func sourceName(_ source: LookupSource) -> String {
         switch source {
-        case .openLibrary, .libraryOfCongress: return source.title
+        case .openLibrary, .libraryOfCongress, .metron: return source.title
         case .audible:
             let stores = audibleStores
             let named = stores.count == 1 ? audibleStore.title : stores.map(\.shortTitle).joined(separator: ", ")
@@ -248,7 +250,8 @@ extension AppModel {
     /// A8b: one row for each lookup source, with what it is good for and whether it is
     /// on. A8c: the Library of Congress carries a second line.
     public var lookupSourceRows: [LookupSourceRow] {
-        LookupSource.allCases.map { source in
+        // Metron is not switched on here: it is asked whenever its token is saved (Accounts).
+        LookupSource.allCases.filter { !$0.isForComics }.map { source in
             LookupSourceRow(
                 source: source, title: source.title, detail: source.detail,
                 note: source == .libraryOfCongress ? Self.unencryptedNote : nil, isOn: lookupSources.contains(source))
@@ -292,8 +295,13 @@ extension AppModel {
     /// A8, A8b, A8c: what the settings say a lookup sends, and where from it fetches,
     /// naming only the sources that are on.
     public var lookupPrivacyText: String {
-        Self.lookupPrivacyText(for: lookupSources)
+        Self.lookupPrivacyText(for: lookupSources.subtracting([.metron]))
+            + (hasMetronToken ? " " + Self.metronPrivacyText : "")
     }
+
+    /// What is said of Metron while its token is saved.
+    static let metronPrivacyText =
+        "For a comic, Look Up sends its series, its number and the year its run began to Metron, with your Metron token, and downloads cover images from Metron."
 
     static func lookupPrivacyText(for sources: Set<LookupSource>) -> String {
         let on = LookupSource.allCases.filter(sources.contains)
@@ -326,7 +334,7 @@ extension AppModel {
         open(
             LookupSession(
                 target: .book(detail.row.id), current: draft.typedMetadata, hasCover: draftCover != .none,
-                hasAudio: detail.row.hasAudio, typed: typed,
+                hasAudio: detail.row.hasAudio, isComic: BookKind(of: detail.files.map(\.file)) == .comic, typed: typed,
                 // What results are judged against: the measured length, and the edition as the draft has it.
                 audioSeconds: detail.row.measuredAudioSeconds, editionKind: draft.editionKind,
                 partsAppearMissing: detail.row.book.partsAppearMissing))
@@ -338,7 +346,7 @@ extension AppModel {
         open(
             LookupSession(
                 target: .importEntry(id), current: entry.candidate.metadata, hasCover: entry.cover != nil,
-                hasAudio: entry.hasAudio,
+                hasAudio: entry.hasAudio, isComic: entry.kind == .comic,
                 // The measured length of its audio, when that is known (`measuredAudioSeconds`).
                 audioSeconds: entry.measuredAudioSeconds))
     }

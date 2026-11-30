@@ -277,6 +277,8 @@ final class Harness {
     let audibleLinkFile: URL
     /// Where the model keeps the Readwise token: never the Keychain, nor a file of the app's.
     let readwiseTokens = InMemoryReadwiseTokenStore()
+    /// Where the model keeps the Metron token: never the Keychain, nor a file of the app's.
+    let metronTokens = InMemoryReadwiseTokenStore()
     /// Where the model looks for a token put on this Mac earlier: a file of this
     /// harness's own, which is not there until a test writes it.
     let readwiseTokenFile: URL
@@ -315,7 +317,7 @@ final class Harness {
             location: location, opener: opener, defaults: defaults, lookupService: lookup.service(for:),
             watcher: watcher, ticker: ticker, inboxNow: { clock.now }, phoneLink: phoneLink, sleepGuard: sleepGuard,
             audibleKeys: audibleKeys, audibleTransport: audible, readwiseTokens: readwiseTokens,
-            ownerCheck: ownerCheck, ebookConverter: converter, kindleSender: kindleSender)
+            metronTokens: metronTokens, ownerCheck: ownerCheck, ebookConverter: converter, kindleSender: kindleSender)
         model.lookupLanguage = "en"
         sendTemp = try makeTempDir()
         model.network = network
@@ -408,7 +410,8 @@ final class Harness {
             lookupService: lookup.service(for:),
             watcher: watcher ?? FakeFolderWatcher(), ticker: ticker ?? FakeTicker(), inboxNow: { clock.now },
             phoneLink: phoneLink, sleepGuard: sleepGuard, audibleKeys: audibleKeys, audibleTransport: audible,
-            readwiseTokens: readwiseTokens, ownerCheck: ownerCheck, ebookConverter: converter, kindleSender: kindleSender)
+            readwiseTokens: readwiseTokens, metronTokens: metronTokens, ownerCheck: ownerCheck,
+            ebookConverter: converter, kindleSender: kindleSender)
         model.network = network
         model.sendTempRoot = sendTemp
         giveAudibleSeams(to: model)

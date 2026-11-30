@@ -37,8 +37,12 @@ public struct LookupConfiguration: Equatable, Sendable {
     public var sources: Set<LookupSource>
     /// The Audible stores to ask, the user's own first. A store named twice is asked once.
     public var audibleStores: [AudibleStore]
+    /// The owner's own token for Metron; nil when there is none. With none, Metron is
+    /// never contacted, whether or not it is on.
+    public var metronToken: String?
 
-    public init(sources: Set<LookupSource>, audibleStores: [AudibleStore]) {
+    public init(sources: Set<LookupSource>, audibleStores: [AudibleStore], metronToken: String? = nil) {
+        self.metronToken = metronToken
         self.sources = sources
         var seen: Set<AudibleStore> = []
         self.audibleStores = audibleStores.filter { seen.insert($0).inserted }
@@ -54,7 +58,10 @@ public struct LookupService: Sendable {
     let audibleStores: [AudibleStore]
 
     /// The only hosts a cover is downloaded from: the ones the providers produce.
-    static let coverHosts: Set<String> = ["covers.openlibrary.org", "m.media-amazon.com", "images-na.ssl-images-amazon.com"]
+    static let coverHosts: Set<String> = [
+        "covers.openlibrary.org", "m.media-amazon.com", "images-na.ssl-images-amazon.com",
+        MetronProvider.host, MetronProvider.coverHost,
+    ]
     static let coverByteLimit = 10 * 1024 * 1024
     /// Scores this close count as equal when ordering results.
     static let nearEqual = 0.05
@@ -86,6 +93,9 @@ public struct LookupService: Sendable {
                 providers.append(AudibleStoresProvider(http: http, stores: configuration.audibleStores))
             case .libraryOfCongress:
                 providers.append(LibraryOfCongressProvider(http: http))
+            case .metron:
+                guard let token = configuration.metronToken, !token.isEmpty else { continue }
+                providers.append(MetronProvider(http: http, token: token))
             }
         }
         return LookupService(
@@ -115,7 +125,13 @@ public struct LookupService: Sendable {
         book: LookupBookContext? = nil
     ) async -> LookupResults {
         guard !query.isEmpty else { return LookupResults() }
-        let providers = providers.filter { sources?.contains($0.source) ?? true }
+        // A comic is asked of the sources that know comics, and of the others only by
+        // an ISBN, as a collected volume has; a book is asked of no source for comics.
+        let asksBooks = query.comic == nil || !(query.isbn ?? "").isBlank
+        let providers = providers.filter { provider in
+            (sources?.contains(provider.source) ?? true)
+                && (provider.source.isForComics ? query.comic != nil : asksBooks)
+        }
         var results = LookupResults(searched: providers.map(\.source))
         guard !Task.isCancelled else { return results }
 

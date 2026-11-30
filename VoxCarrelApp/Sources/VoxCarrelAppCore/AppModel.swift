@@ -118,6 +118,7 @@ public final class AppModel {
         audibleKeys: any AudibleKeyStore = AudibleKeyStores.standard(),
         audibleTransport: any AudibleTransport = AudibleNetwork(),
         readwiseTokens: any ReadwiseTokenStore = ReadwiseTokenStores.standard(),
+        metronTokens: any ReadwiseTokenStore = MetronTokenStores.standard(),
         ownerCheck: any OwnerCheck = SystemOwnerCheck(),
         ebookConverter: any EbookConverter = CalibreConverter(),
         kindleSender: any KindleSender = SystemKindleSender(),
@@ -136,6 +137,7 @@ public final class AppModel {
         self.audibleTransport = audibleTransport
         audibleAccount = audibleKeys.load()
         self.readwiseTokens = readwiseTokens
+        self.metronTokens = metronTokens
         self.ownerCheck = ownerCheck
         self.ebookConverter = ebookConverter
         self.kindleSender = kindleSender
@@ -144,6 +146,7 @@ public final class AppModel {
         storedKindleAddress = kindleAddress
         kindleAddressText = kindleAddress
         hasReadwiseToken = readwiseTokens.load() != nil
+        hasMetronToken = metronTokens.load() != nil
         makeLookupService = lookupService ?? { LookupService.standard($0) }
         storedAudibleStore = defaults.string(forKey: Keys.audibleStore).flatMap(AudibleStore.init)
             ?? AudibleStore.forRegion(Locale.current.region?.identifier)
@@ -1563,7 +1566,9 @@ public final class AppModel {
 
     /// What the lookup service is built from: the sources that are on, and the stores.
     var lookupConfiguration: LookupConfiguration {
-        LookupConfiguration(sources: storedLookupSources, audibleStores: audibleStores)
+        LookupConfiguration(
+            sources: sourcesInUse, audibleStores: audibleStores,
+            metronToken: hasMetronToken ? metronTokens.load()?.trimmedOrNil : nil)
     }
 
     /// A8b: whether there is any lookup source to ask.
@@ -1578,7 +1583,7 @@ public final class AppModel {
     /// of a source that is now off go, with their ticks; and the search is made again
     /// with the sources as they are. A lookup whose values are being applied is left
     /// to finish.
-    private func lookupSettingsChanged() {
+    func lookupSettingsChanged() {
         worker?.setLookupService(makeLookupService(lookupConfiguration))
         guard var session = lookup else { return }
         guard session.phase != .applying else {
@@ -1747,6 +1752,12 @@ public final class AppModel {
     // MARK: Highlights
 
     @ObservationIgnored let readwiseTokens: any ReadwiseTokenStore
+    /// Where the owner's Metron token is kept.
+    @ObservationIgnored let metronTokens: any ReadwiseTokenStore
+    /// Whether a Metron token is saved: comics can then be looked up.
+    public internal(set) var hasMetronToken: Bool
+    /// What is typed in the settings' Metron field. A saved token is never put here.
+    public var metronTokenDraft = ""
     /// Whether a Readwise token is saved. The token itself is shown nowhere.
     public internal(set) var hasReadwiseToken: Bool
     /// What is typed into the settings' token field, until it is saved. It is kept

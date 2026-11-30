@@ -147,7 +147,10 @@ private func saltRoadReread(stores: [String] = ["uk", "us", "au"]) -> LookupCand
         // No library is open: there is nothing to rebuild.
         #expect(h.lookup.built.isEmpty)
         await h.model.start()
-        #expect(h.lookup.built == [LookupConfiguration(sources: Set(LookupSource.allCases), audibleStores: [.uk, .us, .au])])
+        // Every source that has a switch; Metron has none, and no token is saved.
+        #expect(h.lookup.built == [
+            LookupConfiguration(sources: [.openLibrary, .audible, .libraryOfCongress], audibleStores: [.uk, .us, .au]),
+        ])
 
         h.model.setLookupSource(.openLibrary, on: false)
         #expect(h.lookup.built.last == LookupConfiguration(sources: [.audible, .libraryOfCongress], audibleStores: [.uk, .us, .au]))
@@ -183,7 +186,8 @@ private func saltRoadReread(stores: [String] = ["uk", "us", "au"]) -> LookupCand
         h.model.setLookupSource(.libraryOfCongress, on: true)
         h.model.setLookupSource(.audible, on: false)
         #expect(h.model.lookupSourceRows.map(\.isOn) == [true, false, true])
-        #expect(h.model.lookupSourceRows.map(\.id) == LookupSource.allCases)
+        // Metron has no switch here: it is asked whenever its token is saved.
+        #expect(h.model.lookupSourceRows.map(\.id) == LookupSource.allCases.filter { !$0.isForComics })
     }
 
     /// A8b: a source that is off is never contacted.
