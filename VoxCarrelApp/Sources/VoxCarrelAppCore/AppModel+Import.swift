@@ -134,22 +134,24 @@ extension AppModel {
     private func fillDestinations() async {
         guard let worker else { return }
         for id in review?.entriesNeedingMatch ?? [] {
-            guard let metadata = review?.entries.first(where: { $0.id == id })?.candidate.metadata else { continue }
+            guard let entry = review?.entries.first(where: { $0.id == id }) else { continue }
+            let metadata = entry.candidate.metadata
             // IH2: a possible match is offered too, and the review decides where the
             // switch stands. Ignored by the review if the entry's details have changed
             // again meanwhile.
-            let match = try? await worker.importMatch(for: metadata)
+            // A comic is never a form of a book the library has, whatever it is called.
+            let match = entry.kind == .comic ? nil : try? await worker.importMatch(for: metadata)
             review?.setMatch(match, for: id, matchingMetadata: metadata)
         }
         for id in review?.entriesNeedingDestination ?? [] {
             guard let entry = review?.entries.first(where: { $0.id == id }) else { continue }
             let metadata = entry.candidate.metadata
-            let hasAudio = entry.hasAudio
+            let kind = entry.kind
             // FP41: a folder that is another book's is not named: the import would refuse it.
-            let planned = await worker.plannedNewFiling(for: metadata, hasAudio: hasAudio)
+            let planned = await worker.plannedNewFiling(for: metadata, kind: kind)
             // Ignored by the review if the entry's details or files have changed again meanwhile.
             review?.setDestination(
-                planned.folder, for: id, matchingMetadata: metadata, hasAudio: hasAudio, refusal: planned.refusal)
+                planned.folder, for: id, matchingMetadata: metadata, kind: kind, refusal: planned.refusal)
         }
         for id in review?.entriesNeedingMatchDestination ?? [] {
             guard let entry = review?.entries.first(where: { $0.id == id }), let match = entry.existingMatch

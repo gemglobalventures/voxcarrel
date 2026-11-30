@@ -105,7 +105,13 @@ extension AppModel {
     /// book is inspected, a lookup source is on (A8b), nothing is running, and no
     /// question or other sheet is in the way.
     public var canLookUp: Bool {
-        guard case .one = inspecting else { return false }
+        guard case .one(let detail, let draft) = inspecting else { return false }
+        // The sources know books. A comic is one to them only when it has an ISBN, as a
+        // collected volume has.
+        if BookKind(of: detail.files.map(\.file)) == .comic,
+           (draft.typedMetadata.isbn ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+            return false
+        }
         // FL12: what a lookup finds is saved, which the library refuses for now.
         return isQuietForLookup && canAskLookupSources && review == nil && result == nil && libraryCheck == nil
             && seriesChoice == nil && !layoutChangeIsUnresolved
@@ -129,6 +135,9 @@ extension AppModel {
     /// keeps its own details, and anything found for the entry would be thrown away.
     public func canLookUpEntry(_ id: UUID) -> Bool {
         guard isQuietForLookup, canAskLookupSources, let entry = review?.entry(id) else { return false }
+        if entry.kind == .comic, (entry.candidate.metadata.isbn ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+            return false
+        }
         return !entry.isAddedToExisting
     }
 

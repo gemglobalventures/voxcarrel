@@ -9,12 +9,12 @@ extension LibraryService {
     /// so an existing folder's capitalisation is adopted.
     ///
     /// Only looks at folder names: nothing is created.
-    /// - Parameter hasAudio: Whether the book's files include any audio file.
-    public func plannedFolder(for metadata: BookMetadata, hasAudio: Bool) -> String? {
+    /// - Parameter kind: What kind of book its files make it.
+    public func plannedFolder(for metadata: BookMetadata, kind: BookKind) -> String? {
         // Without the pattern there is no saying where: nil, as for a book that cannot be filed.
         guard let pattern = try? folderPattern() else { return nil }
         // C3: exactly what `importItems` records as a new book's `folderPath`.
-        return bookFolder(for: metadata, hasAudio: hasAudio, pattern: pattern).map { store.storedPath(for: $0) }
+        return bookFolder(for: metadata, kind: kind, pattern: pattern).map { store.storedPath(for: $0) }
     }
 
     /// The folder a book that has no files yet would be filed in if it were given these
@@ -28,16 +28,18 @@ extension LibraryService {
             FileFormat(url: file.url).map { workingFile(at: file.url, format: $0, role: file.role) }
         }
         return plannedFolder(
-            for: Self.filledIn(metadata, from: files), hasAudio: firstFiles.contains { $0.role == .audio })
+            for: Self.filledIn(metadata, from: files), kind: BookKind(of: firstFiles))
     }
 
     /// Whether `folder` (as `plannedFolder` gives it) is the folder of a book other
     /// than `bookId`, names compared as the library's volume compares them. A book is
     /// never filed into such a folder (FP41): an import that would file the first
     /// files of a book there is refused. Reads the catalogue only.
-    public func isFolderOfAnotherBook(_ folder: String, than bookId: Int64?) -> Bool {
+    /// - Parameter kind: What kind of book would be filed there: a comic may join the
+    ///   other comics of its series.
+    public func isFolderOfAnotherBook(_ folder: String, than bookId: Int64?, kind: BookKind) -> Bool {
         var owners: FolderOwners?
-        return isAnotherBooksFolder(store.url(forFolder: folder), for: bookId, owners: &owners)
+        return isAnotherBooksFolder(store.url(forFolder: folder), for: bookId, kind: kind, owners: &owners)
     }
 
     // MARK: Putting a missing file back

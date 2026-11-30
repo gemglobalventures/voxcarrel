@@ -16,7 +16,7 @@ public struct FileMetadataIO: MetadataReader {
         case .m4b, .m4a, .mp3: return all
         case .epub: return all.subtracting(EpubIO.unstorable)
         case .pdf: return all.subtracting(PDFIO.unstorable).subtracting([.cover])
-        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm: return []
+        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7: return []
         }
     }
 
@@ -28,6 +28,7 @@ public struct FileMetadataIO: MetadataReader {
         case .epub: return try EpubIO.read(url)
         case .pdf: return try PDFIO.read(url)
         case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm: return FileContents()
+        case .cbz, .cbr, .cb7: return Self.comic(url)
         }
     }
 
@@ -39,7 +40,7 @@ public struct FileMetadataIO: MetadataReader {
     public func readTrackTags(at url: URL) throws -> TrackTags? {
         switch try format(of: url) {
         case .m4b, .m4a, .mp3: return try AudioTagIO.readTrackTags(url)
-        case .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm: return nil
+        case .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7: return nil
         }
     }
 
@@ -63,10 +64,17 @@ public struct FileMetadataIO: MetadataReader {
             return try EpubIO.write(metadata, cover: cover, to: url)
         case .pdf:
             return try PDFIO.write(metadata, cover: cover, to: url)
-        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm:
+        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7:
             let fields = Set(MetadataField.allCases)
             return WriteReport(notWritten: cover == .keep ? fields.subtracting([.cover]) : fields)
         }
+    }
+
+    /// A comic's first page and what it says of itself. One that cannot be opened is
+    /// still a comic: it is filed with nothing read from it, as a MOBI is.
+    private static func comic(_ url: URL) -> FileContents {
+        guard let read = try? ComicArchive().read(url) else { return FileContents() }
+        return FileContents(metadata: read.info.map(ComicDetails.metadata(from:)) ?? BookMetadata(), cover: read.cover, chapters: [])
     }
 
     private func format(of url: URL) throws -> FileFormat {

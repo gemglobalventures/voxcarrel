@@ -43,7 +43,9 @@ extension LibraryService {
                     item, options: options, pattern: pattern, owners: &folderOwners, into: &operation)
                 // A book of this call has no id yet: it holds its folder under a stand-in.
                 if case .imported(let index, _) = result, let path = operation.writes[index].book.folderPath {
-                    folderOwners?.set(folderKey(store.url(forFolder: path)), for: Int64(-1 - index))
+                    folderOwners?.set(
+                        folderKey(store.url(forFolder: path)), for: Int64(-1 - index),
+                        kind: BookKind(of: item.candidate.files))
                 }
                 return result
             case .edition(let original):
@@ -63,7 +65,9 @@ extension LibraryService {
                     item, options: options, pattern: pattern, owners: &folderOwners, into: &operation,
                     edition: (key, suffix))
                 if case .imported(let index, _) = result, let path = operation.writes[index].book.folderPath {
-                    folderOwners?.set(folderKey(store.url(forFolder: path)), for: Int64(-1 - index))
+                    folderOwners?.set(
+                        folderKey(store.url(forFolder: path)), for: Int64(-1 - index),
+                        kind: BookKind(of: item.candidate.files))
                 }
                 return result
             case .replacingAudio(let bookId):
@@ -280,7 +284,7 @@ extension LibraryService {
 
         // FP41: a new book is not filed into the folder of another book, one already
         // in the library or one imported earlier in this call. Nothing has moved.
-        if isAnotherBooksFolder(plan.folder, for: nil, owners: &owners) {
+        if isAnotherBooksFolder(plan.folder, for: nil, kind: BookKind(of: sources), owners: &owners) {
             return .failed(Self.newBookFolderTakenReason)
         }
 
@@ -421,23 +425,20 @@ extension LibraryService {
         // The folder pattern may file a book by whether it has audio. When these files
         // change that, the pattern files the book somewhere else, and the whole book
         // goes there as part of this item: its own files are moved with the new ones.
-        let hadAudio = rows.contains { $0.role == .audio }
-        let hasAudio = files.contains { $0.role == .audio }
+        let kindBefore = BookKind(of: rows)
+        let kind = BookKind(of: files)
         var refiledFolder: URL?
         // FP41: the folder the book would be re-filed in is another book's. It is then
         // not re-filed: the new files join it where it is, and it is flagged.
         var folderTaken = false
-        if hadAudio != hasAudio {
-            func filed(_ audio: Bool) -> String? {
-                PathBuilder.bookFolder(
-                    values: FolderPatternValues(
-                        metadata: book.metadata, hasAudio: audio, titleSuffix: book.editionSuffix),
-                    pattern: pattern)
+        if kindBefore != kind {
+            func filed(_ kind: BookKind) -> String? {
+                Self.relativeFolder(for: book.metadata, kind: kind, pattern: pattern, titleSuffix: book.editionSuffix)
             }
-            if let now = filed(hasAudio), now != filed(hadAudio),
+            if let now = filed(kind), now != filed(kindBefore),
                let target = bookFolder(
-                   for: book.metadata, hasAudio: hasAudio, pattern: pattern, titleSuffix: book.editionSuffix) {
-                if isAnotherBooksFolder(target, for: bookId, owners: &owners) {
+                   for: book.metadata, kind: kind, pattern: pattern, titleSuffix: book.editionSuffix) {
+                if isAnotherBooksFolder(target, for: bookId, kind: kind, owners: &owners) {
                     folderTaken = true
                 } else {
                     refiledFolder = target
@@ -450,7 +451,8 @@ extension LibraryService {
         // it is re-filed in). A file whose planned name differs from the one it has only
         // in capitalisation is left alone.
         let plan = filingPlan(
-            for: files.map { FilingSource(url: $0.url, role: $0.role) }, title: book.title, folder: folder)
+            for: files.map { FilingSource(url: $0.url, role: $0.role) }, metadata: book.metadata, kind: kind,
+            folder: folder)
         let moves = plan.moves.map(\.move)
 
         // A2, A3: one all-or-nothing batch. In copy mode only the new files are copied;
@@ -578,10 +580,10 @@ extension LibraryService {
             let title = details.title.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = title.isEmpty ? "That book" : "“\(title)”"
             // What the folder pattern needs beyond a title and an author is said in its own words.
-            let hasAudio = sources.contains { $0.role == .audio }
-            let missing = pattern.missingTokens(for: FolderPatternValues(metadata: details, hasAudio: hasAudio))
+            let kind = BookKind(of: sources)
+            let missing = Self.missingTokens(for: details, kind: kind, pattern: pattern)
             // The pattern can file it, but under one of the library's own names.
-            if missing.isEmpty, let reason = unfiledReason(for: details, hasAudio: hasAudio, pattern: pattern) {
+            if missing.isEmpty, let reason = unfiledReason(for: details, kind: kind, pattern: pattern) {
                 return .failed("\(name) cannot be filed yet, so files cannot be added to it. \(reason)")
             }
             guard !missing.isEmpty, Set(missing).isSubset(of: [.author, .title]) else {
@@ -598,7 +600,7 @@ extension LibraryService {
         }
 
         // FP41: the book has no folder yet, and is not given another book's.
-        if isAnotherBooksFolder(plan.folder, for: bookId, owners: &owners) {
+        if isAnotherBooksFolder(plan.folder, for: bookId, kind: BookKind(of: sources), owners: &owners) {
             let title = details.title.trimmingCharacters(in: .whitespacesAndNewlines)
             return .failed(
                 "\(title.isEmpty ? "That book" : "“\(title)”") cannot be filed yet, so files cannot be added to it. "

@@ -84,7 +84,7 @@ enum ShippedFilingRule {
             if Int.random(in: 0..<3, using: &rng) > 0 { m.series = Self.value(using: &rng) }
             if Int.random(in: 0..<3, using: &rng) > 0 { m.seriesNumber = Self.value(using: &rng) }
             let released = ShippedFilingRule.bookFolder(metadata: m)
-            let now = FolderPattern.standard.folder(for: FolderPatternValues(metadata: m, hasAudio: true))
+            let now = FolderPattern.standard.folder(for: FolderPatternValues(metadata: m, kind: .audiobook))
             if Self.scalars(released) == Self.scalars(now) {
                 same += 1
                 continue

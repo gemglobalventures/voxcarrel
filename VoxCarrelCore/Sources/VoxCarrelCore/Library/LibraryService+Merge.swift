@@ -114,7 +114,7 @@ extension LibraryService {
         var whyNotFiled: String?
         if work.attention == .cannotBeFiled, let merged = work.merged {
             whyNotFiled = self.unfiledReason(
-                for: merged.metadata, hasAudio: work.files.contains { $0.role == .audio }, pattern: try folderPattern())
+                for: merged.metadata, kind: BookKind(files: work.files.map { ($0.role, $0.row.format) }), pattern: try folderPattern())
         }
         return MergePlan(
             keepId: work.keepId, suggestedKeepId: work.suggestedKeepId,
@@ -318,7 +318,7 @@ extension LibraryService {
                 switch file.row.format {
                 case .m4b, .m4a, .mp3:
                     guess = .audio
-                case .epub, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm:
+                case .epub, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7:
                     guess = .ebook
                 case .pdf:
                     let named = Self.holdsAudibleId(file.name) || Self.holdsAudibleId(file.row.originalName ?? "")
@@ -371,14 +371,15 @@ extension LibraryService {
         work.folder = current
         let pattern = try folderPattern()
         if let wanted = bookFolder(
-            for: merged.metadata, hasAudio: all.contains { $0.role == .audio }, pattern: pattern,
+            for: merged.metadata, kind: BookKind(files: all.map { ($0.role, $0.row.format) }), pattern: pattern,
             titleSuffix: merged.editionSuffix) {
             // The entries being merged away are becoming this book: their folders are no one else's.
             var owners: FolderOwners? = try folderOwners()
             for other in others {
                 if let id = other.book.id { owners?.set(nil, for: id) }
             }
-            let taken = isAnotherBooksFolder(wanted, for: keepId, owners: &owners)
+            let taken = isAnotherBooksFolder(
+                wanted, for: keepId, kind: BookKind(files: all.map { ($0.role, $0.row.format) }), owners: &owners)
             let keptIsWhole = all.filter(\.isKept).allSatisfy(\.isOnDisk)
             if keptIsWhole, !taken {
                 work.folder = wanted
@@ -407,7 +408,8 @@ extension LibraryService {
             let again = file.role == .extra && file.row.role != .extra
             return FilingSource(url: file.url, role: file.role, extraName: again ? file.row.originalName : nil)
         }
-        let plan = filingPlan(for: sources, title: merged.title, folder: folder)
+        let plan = filingPlan(
+            for: sources, metadata: merged.metadata, kind: BookKind(of: sources), folder: folder)
         work.locations = plan.locations
         var moving: [(position: Int, move: PlannedMove)] = []
         for (position, move) in plan.moves {
@@ -708,12 +710,14 @@ extension LibraryService {
         let files = try store.files(bookId: bookId)
         guard !files.isEmpty,
               let folder = bookFolder(
-                  for: book.metadata, hasAudio: files.contains { $0.role == .audio }, pattern: try folderPattern(),
+                  for: book.metadata, kind: BookKind(of: files), pattern: try folderPattern(),
                   titleSuffix: book.editionSuffix),
               let key = folderKey(folder)
         else { return nil }
         let owners = try folderOwners()
-        guard owners.folder(of: bookId) != key, let other = owners.users(of: key, otherThan: bookId).first
+        // A comic is never one book with another: not with a book, nor with another issue.
+        guard !owners.isComic(bookId), owners.folder(of: bookId) != key,
+              let other = owners.users(of: key, otherThan: bookId).first(where: { !owners.isComic($0) })
         else { return nil }
         return try store.book(id: other)
     }

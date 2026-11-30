@@ -49,7 +49,7 @@ extension LibraryFixture {
         let names = files ?? ["\(title).m4b"]
         let hasAudio = names.contains { FileFormat(url: URL(fileURLWithPath: $0))?.defaultRole == .audio }
         let place = try #require(
-            folder ?? FolderPattern.standard.folder(for: FolderPatternValues(metadata: metadata, hasAudio: hasAudio)))
+            folder ?? FolderPattern.standard.folder(for: FolderPatternValues(metadata: metadata, kind: hasAudio ? .audiobook : .ebook)))
         var rows: [BookFile] = []
         for (position, name) in names.enumerated() {
             let url = lib(place).appendingPathComponent(name)

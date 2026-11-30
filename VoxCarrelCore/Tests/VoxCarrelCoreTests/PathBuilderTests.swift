@@ -29,7 +29,7 @@ import Testing
         m.series = "S/\u{308}"
         m.seriesNumber = "1/\u{301}2"
         for pattern in FolderPattern.presets.map(\.pattern) {
-            let folder = try #require(pattern.folder(for: FolderPatternValues(metadata: m, hasAudio: true)))
+            let folder = try #require(pattern.folder(for: FolderPatternValues(metadata: m, kind: .audiobook)))
             // Counted as the disk counts them: by the "/" bytes.
             let levels = folder.utf8.split(separator: UInt8(ascii: "/")).count
             let expected = pattern.text.split(separator: "|")[0].filter { $0 == "/" }.count + 1
@@ -59,7 +59,7 @@ import Testing
         m.series = " .\u{301}Series"
         m.seriesNumber = ".\u{301}1"
         for pattern in FolderPattern.presets.map(\.pattern) {
-            let folder = try #require(pattern.folder(for: FolderPatternValues(metadata: m, hasAudio: true)))
+            let folder = try #require(pattern.folder(for: FolderPatternValues(metadata: m, kind: .audiobook)))
             for level in folder.utf8.split(separator: UInt8(ascii: "/")) {
                 #expect(level.first != UInt8(ascii: "."), "\(pattern.text): \(folder.debugDescription)")
             }

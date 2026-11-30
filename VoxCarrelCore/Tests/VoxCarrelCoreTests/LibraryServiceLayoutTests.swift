@@ -62,12 +62,12 @@ import VoxCarrelFixtures
         var m = F.meta("Dune", "Frank Herbert")
         m.series = "Dune Saga"
         m.seriesNumber = "1"
-        let audio = FolderPatternValues(metadata: m, hasAudio: true)
+        let audio = FolderPatternValues(metadata: m, kind: .audiobook)
         #expect(PathBuilder.bookFolder(values: audio, pattern: .standard) == "Frank Herbert/Dune Saga/1 - Dune")
         #expect(PathBuilder.bookFolder(values: audio, pattern: try FolderPattern(Self.kindPattern))
             == "Audiobooks/Frank Herbert/Dune")
         #expect(PathBuilder.bookFolder(
-            values: FolderPatternValues(metadata: BookMetadata(title: "Dune"), hasAudio: true), pattern: .standard) == nil)
+            values: FolderPatternValues(metadata: BookMetadata(title: "Dune"), kind: .audiobook), pattern: .standard) == nil)
     }
 
     @Test func aPatternSaysEveryTokenItUses() throws {
@@ -118,20 +118,20 @@ import VoxCarrelFixtures
     @Test func fp20_thePlannedFolderFollowsThePatternAndIsWhereImportFiles() throws {
         let f = try library(Self.kindPattern)
         let meta = F.meta("Artemis", "Andy Weir")
-        #expect(f.service.plannedFolder(for: meta, hasAudio: true) == "Audiobooks/Andy Weir/Artemis")
-        #expect(f.service.plannedFolder(for: meta, hasAudio: false) == "Ebooks/Andy Weir/Artemis")
-        #expect(f.service.plannedFolder(for: BookMetadata(title: "No Author"), hasAudio: true) == nil)
+        #expect(f.service.plannedFolder(for: meta, kind: .audiobook) == "Audiobooks/Andy Weir/Artemis")
+        #expect(f.service.plannedFolder(for: meta, kind: .ebook) == "Ebooks/Andy Weir/Artemis")
+        #expect(f.service.plannedFolder(for: BookMetadata(title: "No Author"), kind: .audiobook) == nil)
         #expect(f.libraryTree().isEmpty)
 
         let id = try f.importNew([try f.makeEPUB("a.epub")], meta)
-        #expect(try book(f, id).folderPath == f.service.plannedFolder(for: meta, hasAudio: false))
+        #expect(try book(f, id).folderPath == f.service.plannedFolder(for: meta, kind: .ebook))
     }
 
     @Test func fp20_thePlannedFolderAdoptsAnExistingFoldersCapitalisation() throws {
         let f = try library(Self.kindPattern)
         try FileManager.default.createDirectory(at: f.lib("audiobooks/ANDY WEIR"), withIntermediateDirectories: true)
         let meta = F.meta("Artemis", "Andy Weir")
-        #expect(f.service.plannedFolder(for: meta, hasAudio: true) == "audiobooks/ANDY WEIR/Artemis")
+        #expect(f.service.plannedFolder(for: meta, kind: .audiobook) == "audiobooks/ANDY WEIR/Artemis")
         let id = try f.importNew([try f.makeM4B("a.m4b", tags: BookMetadata())], meta)
         #expect(try book(f, id).folderPath == "audiobooks/ANDY WEIR/Artemis")
     }
@@ -342,7 +342,7 @@ import VoxCarrelFixtures
     @Test func fp23_theReasonNamesWhatIsMissing() throws {
         let pattern = try FolderPattern("{Narrator}/{Author}/{Year}/{Title}")
         func reason(_ m: BookMetadata) -> String? {
-            pattern.unfiledReason(for: FolderPatternValues(metadata: m, hasAudio: true))
+            pattern.unfiledReason(for: FolderPatternValues(metadata: m, kind: .audiobook))
         }
         var m = F.meta("Dune", "Frank Herbert")
         #expect(reason(m) == "No narrator or year, which the folder layout needs.")
@@ -356,9 +356,9 @@ import VoxCarrelFixtures
         m.year = 1965
         #expect(reason(m) == nil)
         #expect(try FolderPattern("{Number} - {Title}").unfiledReason(
-            for: FolderPatternValues(metadata: m, hasAudio: true)) == "No series number, which the folder layout needs.")
+            for: FolderPatternValues(metadata: m, kind: .audiobook)) == "No series number, which the folder layout needs.")
         #expect(FolderPattern.standard.unfiledReason(
-            for: FolderPatternValues(metadata: BookMetadata(title: "Dune"), hasAudio: true))
+            for: FolderPatternValues(metadata: BookMetadata(title: "Dune"), kind: .audiobook))
             == "No author, which the folder layout needs.")
     }
 

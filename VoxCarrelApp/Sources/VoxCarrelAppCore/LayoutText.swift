@@ -130,7 +130,7 @@ enum LayoutText {
     /// pattern and the values alone: nothing on the disk is looked at.
     static func example(of text: String, for sample: LayoutSample) -> String? {
         guard let pattern = try? FolderPattern(text) else { return nil }
-        let values = FolderPatternValues(metadata: sample.metadata, hasAudio: sample.hasAudio)
+        let values = FolderPatternValues(metadata: sample.metadata, kind: sample.hasAudio ? .audiobook : .ebook)
         if let folder = pattern.folder(for: values) { return folder }
         let names = pattern.missingTokens(for: values).map(\.noun)
         switch names.count {

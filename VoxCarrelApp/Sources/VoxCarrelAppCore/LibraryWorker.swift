@@ -304,7 +304,7 @@ public actor LibraryWorker {
             counts[item] = switch item {
             case .allBooks: try store.bookCount()
             case .audiobooks: try store.bookCount(having: .audio)
-            case .ebooks: try store.bookCount(having: .ebook)
+            case .ebooks: try store.bookIds(having: .ebook).subtracting(try store.comicBookIds()).count
             case .unread: try store.bookCount(readStatus: .unread)
             case .inProgress: try store.bookCount(readStatus: .inProgress)
             case .finished: try store.bookCount(readStatus: .finished)
@@ -346,6 +346,7 @@ public actor LibraryWorker {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         data.audioSeconds = try store.totalAudioSeconds()
         data.kindleCount = try store.books(ownedOn: .kindle).count
+        data.comicCount = try store.bookIds(having: .ebook).intersection(try store.comicBookIds()).count
         data.highlightedCount = try store.highlightCounts().count
         // Asked of the file system, one file at a time; no file is opened.
         data.diskBytes = diskBytes(of: try store.allFiles())
@@ -605,9 +606,9 @@ public actor LibraryWorker {
 
     /// The folder a new book with these details would be filed in under the library's
     /// folder pattern; nil when it cannot be filed.
-    /// - Parameter hasAudio: Whether the book's files include any audio file.
-    public func plannedFolder(for metadata: BookMetadata, hasAudio: Bool) -> String? {
-        service.plannedFolder(for: metadata, hasAudio: hasAudio)
+    /// - Parameter kind: What kind of book its files make it.
+    public func plannedFolder(for metadata: BookMetadata, kind: BookKind) -> String? {
+        service.plannedFolder(for: metadata, kind: kind)
     }
 
     /// The folder a book that has no files yet would be filed in if these were its
@@ -622,7 +623,7 @@ public actor LibraryWorker {
         guard let folder = service.plannedFolder(for: book.metadata, firstFiles: firstFiles) else {
             return PlannedFirstFiling(folder: nil, refusal: nil)
         }
-        if service.isFolderOfAnotherBook(folder, than: book.id) {
+        if service.isFolderOfAnotherBook(folder, than: book.id, kind: BookKind(of: firstFiles)) {
             return PlannedFirstFiling(folder: nil, refusal: LibraryService.folderTakenReason)
         }
         return PlannedFirstFiling(folder: folder, refusal: nil)
@@ -630,11 +631,11 @@ public actor LibraryWorker {
 
     /// FP41: where a new book with these details would be filed, or why the import
     /// would refuse it: a new book is never filed into another book's folder.
-    public func plannedNewFiling(for metadata: BookMetadata, hasAudio: Bool) -> PlannedFirstFiling {
-        guard let folder = service.plannedFolder(for: metadata, hasAudio: hasAudio) else {
+    public func plannedNewFiling(for metadata: BookMetadata, kind: BookKind) -> PlannedFirstFiling {
+        guard let folder = service.plannedFolder(for: metadata, kind: kind) else {
             return PlannedFirstFiling(folder: nil, refusal: nil)
         }
-        if service.isFolderOfAnotherBook(folder, than: nil) {
+        if service.isFolderOfAnotherBook(folder, than: nil, kind: kind) {
             return PlannedFirstFiling(folder: nil, refusal: LibraryService.newBookFolderTakenReason)
         }
         return PlannedFirstFiling(folder: folder, refusal: nil)
@@ -697,7 +698,10 @@ public actor LibraryWorker {
         switch item {
         case .allBooks: try store.books()
         case .audiobooks: try store.books(having: .audio)
-        case .ebooks: try store.books(having: .ebook)
+        case .ebooks:
+            try { comics in try store.books(having: .ebook).filter { !comics.contains($0.id ?? 0) } }(try store.comicBookIds())
+        case .comics:
+            try { comics in try store.books(having: .ebook).filter { comics.contains($0.id ?? 0) } }(try store.comicBookIds())
         case .onAudible: try store.books(ownedOn: .audible)
         case .onKindle: try store.books(ownedOn: .kindle)
         case .highlights: try service.booksWithHighlights()

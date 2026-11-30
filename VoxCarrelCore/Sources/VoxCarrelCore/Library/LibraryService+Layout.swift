@@ -37,7 +37,7 @@ extension LibraryService {
     /// lacks nothing.
     public func tokensMissingForFiling(_ book: Book, files: [BookFile]) throws -> [FolderToken] {
         guard !files.isEmpty else { return [] }
-        return try folderPattern().missingTokens(for: Self.patternValues(of: book, files: files))
+        return Self.missingTokens(for: book.metadata, kind: BookKind(of: files), pattern: try folderPattern())
     }
 
     /// Why this book is not, and cannot now be, filed where the library's folder pattern
@@ -52,15 +52,15 @@ extension LibraryService {
         guard !files.isEmpty else { return nil }
         let pattern = try folderPattern()
         if let reason = unfiledReason(
-            for: book.metadata, hasAudio: files.contains { $0.role == .audio }, pattern: pattern) {
+            for: book.metadata, kind: BookKind(of: files), pattern: pattern) {
             return reason
         }
         // FP41
         var owners: FolderOwners?
         guard let folder = bookFolder(
-            for: book.metadata, hasAudio: files.contains { $0.role == .audio }, pattern: pattern,
+            for: book.metadata, kind: BookKind(of: files), pattern: pattern,
             titleSuffix: book.editionSuffix),
-            isAnotherBooksFolder(folder, for: bookId, owners: &owners)
+            isAnotherBooksFolder(folder, for: bookId, kind: BookKind(of: files), owners: &owners)
         else { return nil }
         return Self.folderTakenReason
     }
@@ -68,6 +68,6 @@ extension LibraryService {
     /// What a book gives a folder pattern: its details, and whether any of its files is audio.
     static func patternValues(of book: Book, files: [BookFile]) -> FolderPatternValues {
         FolderPatternValues(
-            metadata: book.metadata, hasAudio: files.contains { $0.role == .audio }, titleSuffix: book.editionSuffix)
+            metadata: book.metadata, kind: BookKind(of: files), titleSuffix: book.editionSuffix)
     }
 }

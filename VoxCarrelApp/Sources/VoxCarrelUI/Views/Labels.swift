@@ -12,6 +12,7 @@ extension SidebarItem {
         case .ebooks: "book"
         case .onAudible: ExternalKind.audible.symbol
         case .onKindle: ExternalKind.kindle.symbol
+        case .comics: "book.pages"
         case .highlights: "highlighter"
         case .unread: "circle"
         case .inProgress: "circle.lefthalf.filled"

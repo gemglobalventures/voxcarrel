@@ -42,12 +42,12 @@ public enum FolderPatternProblem: Error, Equatable, Sendable {
 public struct FolderPatternValues: Equatable, Sendable {
     private var values: [FolderToken: String] = [:]
 
-    /// - Parameter hasAudio: Whether the book has any audio file (once the operation
+    /// - Parameter kind: What kind of book it is by its files (once the operation
     ///   asking is done): what `{Kind}` goes by.
     ///   - titleSuffix: For an edition that shares its title with another edition of
     ///     the same work: what follows the title, in brackets, wherever the pattern
     ///     has the title ("Dune (German)").
-    public init(metadata: BookMetadata, hasAudio: Bool, titleSuffix: String? = nil) {
+    public init(metadata: BookMetadata, kind: BookKind, titleSuffix: String? = nil) {
         func set(_ token: FolderToken, _ raw: String?) {
             let value = PathBuilder.sanitise(raw ?? "")
             if !value.isEmpty { values[token] = value }
@@ -68,7 +68,11 @@ public struct FolderPatternValues: Equatable, Sendable {
         set(.genre, metadata.genres.first)
         set(.publisher, metadata.publisher)
         set(.language, metadata.language)
-        set(.kind, hasAudio ? "Audiobooks" : "Ebooks")
+        switch kind {
+        case .audiobook: set(.kind, "Audiobooks")
+        case .ebook: set(.kind, "Ebooks")
+        case .comic: set(.kind, PathBuilder.comicsFolderName)
+        }
     }
 
     /// The token's value, or "" when the book has none.

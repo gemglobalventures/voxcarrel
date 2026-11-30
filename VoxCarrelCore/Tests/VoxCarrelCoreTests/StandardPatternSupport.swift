@@ -9,7 +9,7 @@ import Foundation
 extension PathBuilder {
     /// The book's folder under the standard pattern.
     static func bookFolder(metadata: BookMetadata) -> String? {
-        bookFolder(values: FolderPatternValues(metadata: metadata, hasAudio: false), pattern: .standard)
+        bookFolder(values: FolderPatternValues(metadata: metadata, kind: .ebook), pattern: .standard)
     }
 }
 
@@ -23,6 +23,6 @@ extension Organiser {
 extension LibraryService {
     /// The planned folder in a library whose pattern does not use `{Kind}`.
     func plannedFolder(for metadata: BookMetadata) -> String? {
-        plannedFolder(for: metadata, hasAudio: false)
+        plannedFolder(for: metadata, kind: .ebook)
     }
 }

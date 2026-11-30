@@ -3,6 +3,8 @@ import Foundation
 /// Which forms of a book a shelf asks for.
 public enum ShelfFormat: String, Codable, Sendable, CaseIterable {
     case audiobook, ebook, both
+    /// A comic. A comic is not an ebook to a shelf, though its files are filed as one's.
+    case comic
 }
 
 /// One thing a smart shelf asks of a book.
@@ -65,8 +67,11 @@ public struct ShelfBook: Sendable {
     public var hasEbook: Bool
     /// The groups its genres belong to.
     public var genreGroups: Set<GenreGroup>
+    /// The book is a comic: all it has to read is comics' archives.
+    public var isComic: Bool
 
-    public init(book: Book, hasAudio: Bool, hasEbook: Bool, genreGroups: Set<GenreGroup>) {
+    public init(book: Book, hasAudio: Bool, hasEbook: Bool, genreGroups: Set<GenreGroup>, isComic: Bool = false) {
+        self.isComic = isComic
         self.book = book
         self.hasAudio = hasAudio
         self.hasEbook = hasEbook
@@ -86,8 +91,9 @@ extension ShelfCondition {
         }
         switch self {
         case .format(.audiobook): return item.hasAudio
-        case .format(.ebook): return item.hasEbook
+        case .format(.ebook): return item.hasEbook && !item.isComic
         case .format(.both): return item.hasAudio && item.hasEbook
+        case .format(.comic): return item.isComic
         case .status(let status): return book.readStatus == status
         case .genre(let name): return has(book.genres, name)
         case .genreGroup(let group): return item.genreGroups.contains(group)

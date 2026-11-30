@@ -209,8 +209,10 @@ extension LibraryService {
             if row.group == .other { return true }
             return row.builtInName.flatMap(BuiltInGenre.named)?.isGeneral ?? false
         }
+        // The sources asked know books, not comics.
+        let comics = try store.comicBookIds()
         return try store.books().compactMap { book in
-            guard let id = book.id else { return nil }
+            guard let id = book.id, !comics.contains(id) else { return nil }
             guard book.genres.isEmpty || (includingGeneral && book.genres.allSatisfy(saysLittle)) else { return nil }
             return GenreFillBook(
                 id: id, title: book.title, author: book.authors.first?.nonBlank, audibleID: Self.audibleID(of: book))

@@ -309,12 +309,12 @@ import VoxCarrelFixtures
         ])
         h.model.cancelImport()
 
-        try calibre.add("Comic", authors: ["B"], formats: ["CBZ"])
+        try calibre.add("Typed", authors: ["B"], formats: ["RTF"])
         try calibre.add("Gone From Disk", authors: ["D"], formats: ["EPUB"], missing: ["EPUB"])
         await h.model.beginCalibreImport(calibre.folder)
         await h.model.settle()
         #expect(h.model.review?.tidyingLines == [
-            "3 books calibre lists have no file VoxCarrel keeps and are left out.", "Left out by kind: CBZ 1, KFX 2.",
+            "3 books calibre lists have no file VoxCarrel keeps and are left out.", "Left out by kind: KFX 2, RTF 1.",
         ])
         // Nothing left out, nothing said.
         let none = ImportReview(

@@ -42,13 +42,19 @@ public struct Organiser {
 
     /// Destinations for a book's files inside a library that files by `pattern`, or
     /// nil when the book lacks something the pattern needs and so cannot be filed.
-    /// `{Kind}` goes by whether any of `files` is audio.
+    /// `{Kind}` goes by what kind of book `files` make. A comic is filed by its series,
+    /// whatever the pattern.
     public static func plan(
         files: [CandidateFile], metadata: BookMetadata, pattern: FolderPattern, libraryRoot: URL
     ) -> [PlannedMove]? {
-        let values = FolderPatternValues(metadata: metadata, hasAudio: files.contains { $0.role == .audio })
-        guard let folder = PathBuilder.bookFolder(values: values, pattern: pattern) else { return nil }
-        let names = PathBuilder.fileNames(title: metadata.title, files: files)
+        let kind = BookKind(of: files)
+        let values = FolderPatternValues(metadata: metadata, kind: kind)
+        guard let folder = kind == .comic
+            ? PathBuilder.comicFolder(metadata: metadata)
+            : PathBuilder.bookFolder(values: values, pattern: pattern)
+        else { return nil }
+        let names = PathBuilder.fileNames(
+            title: kind == .comic ? PathBuilder.comicFileStem(metadata: metadata) : metadata.title, files: files)
         let base = libraryRoot.appendingPathComponent(folder, isDirectory: true)
         return zip(files, names).map {
             PlannedMove(from: $0.url, to: base.appendingPathComponent($1))

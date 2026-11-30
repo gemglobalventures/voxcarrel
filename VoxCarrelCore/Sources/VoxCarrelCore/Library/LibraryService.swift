@@ -273,6 +273,7 @@ public final class LibraryService {
 
     /// One file of a book while an operation works on it.
     struct WorkingFile {
+        // (Its kind of book is `BookKind(of:)` over a list of these.)
         /// Where the file is now; updated once it has been transferred.
         var url: URL
         var format: FileFormat

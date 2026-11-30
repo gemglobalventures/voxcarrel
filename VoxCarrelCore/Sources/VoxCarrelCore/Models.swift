@@ -15,12 +15,23 @@ public enum FileFormat: String, Codable, Sendable, CaseIterable {
     /// Ebooks that are filed and listed but never opened or changed, like MOBI and
     /// AZW3: their details come from their names and from lookups.
     case djvu, prc, azw, fb2, lit, chm
+    /// Comics: an archive of pages, filed and listed, never changed inside. Its first
+    /// page is its cover, and what it says of itself is in a `ComicInfo.xml` within.
+    case cbz, cbr, cb7
 
     /// True for a format the app files without reading or writing what is inside.
     public var isKeptAsItIs: Bool {
         switch self {
-        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm: true
+        case .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7: true
         case .m4b, .m4a, .mp3, .epub, .pdf: false
+        }
+    }
+
+    /// True for a comic's archive.
+    public var isComic: Bool {
+        switch self {
+        case .cbz, .cbr, .cb7: true
+        case .m4b, .m4a, .mp3, .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm: false
         }
     }
 
@@ -33,9 +44,34 @@ public enum FileFormat: String, Codable, Sendable, CaseIterable {
     public var defaultRole: FileRole {
         switch self {
         case .m4b, .m4a, .mp3: .audio
-        case .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm: .ebook
+        case .epub, .pdf, .mobi, .azw3, .djvu, .prc, .azw, .fb2, .lit, .chm, .cbz, .cbr, .cb7: .ebook
         }
     }
+}
+
+/// What kind of book a book is, by the files it has: what decides where it is filed
+/// and which list it is counted in.
+public enum BookKind: String, Codable, Sendable, CaseIterable {
+    /// It has audio, whatever else it has.
+    case audiobook
+    /// It has no audio, and something to read that is not a comic.
+    case ebook
+    /// It has no audio, and every file of it that is read is a comic's archive.
+    case comic
+
+    /// The kind of a book with these files, each given as its role and its format (nil
+    /// for a file of no known format). Extras do not count. A book with no files, or
+    /// with extras alone, is an ebook.
+    public init(files: [(role: FileRole, format: FileFormat?)]) {
+        if files.contains(where: { $0.role == .audio }) {
+            self = .audiobook
+            return
+        }
+        let read = files.filter { $0.role == .ebook }
+        self = !read.isEmpty && read.allSatisfy { $0.format?.isComic == true } ? .comic : .ebook
+    }
+
+    public var hasAudio: Bool { self == .audiobook }
 }
 
 /// Descriptive fields of a book. The cover image is handled separately.
@@ -140,5 +176,12 @@ public struct MoveRecord: Codable, Equatable, Sendable {
         self.from = from
         self.to = to
         self.wasCopy = wasCopy
+    }
+}
+
+public extension BookKind {
+    /// The kind of a book that is not yet in the library, by its files as they are named.
+    init(of files: [CandidateFile]) {
+        self.init(files: files.map { ($0.role, FileFormat(url: $0.url)) })
     }
 }

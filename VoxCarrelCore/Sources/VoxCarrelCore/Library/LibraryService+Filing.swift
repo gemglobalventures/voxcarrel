@@ -1,6 +1,37 @@
 import Foundation
 
+extension BookKind {
+    /// The kind of a book by the files being filed, as they are named.
+    init(of files: [LibraryService.FilingSource]) {
+        self.init(files: files.map { ($0.role, FileFormat(url: $0.url)) })
+    }
+}
+
+extension BookKind {
+    init(of files: [LibraryService.WorkingFile]) {
+        self.init(files: files.map { ($0.role, $0.format) })
+    }
+}
+
 extension LibraryService {
+    /// A book's folder relative to the library, before the folders that exist are
+    /// looked at: a comic's by its series, any other book's by the pattern.
+    static func relativeFolder(
+        for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern, titleSuffix: String? = nil
+    ) -> String? {
+        kind == .comic
+            ? PathBuilder.comicFolder(metadata: metadata)
+            : PathBuilder.bookFolder(
+                values: FolderPatternValues(metadata: metadata, kind: kind, titleSuffix: titleSuffix), pattern: pattern)
+    }
+
+    /// What a book of this kind lacks that its folder needs, in pattern order: for a
+    /// comic, only ever a title.
+    static func missingTokens(for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern) -> [FolderToken] {
+        if kind == .comic { return PathBuilder.comicFolder(metadata: metadata) == nil ? [.title] : [] }
+        return pattern.missingTokens(for: FolderPatternValues(metadata: metadata, kind: kind))
+    }
+
     /// One file to be filed: where it is now, and what it is to its book.
     struct FilingSource {
         var url: URL
@@ -26,7 +57,9 @@ extension LibraryService {
     /// the capitalisation of folders that already exist; and a file whose destination
     /// differs from where it is in nothing but capitalisation is not moved (the
     /// capitalisation decision): it stays exactly where and as it is spelled.
-    func filingPlan(for files: [FilingSource], title: String, folder: URL) -> FilingPlan {
+    /// - Parameter taken: For a folder that books share: the names in it that are other
+    ///   books' files, none of which is given to a file of this one.
+    func filingPlan(for files: [FilingSource], title: String, folder: URL, taken: Set<String> = []) -> FilingPlan {
         let names = PathBuilder.fileNames(
             title: title,
             files: files.map { file in
@@ -34,7 +67,7 @@ extension LibraryService {
                     ? file.extraName.map { file.url.deletingLastPathComponent().appendingPathComponent($0) }
                     : nil
                 return CandidateFile(url: named ?? file.url, role: file.role)
-            })
+            }, taken: taken)
         var plan = FilingPlan(folder: folder, locations: [], moves: [])
         for (index, (file, name)) in zip(files, names).enumerated() {
             let destination = layout.adoptingExistingCapitalisation(folder.appendingPathComponent(name))
@@ -53,17 +86,21 @@ extension LibraryService {
     /// metadata, in the capitalisation of the folders that already exist. Nil when the
     /// book lacks something the pattern needs (under the standard pattern, a usable
     /// title or first author).
+    /// A comic is filed by its series whatever the pattern: in its series' folder,
+    /// which it shares with the other issues.
     /// - Parameters:
-    ///   - hasAudio: Whether the book has any audio file once the operation asking is
-    ///     done: what `{Kind}` goes by.
+    ///   - kind: What kind of book it is once the operation asking is done: what
+    ///     `{Kind}` goes by, and whether it is filed as a comic.
     ///   - names: For a caller that asks about many books while nothing on disk
     ///     changes: what the folders hold is then looked up once.
     func bookFolder(
-        for metadata: BookMetadata, hasAudio: Bool, pattern: FolderPattern, names: FolderNames? = nil,
+        for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern, names: FolderNames? = nil,
         titleSuffix: String? = nil
     ) -> URL? {
-        let values = FolderPatternValues(metadata: metadata, hasAudio: hasAudio, titleSuffix: titleSuffix)
-        guard let relative = PathBuilder.bookFolder(values: values, pattern: pattern),
+        let values = FolderPatternValues(metadata: metadata, kind: kind, titleSuffix: titleSuffix)
+        guard let relative = kind == .comic
+                ? PathBuilder.comicFolder(metadata: metadata)
+                : PathBuilder.bookFolder(values: values, pattern: pattern),
               !isNeededByTheLibrary(relative)
         else { return nil }
         // The folder is the last component of nothing that is moved, so it is adopted
@@ -80,10 +117,22 @@ extension LibraryService {
     func filingPlan(
         for files: [FilingSource], metadata: BookMetadata, pattern: FolderPattern, titleSuffix: String? = nil
     ) -> FilingPlan? {
-        let hasAudio = files.contains { $0.role == .audio }
-        guard let folder = bookFolder(for: metadata, hasAudio: hasAudio, pattern: pattern, titleSuffix: titleSuffix)
+        let kind = BookKind(of: files)
+        guard let folder = bookFolder(for: metadata, kind: kind, pattern: pattern, titleSuffix: titleSuffix)
         else { return nil }
-        return filingPlan(for: files, title: metadata.title, folder: folder)
+        return filingPlan(for: files, metadata: metadata, kind: kind, folder: folder)
+    }
+
+    /// As `filingPlan(for:title:folder:)`, with the files named as the book's kind names
+    /// them: a book's for its title; a comic's for its series and number, and never by a
+    /// name that another comic's file in the folder has.
+    func filingPlan(for files: [FilingSource], metadata: BookMetadata, kind: BookKind, folder: URL) -> FilingPlan {
+        guard kind == .comic else { return filingPlan(for: files, title: metadata.title, folder: folder) }
+        let own = Set(files.map { $0.url.standardizedFileURL.path.lowercased() })
+        let there = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let taken = there.filter { !own.contains($0.standardizedFileURL.path.lowercased()) }.map(\.lastPathComponent)
+        return filingPlan(
+            for: files, title: PathBuilder.comicFileStem(metadata: metadata), folder: folder, taken: Set(taken))
     }
 
     // MARK: Names the library needs for itself
@@ -108,8 +157,14 @@ extension LibraryService {
     /// Why a book with these details cannot be filed under `pattern`, as a sentence:
     /// what the pattern needs and the book lacks, or that its folder would have one of
     /// the library's own names. Nil when it can be filed.
-    func unfiledReason(for metadata: BookMetadata, hasAudio: Bool, pattern: FolderPattern) -> String? {
-        let values = FolderPatternValues(metadata: metadata, hasAudio: hasAudio)
+    func unfiledReason(for metadata: BookMetadata, kind: BookKind, pattern: FolderPattern) -> String? {
+        let values = FolderPatternValues(metadata: metadata, kind: kind)
+        if kind == .comic {
+            guard let relative = PathBuilder.comicFolder(metadata: metadata) else {
+                return FolderPattern.unfiledReason(missing: [.title])
+            }
+            return isNeededByTheLibrary(relative) ? Self.ownFilesReason : nil
+        }
         guard let relative = PathBuilder.bookFolder(values: values, pattern: pattern) else {
             return pattern.unfiledReason(for: values) ?? FolderPattern.unfiledReason(missing: [])
         }
@@ -123,6 +178,8 @@ extension LibraryService {
     struct FolderOwners {
         private var owners: [[String]: Set<Int64>] = [:]
         private var folders: [Int64: [String]] = [:]
+        /// The books that are comics: the only books that may share a folder.
+        private var comics = Set<Int64>()
 
         /// The book's folder, as a key; nil when it has none inside the library.
         func folder(of bookId: Int64) -> [String]? { folders[bookId] }
@@ -136,8 +193,20 @@ extension LibraryService {
             (owners[folder] ?? []).filter { $0 != bookId }.sorted()
         }
 
+        func isComic(_ bookId: Int64) -> Bool { comics.contains(bookId) }
+
+        /// Whether every book that has `folder`, other than `bookId`, is a comic.
+        func holdsOnlyComics(_ folder: [String], otherThan bookId: Int64?) -> Bool {
+            (owners[folder] ?? []).allSatisfy { $0 == bookId || comics.contains($0) }
+        }
+
         /// Records that the book's folder is now `folder` (nil for none).
-        mutating func set(_ folder: [String]?, for bookId: Int64) {
+        /// - Parameter kind: What kind of book it is, for a book new to the list or one
+        ///   whose kind has changed; nil leaves what is known of it.
+        mutating func set(_ folder: [String]?, for bookId: Int64, kind: BookKind? = nil) {
+            if let kind {
+                if kind == .comic { comics.insert(bookId) } else { comics.remove(bookId) }
+            }
             if let old = folders.removeValue(forKey: bookId) {
                 owners[old]?.remove(bookId)
                 if owners[old]?.isEmpty == true { owners[old] = nil }
@@ -157,8 +226,9 @@ extension LibraryService {
     /// Every book's folder, as the catalogue has them now.
     func folderOwners() throws -> FolderOwners {
         var owners = FolderOwners()
+        let comics = try store.comicBookIds()
         for (bookId, path) in try store.bookFolders() {
-            owners.set(folderKey(store.url(forFolder: path)), for: bookId)
+            owners.set(folderKey(store.url(forFolder: path)), for: bookId, kind: comics.contains(bookId) ? .comic : .ebook)
         }
         return owners
     }
@@ -166,12 +236,20 @@ extension LibraryService {
     /// FP41: whether filing the book in `folder` would put it in another book's
     /// folder. A book is never filed there: it stays where it is and is flagged. A book
     /// that is in the folder already is not being filed into it.
+    ///
+    /// Comics are the exception: the issues of a series are filed together, so a comic
+    /// may be filed into a folder whose every other book is a comic. A comic is still
+    /// kept out of a book's folder, and a book out of a folder that comics have.
+    /// - Parameter kind: What kind of book is being filed.
     /// - Parameter owners: Read from the catalogue when first needed. An operation that
     ///   moves books keeps it up to date (`FolderOwners.set`) as it goes.
-    func isAnotherBooksFolder(_ folder: URL, for bookId: Int64?, owners: inout FolderOwners?) -> Bool {
+    func isAnotherBooksFolder(
+        _ folder: URL, for bookId: Int64?, kind: BookKind, owners: inout FolderOwners?
+    ) -> Bool {
         guard let key = folderKey(folder) else { return false }
         if owners == nil { owners = try? folderOwners() }
         guard let owners else { return false }
+        if kind == .comic, owners.holdsOnlyComics(key, otherThan: bookId) { return false }
         if let bookId, owners.folder(of: bookId) == key { return false }
         return owners.isUsed(key, byOtherThan: bookId)
     }

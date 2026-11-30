@@ -805,7 +805,7 @@ import ZIPFoundation
         var book = BookMetadata(title: "Bad Actors", authors: ["Mick Herron"])
         book.genres = [Self.thrillers, Self.crime]
         func folder(_ pattern: String) throws -> String? {
-            try FolderPattern(pattern).folder(for: FolderPatternValues(metadata: book, hasAudio: true))
+            try FolderPattern(pattern).folder(for: FolderPatternValues(metadata: book, kind: .audiobook))
         }
         #expect(try folder("{Genre}/{Title}") == "Thrillers & Spies/Bad Actors")
         #expect(try folder("[{Genre}]/{Author}/{Title}") == "Thrillers & Spies/Mick Herron/Bad Actors")

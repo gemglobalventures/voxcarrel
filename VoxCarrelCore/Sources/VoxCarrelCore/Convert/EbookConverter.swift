@@ -106,7 +106,7 @@ extension FileFormat {
     public var convertsToEPUB: Bool {
         switch self {
         case .mobi, .azw3, .azw, .prc, .fb2, .lit, .chm, .djvu: true
-        case .epub, .pdf, .m4b, .m4a, .mp3: false
+        case .epub, .pdf, .m4b, .m4a, .mp3, .cbz, .cbr, .cb7: false
         }
     }
 }

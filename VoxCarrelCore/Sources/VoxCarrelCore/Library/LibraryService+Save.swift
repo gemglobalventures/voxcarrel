@@ -140,7 +140,7 @@ extension LibraryService {
             let canFile = book.folderPath != nil
                 || current.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) }
             if canFile, book.folderPath == nil || !plan.moves.isEmpty,
-               isAnotherBooksFolder(plan.folder, for: book.id, owners: &owners) {
+               isAnotherBooksFolder(plan.folder, for: book.id, kind: BookKind(of: current), owners: &owners) {
                 // Not moved at all: it stays where it is, and is flagged.
                 folderTaken = true
             } else if canFile {
@@ -193,7 +193,7 @@ extension LibraryService {
         for (index, move) in moves { files[index].url = move.to }
         // The folder is this book's from here on, for the edits of this call that follow.
         if folderPath != book.folderPath, let folderPath, let id = book.id {
-            owners?.set(folderKey(store.url(forFolder: folderPath)), for: id)
+            owners?.set(folderKey(store.url(forFolder: folderPath)), for: id, kind: BookKind(of: current))
         }
 
         // E7, E8

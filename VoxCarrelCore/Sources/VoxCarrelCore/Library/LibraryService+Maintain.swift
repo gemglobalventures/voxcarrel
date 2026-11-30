@@ -15,7 +15,9 @@ extension LibraryService {
         guard let target = try store.file(id: fileId), let bookId = target.bookId,
               let book = try store.book(id: bookId)
         else { throw LibraryError.fileNotFound(fileId) }
-        let allowed: Set<FileRole> = target.format.defaultRole == .audio ? [.audio] : [.ebook, .extra]
+        // A comic is only ever read: it is no book's extra.
+        let allowed: Set<FileRole> =
+            target.format.defaultRole == .audio ? [.audio] : target.format.isComic ? [.ebook] : [.ebook, .extra]
         guard allowed.contains(role) else { throw LibraryError.invalidRole }
         guard role != target.role else { return }
         let pattern = try folderPattern()
@@ -73,7 +75,7 @@ extension LibraryService {
            let plan = filingPlan(
                for: sources, metadata: book.metadata, pattern: pattern, titleSuffix: book.editionSuffix) {
             var owners: FolderOwners?
-            if !plan.moves.isEmpty, isAnotherBooksFolder(plan.folder, for: bookId, owners: &owners) {
+            if !plan.moves.isEmpty, isAnotherBooksFolder(plan.folder, for: bookId, kind: BookKind(of: sources), owners: &owners) {
                 folderTaken = true
             } else {
                 moves = plan.moves
@@ -670,10 +672,10 @@ extension LibraryService {
         }
         if book.needsAttention, book.folderPath != nil, let pattern = pattern ?? (try? folderPattern()),
            let folder = bookFolder(
-               for: book.metadata, hasAudio: rows.contains { $0.role == .audio }, pattern: pattern,
+               for: book.metadata, kind: BookKind(of: rows), pattern: pattern,
                titleSuffix: book.editionSuffix),
            // FP41: still flagged while the folder it belongs in is another book's.
-           !isAnotherBooksFolder(folder, for: book.id, owners: &owners) {
+           !isAnotherBooksFolder(folder, for: book.id, kind: BookKind(of: rows), owners: &owners) {
             return .recovered
         }
         return .asItWas

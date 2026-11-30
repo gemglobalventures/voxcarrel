@@ -104,7 +104,10 @@ extension LibraryService {
         // Details.
         for book in books {
             guard let id = book.id else { continue }
-            if book.authors.allSatisfy({ blank($0) }) { found[.noAuthor, default: []].insert(id) }
+            let own = formats[id] ?? []
+            // A comic is of a series, and many say no writer: neither is untidy.
+            let isComic = !own.isEmpty && own.allSatisfy(\.isComic) && roles[id]?.contains(.audio) != true
+            if !isComic, book.authors.allSatisfy({ blank($0) }) { found[.noAuthor, default: []].insert(id) }
             if book.year == nil { found[.noYear, default: []].insert(id) }
             if blank(book.summary) { found[.noDescription, default: []].insert(id) }
             // A book with no files here is shown with whatever its source gave.
@@ -116,8 +119,7 @@ extension LibraryService {
             if Self.titleHasExtras(book) { found[.titleExtras, default: []].insert(id) }
             if book.keptOutside { found[.outsideLibrary, default: []].insert(id) }
             if asked.contains(.manyAudioFiles), (audioFiles[id] ?? 0) > 1 { found[.manyAudioFiles, default: []].insert(id) }
-            let own = formats[id] ?? []
-            if !own.isEmpty, !own.contains(.epub), !own.contains(.pdf) { found[.oldFormat, default: []].insert(id) }
+            if !isComic, !own.isEmpty, !own.contains(.epub), !own.contains(.pdf) { found[.oldFormat, default: []].insert(id) }
         }
 
         // Series.

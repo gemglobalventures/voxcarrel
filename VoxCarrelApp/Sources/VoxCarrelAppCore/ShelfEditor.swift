@@ -145,6 +145,7 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
                 ShelfChoice(id: ShelfFormat.audiobook.rawValue, title: "Audiobook"),
                 ShelfChoice(id: ShelfFormat.ebook.rawValue, title: "Ebook"),
                 ShelfChoice(id: ShelfFormat.both.rawValue, title: "Audiobook and ebook"),
+                ShelfChoice(id: ShelfFormat.comic.rawValue, title: "Comic"),
             ]
         case .status: ReadStatus.allCases.map { ShelfChoice(id: $0.rawValue, title: $0.title) }
         case .genreGroup: GenreGroup.allCases.map { ShelfChoice(id: $0.rawValue, title: $0.title) }

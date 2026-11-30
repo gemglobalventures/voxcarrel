@@ -716,3 +716,10 @@ struct SentRecordRow: Codable, Equatable, Sendable, FetchableRecord, MutablePers
         return SentRecord(bookId: bookId, sentAt: sentAt, method: method, fingerprint: fingerprint)
     }
 }
+
+public extension BookKind {
+    /// The kind of a book in the library, by its files.
+    init(of files: [BookFile]) {
+        self.init(files: files.map { ($0.role, $0.format) })
+    }
+}

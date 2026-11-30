@@ -121,6 +121,16 @@ extension AppModel {
         sidebar.kindleCount > 0
     }
 
+    /// Whether the sidebar shows Comics: the library has one.
+    public var showsComics: Bool {
+        sidebar.comicCount > 0
+    }
+
+    /// How many books are comics.
+    public var comicCount: Int {
+        sidebar.comicCount
+    }
+
     /// How many books are owned on Kindle.
     public var onKindleCount: Int {
         sidebar.kindleCount

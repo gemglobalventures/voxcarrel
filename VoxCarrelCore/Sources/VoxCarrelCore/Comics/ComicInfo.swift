@@ -65,6 +65,19 @@ public struct ComicInfo: Equatable, Sendable {
         if self == ComicInfo() { return nil }
     }
 
+    /// True for a collected volume, by what the file calls its format: a trade
+    /// paperback, a hardcover, a graphic novel, an omnibus. Its number is then the
+    /// number of a volume, not of an issue.
+    public var isCollected: Bool {
+        guard let format = format?.lowercased() else { return false }
+        let words = ["tpb", "trade", "hc", "hardcover", "graphic novel", "gn", "omnibus", "collect", "compendium", "tankobon", "tankōbon", "volume"]
+        return words.contains { word in
+            word.count <= 3
+                ? format.split(whereSeparator: { !$0.isLetter }).contains { $0 == word }
+                : format.contains(word)
+        }
+    }
+
     /// True when the volume is the year a run began, not the number of a run.
     public var volumeIsAYear: Bool {
         volume.map { (1900...2999).contains($0) } ?? false

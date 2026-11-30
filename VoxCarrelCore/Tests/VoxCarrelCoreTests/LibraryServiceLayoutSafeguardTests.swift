@@ -216,8 +216,8 @@ import VoxCarrelFixtures
         let f = try F()
         f.service.volumeIsCaseSensitive = false
         let metadata = F.meta("Dune", name)
-        #expect(f.service.plannedFolder(for: metadata, hasAudio: true) == nil)
-        #expect(f.service.plannedFolder(for: F.meta(name, "Frank Herbert"), hasAudio: true) == "Frank Herbert/\(name)")
+        #expect(f.service.plannedFolder(for: metadata, kind: .audiobook) == nil)
+        #expect(f.service.plannedFolder(for: F.meta(name, "Frank Herbert"), kind: .audiobook) == "Frank Herbert/\(name)")
 
         // A new book is catalogued where it is, as any book that cannot be filed.
         let epub = try f.makeEPUB("dune.epub")
@@ -259,8 +259,8 @@ import VoxCarrelFixtures
     @Test func whereCapitalisationTellsNamesApartOnlyTheExactNameIsTheLibrarys() throws {
         let f = try F()
         f.service.volumeIsCaseSensitive = true
-        #expect(f.service.plannedFolder(for: F.meta("Dune", "voxcarrel.SQLITE"), hasAudio: true) == "voxcarrel.SQLITE/Dune")
-        #expect(f.service.plannedFolder(for: F.meta("Dune", "VoxCarrel.sqlite"), hasAudio: true) == nil)
+        #expect(f.service.plannedFolder(for: F.meta("Dune", "voxcarrel.SQLITE"), kind: .audiobook) == "voxcarrel.SQLITE/Dune")
+        #expect(f.service.plannedFolder(for: F.meta("Dune", "VoxCarrel.sqlite"), kind: .audiobook) == nil)
     }
 
     // MARK: A stored pattern that cannot be read

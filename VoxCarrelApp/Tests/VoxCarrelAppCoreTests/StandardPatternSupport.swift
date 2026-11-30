@@ -9,12 +9,12 @@ import VoxCarrelCore
 
 extension LibraryService {
     func plannedFolder(for metadata: BookMetadata) -> String? {
-        plannedFolder(for: metadata, hasAudio: false)
+        plannedFolder(for: metadata, kind: .ebook)
     }
 }
 
 extension LibraryWorker {
     func plannedFolder(for metadata: BookMetadata) -> String? {
-        plannedFolder(for: metadata, hasAudio: false)
+        plannedFolder(for: metadata, kind: .ebook)
     }
 }

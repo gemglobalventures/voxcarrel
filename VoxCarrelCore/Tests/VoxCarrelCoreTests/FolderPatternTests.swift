@@ -88,7 +88,8 @@ struct SeededGenerator: RandomNumberGenerator {
     }
 
     static func folder(_ pattern: String, _ metadata: BookMetadata, hasAudio: Bool = true) throws -> String? {
-        try FolderPattern(pattern).folder(for: FolderPatternValues(metadata: metadata, hasAudio: hasAudio))
+        try FolderPattern(pattern).folder(
+            for: FolderPatternValues(metadata: metadata, kind: hasAudio ? .audiobook : .ebook))
     }
 
     static func problem(_ text: String) -> FolderPatternProblem? {
@@ -222,7 +223,7 @@ struct SeededGenerator: RandomNumberGenerator {
         #expect(try Self.folder("{Author}/[{Number} - ]{Title}", m) == "Andy Weir/Dune")
         #expect(try Self.folder("{Author}/{Number} - {Title}", m) == nil)
         #expect(try FolderPattern("{Number} - {Title}")
-            .missingTokens(for: FolderPatternValues(metadata: m, hasAudio: true)) == [.number])
+            .missingTokens(for: FolderPatternValues(metadata: m, kind: .audiobook)) == [.number])
     }
 
     // MARK: FP4 Optional parts and required values
@@ -240,14 +241,14 @@ struct SeededGenerator: RandomNumberGenerator {
 
     @Test func fp4_aRequiredTokenWithNoValueMeansNoFolder() throws {
         let pattern = try FolderPattern("{Narrator}/{Author}/[{Series}/]{Title} - {Narrator} {Year}")
-        let values = FolderPatternValues(metadata: Self.book("Dune", []), hasAudio: true)
+        let values = FolderPatternValues(metadata: Self.book("Dune", []), kind: .audiobook)
         #expect(pattern.folder(for: values) == nil)
         // In pattern order, each once; tokens in brackets are never missing.
         #expect(pattern.missingTokens(for: values) == [.narrator, .author, .year])
         #expect(pattern.requiredTokens == [.narrator, .author, .title, .year])
 
         let full = FolderPatternValues(
-            metadata: Self.book("Dune", narrators: ["Scott Brick"], year: 1965), hasAudio: true)
+            metadata: Self.book("Dune", narrators: ["Scott Brick"], year: 1965), kind: .audiobook)
         #expect(pattern.missingTokens(for: full) == [])
         #expect(pattern.folder(for: full) == "Scott Brick/Andy Weir/Dune - Scott Brick 1965")
     }
@@ -284,7 +285,7 @@ struct SeededGenerator: RandomNumberGenerator {
         // The title is cut away by the cap: nothing is left of the last level.
         let dots = String(repeating: ".", count: 200)
         let pattern = try FolderPattern("{Author}/\(dots){Title}")
-        let values = FolderPatternValues(metadata: Self.book("Dune"), hasAudio: true)
+        let values = FolderPatternValues(metadata: Self.book("Dune"), kind: .audiobook)
         #expect(pattern.folder(for: values) == nil)
         #expect(pattern.missingTokens(for: values) == [])
     }
@@ -309,7 +310,7 @@ struct SeededGenerator: RandomNumberGenerator {
                 m.publisher = a + "p"
                 m.language = b + "l"
                 for pattern in patterns {
-                    guard let folder = pattern.folder(for: FolderPatternValues(metadata: m, hasAudio: false)) else { continue }
+                    guard let folder = pattern.folder(for: FolderPatternValues(metadata: m, kind: .ebook)) else { continue }
                     let levels = folder.components(separatedBy: "/")
                     #expect(!levels.contains("."), "\(pattern.text) gave \(folder)")
                     #expect(!levels.contains(".."), "\(pattern.text) gave \(folder)")
@@ -379,7 +380,7 @@ struct SeededGenerator: RandomNumberGenerator {
         for m in books {
             let expected = FixedRuleReference.bookFolder(metadata: m)
             for hasAudio in [true, false] {
-                let values = FolderPatternValues(metadata: m, hasAudio: hasAudio)
+                let values = FolderPatternValues(metadata: m, kind: hasAudio ? .audiobook : .ebook)
                 let got = FolderPattern.standard.folder(for: values)
                 #expect(got == expected, "title \(m.title.debugDescription) authors \(m.authors) series \(String(describing: m.series)) number \(String(describing: m.seriesNumber))")
                 #expect((got == nil) == !FolderPattern.standard.missingTokens(for: values).isEmpty)
@@ -412,7 +413,7 @@ struct SeededGenerator: RandomNumberGenerator {
             if zip(scalars, scalars.dropFirst()).contains(where: {
                 ($0 == "/" || $0 == ":") && $1.properties.canonicalCombiningClass != .notReordered
             }) { slashBeforeMark += 1 }
-            guard let folder = FolderPattern.standard.folder(for: FolderPatternValues(metadata: m, hasAudio: true))
+            guard let folder = FolderPattern.standard.folder(for: FolderPatternValues(metadata: m, kind: .audiobook))
             else { continue }
             let levels = folder.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
             #expect(levels.count == 2 || levels.count == 3, "\(folder.debugDescription)")
@@ -433,7 +434,7 @@ struct SeededGenerator: RandomNumberGenerator {
 
     @Test func fp7_theFixedRulesOwnExamples() {
         func standard(_ m: BookMetadata) -> String? {
-            FolderPattern.standard.folder(for: FolderPatternValues(metadata: m, hasAudio: true))
+            FolderPattern.standard.folder(for: FolderPatternValues(metadata: m, kind: .audiobook))
         }
         #expect(standard(Self.book("Project Hail Mary", ["Andy Weir", "Someone Else"])) == "Andy Weir/Project Hail Mary")
         #expect(standard(Self.book("Dune", ["Frank Herbert"], series: "Dune", number: "1")) == "Frank Herbert/Dune/1 - Dune")
@@ -522,7 +523,7 @@ struct SeededGenerator: RandomNumberGenerator {
     @Test func missingTokensAreThoseOfTheLastAlternativeTried() throws {
         let pattern = try FolderPattern("{Series}/{Title}|{Author}/{Narrator}/{Title}")
         func missing(_ m: BookMetadata) -> [FolderToken] {
-            pattern.missingTokens(for: FolderPatternValues(metadata: m, hasAudio: true))
+            pattern.missingTokens(for: FolderPatternValues(metadata: m, kind: .audiobook))
         }
         #expect(missing(Self.book("Dune", series: "Saga")) == [])
         #expect(missing(Self.book("Dune", narrators: ["N"])) == [])

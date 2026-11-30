@@ -5,6 +5,11 @@ public enum PathBuilder {
     /// Subfolder of a book folder that holds its extras.
     public static let extrasFolderName = "Extras"
 
+    /// The folder every comic is filed under, whatever the library's folder pattern.
+    public static let comicsFolderName = "Comics"
+    /// The folder, under that one, of comics that are of no series.
+    public static let oneShotsFolderName = "One-Shots"
+
     /// Longest allowed path component, in characters.
     public static let maxComponentLength = 200
 
@@ -45,6 +50,29 @@ public enum PathBuilder {
         pattern.folder(for: values)
     }
 
+    /// Folder for a comic, relative to the library root: its series' folder, which it
+    /// shares with the other issues of the series, or the folder of comics that are of
+    /// no series. Nil for a comic with neither a series nor a title.
+    public static func comicFolder(metadata: BookMetadata) -> String? {
+        let series = sanitise(metadata.series ?? "")
+        if !series.isEmpty { return "\(comicsFolderName)/\(series)" }
+        return sanitise(metadata.title).isEmpty ? nil : "\(comicsFolderName)/\(oneShotsFolderName)"
+    }
+
+    /// What a comic's file is named, without its ending: its series and number, as
+    /// comic tools write them ("Saga (2012) #003", or "Akira v02" for a collected
+    /// volume), the series alone for one with no
+    /// number, and its title for one of no series.
+    public static func comicFileStem(metadata: BookMetadata) -> String {
+        let series = (metadata.series ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sanitise(series).isEmpty else { return metadata.title }
+        let number = (metadata.seriesNumber ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if number.isEmpty { return series }
+        // A collected volume is written "v02", as comic tools read a volume.
+        if let volume = ComicName.volume(in: number) { return "\(series) \(ComicName.paddedVolume(volume))" }
+        return "\(series) #\(ComicName.padded(number))"
+    }
+
     /// File names for a book's files, relative to the book folder, in the same
     /// order as `files`.
     /// - audio: `Title.ext`, or `01 - Title.ext` when the book has several audio parts
@@ -54,12 +82,14 @@ public enum PathBuilder {
     /// No name is returned twice (compared ignoring case): a later file that would
     /// repeat one gets " 2", " 3"… before its extension. Each name, extension
     /// included, is at most `maxComponentLength` characters.
-    public static func fileNames(title: String, files: [CandidateFile]) -> [String] {
+    /// - Parameter taken: Names in the folder that are other books' (compared ignoring
+    ///   case), for a folder that books share: none of them is given.
+    public static func fileNames(title: String, files: [CandidateFile], taken: Set<String> = []) -> [String] {
         let base = sanitise(title)
         let audioCount = files.filter { $0.role == .audio }.count
         let width = max(2, String(audioCount).count)
         var audioIndex = 0
-        var used = Set<String>()
+        var used = Set(taken.map { $0.lowercased() })
 
         return files.map { file in
             let ext = sanitise(file.url.pathExtension.lowercased())

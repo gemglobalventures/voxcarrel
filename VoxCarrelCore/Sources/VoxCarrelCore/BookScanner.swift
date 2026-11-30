@@ -369,12 +369,21 @@ public struct BookScanner {
     ) {
         var audio: [URL] = []
         var others: [URL] = []
+        // Comics: each file is a book of its own, an issue of a series. It is never one
+        // book with an audiobook or an ebook of its name, and has no extras.
+        var comics: [URL] = []
         for file in files {
             guard let format = FileFormat(url: file) else {
                 result.skipped.append(file)
                 continue
             }
-            if format.defaultRole == .audio { audio.append(file) } else { others.append(file) }
+            if format.isComic {
+                comics.append(file)
+            } else if format.defaultRole == .audio {
+                audio.append(file)
+            } else {
+                others.append(file)
+            }
         }
 
         // 1. Audio: one multi-file book, or one book per file. A generic place
@@ -414,7 +423,8 @@ public struct BookScanner {
 
         // 4. In a dedicated folder, one audiobook plus one ebook are the same book.
         // An audiobook that already has an ebook of its own name keeps to itself.
-        let isDedicated = folder.map { !subfoldersHaveBooks && !isGeneric($0) } ?? false
+        // A folder with comics in it is the comics' series, not one book's own.
+        let isDedicated = comics.isEmpty && (folder.map { !subfoldersHaveBooks && !isGeneric($0) } ?? false)
 
         var groups: [Group]
         if isDedicated, audioGroups.count == 1, ebookGroups.count == 1,
@@ -467,6 +477,39 @@ public struct BookScanner {
             made[0].coverBeside = Sidecar.cover(among: files)
         }
         result.candidates += made
+        result.candidates += comics.map { file in
+            let place = folder ?? file.deletingLastPathComponent()
+            return makeComicCandidate(file, folder: isGeneric(place) ? nil : place)
+        }
+    }
+
+    /// A comic as a book: what it says of itself, and for what it does not say, what
+    /// its name says, and the name of the folder it is in for a file named by its
+    /// number alone.
+    private func makeComicCandidate(_ file: URL, folder: URL?) -> CandidateBook {
+        var metadata = (isOnThisMac(file) ? try? reader?.readMetadata(at: file) : nil) ?? BookMetadata()
+        let named = ComicDetails.metadata(
+            fileName: file.lastPathComponent, folderName: folder?.lastPathComponent)
+        var notes: GuessNotes = []
+        if metadata.title.isEmpty {
+            // The file says nothing of what it is: its name says all there is.
+            metadata.title = named.title
+            if metadata.series == nil {
+                metadata.series = named.series
+                metadata.seriesNumber = named.seriesNumber
+            }
+            notes.insert(.fromFileName)
+        }
+        if metadata.year == nil { metadata.year = named.year }
+        if metadata.authors.isEmpty, let series = metadata.series,
+           let writer = ComicDetails.writer(inFileName: file.lastPathComponent, series: series) {
+            metadata.authors = [writer]
+            notes.insert(.fromFileName)
+        }
+        var candidate = CandidateBook(
+            files: [CandidateFile(url: file, role: .ebook)], metadata: metadata, sourceFolder: nil, guessNotes: notes)
+        candidate.filesNotOnThisMac = isOnThisMac(file) ? 0 : 1
+        return candidate
     }
 
     private func makeCandidate(_ group: Group) -> CandidateBook {
@@ -567,7 +610,8 @@ public struct BookScanner {
         var audioOnly: [String: [Int]] = [:]
         var withoutAudio: [String: [Int]] = [:]
         for (index, candidate) in candidates.enumerated() {
-            guard let key = key(candidate) else { continue }
+            // A comic is never the text of an audiobook, whatever it is called.
+            guard BookKind(of: candidate.files) != .comic, let key = key(candidate) else { continue }
             if !candidate.hasAudio {
                 withoutAudio[key, default: []].append(index)
             } else if !candidate.files.contains(where: { $0.role == .ebook }) {
@@ -689,7 +733,10 @@ public struct BookScanner {
     private func joinSameBook(_ candidates: [CandidateBook]) -> [CandidateBook] {
         var out: [CandidateBook?] = candidates
         var firstByKey: [String: Int] = [:]
-        for (index, candidate) in candidates.enumerated() where !candidate.hasAudio {
+        // Nor are comics joined: two of one name are two issues, or two copies, and the
+        // review says so.
+        for (index, candidate) in candidates.enumerated()
+        where !candidate.hasAudio && BookKind(of: candidate.files) != .comic {
             // Not by Audible ID alone: a book's map and its glossary share one.
             let keys = [matchKey(candidate).map { "name:" + $0 }].compactMap { $0 }
             if let owner = keys.compactMap({ firstByKey[$0] }).first, var kept = out[owner] {

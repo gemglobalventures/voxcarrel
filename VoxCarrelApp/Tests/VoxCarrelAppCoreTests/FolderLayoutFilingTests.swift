@@ -91,7 +91,7 @@ import VoxCarrelFixtures
         // Another pattern: the folder worked out for the standard one no longer holds.
         review.folderPattern = try FolderPattern("{Kind}/{Narrator} {Year}/{Genre} {Publisher}/{Language}/{Title}")
         #expect(review.entriesNeedingDestination == [id])
-        review.setDestination(nil, for: id, matchingMetadata: metadata, hasAudio: false)
+        review.setDestination(nil, for: id, matchingMetadata: metadata, kind: .ebook)
         #expect(review.entriesNeedingDestination.isEmpty)
         for change in changes {
             var changed = review
@@ -110,9 +110,9 @@ import VoxCarrelFixtures
         var withAudio = review
         withAudio.entries[0].candidate.files.append(CandidateFile(url: url("a.m4b"), role: .audio))
         #expect(withAudio.entriesNeedingDestination == [id])
-        withAudio.setDestination("Ebooks/x/Atlas", for: id, matchingMetadata: metadata, hasAudio: false)
+        withAudio.setDestination("Ebooks/x/Atlas", for: id, matchingMetadata: metadata, kind: .ebook)
         #expect(withAudio.entriesNeedingDestination == [id])
-        withAudio.setDestination("Audiobooks/x/Atlas", for: id, matchingMetadata: metadata, hasAudio: true)
+        withAudio.setDestination("Audiobooks/x/Atlas", for: id, matchingMetadata: metadata, kind: .audiobook)
         #expect(withAudio.entriesNeedingDestination.isEmpty)
         #expect(withAudio.entries[0].destination == "Audiobooks/x/Atlas")
 
@@ -157,8 +157,8 @@ import VoxCarrelFixtures
         #expect(try await worker.folderPattern().text == Self.kindPattern)
 
         let metadata = BookMetadata(title: "Atlas", authors: ["Ann Author"])
-        #expect(await worker.plannedFolder(for: metadata, hasAudio: true) == "Audiobooks/Ann Author/Atlas")
-        #expect(await worker.plannedFolder(for: metadata, hasAudio: false) == "Ebooks/Ann Author/Atlas")
+        #expect(await worker.plannedFolder(for: metadata, kind: .audiobook) == "Audiobooks/Ann Author/Atlas")
+        #expect(await worker.plannedFolder(for: metadata, kind: .ebook) == "Ebooks/Ann Author/Atlas")
     }
 
     @Test func fp20_theImportSheetShowsAndImportsToTheFoldersOfTheLibrarysPattern() async throws {
@@ -268,7 +268,7 @@ import VoxCarrelFixtures
             let files = try store.files(bookId: try #require(book.id))
             guard let folder = book.folderPath else { continue }
             filed += 1
-            let values = FolderPatternValues(metadata: book.metadata, hasAudio: files.contains { $0.role == .audio })
+            let values = FolderPatternValues(metadata: book.metadata, kind: BookKind(of: files))
             #expect(folder == FolderPattern.standard.folder(for: values), "\(book.title)")
             #expect(files.allSatisfy { $0.path.hasPrefix(folder + "/") }, "\(book.title)")
         }

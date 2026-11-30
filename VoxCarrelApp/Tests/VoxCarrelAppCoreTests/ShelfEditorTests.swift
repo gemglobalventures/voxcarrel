@@ -77,7 +77,7 @@ import VoxCarrelCore
         #expect(Set(editor.conditions.map(\.id)).count == ShelfConditionKind.allCases.count)
 
         let format = try row(editor, .format)
-        #expect(format.choices.map(\.title) == ["Audiobook", "Ebook", "Audiobook and ebook"])
+        #expect(format.choices.map(\.title) == ["Audiobook", "Ebook", "Audiobook and ebook", "Comic"])
         #expect(format.condition == .format(.audiobook))
         let status = try row(editor, .status)
         #expect(status.choices.map(\.title) == ["Unread", "In Progress", "Finished"])

@@ -42,6 +42,13 @@ struct SidebarView: View {
                                 .accessibilityIdentifier("sidebar.highlights")
                         }
                     }
+                    // Under Ebooks, only while the library has a comic.
+                    if item == .ebooks, model.showsComics {
+                        Label(model.title(of: .comics), systemImage: SidebarItem.comics.symbol)
+                            .badge(Text("\(model.comicCount)"))
+                            .tag(SidebarItem.comics)
+                            .accessibilityIdentifier("sidebar.comics")
+                    }
                     // Under On Audible, only while some book is owned on Kindle.
                     if item == .onAudible, model.showsOnKindle {
                         Label(model.title(of: .onKindle), systemImage: SidebarItem.onKindle.symbol)

@@ -147,7 +147,7 @@ extension LibraryService {
                 // Catalogued where it was found: filing it means moving its files one
                 // by one, which a change of layout does not do.
                 if let reason = unfiledReason(
-                    for: book.metadata, hasAudio: rows.contains { $0.role == .audio }, pattern: pattern) {
+                    for: book.metadata, kind: BookKind(of: rows), pattern: pattern) {
                     stays[id] = reason
                     flagged.insert(id)
                 } else {
@@ -164,12 +164,12 @@ extension LibraryService {
             let fromKey = naming.key(from)
             folders[id] = fromKey
             guard let destination = bookFolder(
-                for: book.metadata, hasAudio: rows.contains { $0.role == .audio }, pattern: pattern, names: names,
+                for: book.metadata, kind: BookKind(of: rows), pattern: pattern, names: names,
                 titleSuffix: book.editionSuffix),
                   var to = layout.relativeComponents(of: destination)
             else {
                 stays[id] = unfiledReason(
-                    for: book.metadata, hasAudio: rows.contains { $0.role == .audio }, pattern: pattern)
+                    for: book.metadata, kind: BookKind(of: rows), pattern: pattern)
                     ?? FolderPattern.unfiledReason(missing: [])
                 flagged.insert(id)
                 continue

@@ -323,16 +323,16 @@ import VoxCarrelFixtures
         let f = try F()
         let ebook = try f.importNew([try f.makeEPUB("dune.epub")], F.meta("Dune", "Frank Herbert"))
         let owned = try ownedElsewhere(f, "Dune Messiah", "Frank Herbert")
-        let folder = try #require(f.service.plannedFolder(for: F.meta("Dune", "Frank Herbert"), hasAudio: true))
+        let folder = try #require(f.service.plannedFolder(for: F.meta("Dune", "Frank Herbert"), kind: .audiobook))
         #expect(folder == "Frank Herbert/Dune")
-        #expect(f.service.isFolderOfAnotherBook(folder, than: owned))
-        #expect(f.service.isFolderOfAnotherBook(folder, than: nil))
+        #expect(f.service.isFolderOfAnotherBook(folder, than: owned, kind: .audiobook))
+        #expect(f.service.isFolderOfAnotherBook(folder, than: nil, kind: .audiobook))
         // Compared as the volume compares names.
-        #expect(f.service.isFolderOfAnotherBook("frank herbert/DUNE", than: owned))
+        #expect(f.service.isFolderOfAnotherBook("frank herbert/DUNE", than: owned, kind: .audiobook))
         // Its own folder is not another book's, and nor is a folder no book has.
-        #expect(!f.service.isFolderOfAnotherBook(folder, than: ebook))
-        #expect(!f.service.isFolderOfAnotherBook("Frank Herbert/Dune Messiah", than: owned))
-        #expect(!f.service.isFolderOfAnotherBook("Frank Herbert", than: owned))
+        #expect(!f.service.isFolderOfAnotherBook(folder, than: ebook, kind: .audiobook))
+        #expect(!f.service.isFolderOfAnotherBook("Frank Herbert/Dune Messiah", than: owned, kind: .audiobook))
+        #expect(!f.service.isFolderOfAnotherBook("Frank Herbert", than: owned, kind: .audiobook))
     }
 
     @Test func fp41_theFirstFilesOfABookAreNotFiledIntoTheFolderOfABookImportedInTheSameCall() throws {

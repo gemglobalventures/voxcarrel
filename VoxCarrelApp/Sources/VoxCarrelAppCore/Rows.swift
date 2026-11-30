@@ -9,6 +9,9 @@ public enum SidebarItem: Hashable, Sendable {
     /// Every book owned as a Kindle book. Shown only while the library has one
     /// (`AppModel.showsOnKindle`), and not one of `fixed`.
     case onKindle
+    /// The comics: books whose every file to read is a comic's archive. Shown only
+    /// while the library has one (`AppModel.showsComics`), and not one of `fixed`.
+    case comics
     /// Every book that has a highlight. Shown only while a book has one
     /// (`AppModel.showsHighlights`), and not one of `fixed`.
     case highlights
@@ -153,9 +156,9 @@ public struct FileRow: Identifiable, Equatable, Sendable {
     }
 
     /// The roles `LibraryService.setRole` accepts for a format: an audio format is always
-    /// audio; every ebook format is an ebook or an extra.
+    /// audio; every ebook format is an ebook or an extra; a comic is only ever read.
     public static func allowedRoles(for format: FileFormat) -> [FileRole] {
-        format.defaultRole == .audio ? [.audio] : [.ebook, .extra]
+        format.defaultRole == .audio ? [.audio] : format.isComic ? [.ebook] : [.ebook, .extra]
     }
 }
 
@@ -283,6 +286,8 @@ public struct SidebarData: Equatable, Sendable {
     public var tags: [String] = []
     /// How many books are owned on Kindle.
     public var kindleCount = 0
+    /// How many books are comics. They are not counted among the ebooks.
+    public var comicCount = 0
     /// How many books have a highlight.
     public var highlightedCount = 0
     /// How many books are hidden. Nothing else here counts them.

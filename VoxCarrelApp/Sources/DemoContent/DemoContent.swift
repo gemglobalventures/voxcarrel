@@ -360,7 +360,7 @@ public enum DemoContent {
 
             // FP25: the demo library is filed by the standard pattern.
             guard let folderPath = PathBuilder.bookFolder(
-                values: FolderPatternValues(metadata: metadata, hasAudio: hasAudio), pattern: .standard)
+                values: FolderPatternValues(metadata: metadata, kind: hasAudio ? .audiobook : .ebook), pattern: .standard)
             else { continue }
             let names = PathBuilder.fileNames(
                 title: metadata.title,

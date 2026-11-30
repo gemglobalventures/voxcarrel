@@ -784,6 +784,21 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// The books that are comics: with no audio, and with something to read of which
+    /// every file is a comic's archive (`BookKind`).
+    public func comicBookIds() throws -> Set<Int64> {
+        try dbQueue.read { db in try Self.comicBookIds(db) }
+    }
+
+    static func comicBookIds(_ db: Database) throws -> Set<Int64> {
+        Set(try Int64.fetchAll(db, sql: """
+            SELECT bookId FROM bookFile WHERE bookId IS NOT NULL AND role != 'extra'
+            GROUP BY bookId
+            HAVING SUM(role = 'audio') = 0 AND SUM(role = 'ebook') > 0
+               AND SUM(role = 'ebook' AND format NOT IN ('cbz', 'cbr', 'cb7')) = 0
+            """))
+    }
+
     func bookFolders() throws -> [Int64: String] {
         try dbQueue.read { db in
             var folders: [Int64: String] = [:]

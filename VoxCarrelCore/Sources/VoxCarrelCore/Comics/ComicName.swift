@@ -57,6 +57,25 @@ public struct ComicName: Equatable, Sendable {
         return (whole.isEmpty ? "0" : whole) + (parts.count > 1 ? "." + parts[1] : "")
     }
 
+    /// What a collected volume's number is kept as, to tell it from an issue's: "v2".
+    public static func volumeNumber(_ number: String) -> String { "v" + plain(number) }
+
+    /// The number of a volume kept as "v2"; nil for an issue's number.
+    public static func volume(in number: String) -> String? {
+        let text = number.trimmingCharacters(in: .whitespaces)
+        guard let first = text.first, first == "v" || first == "V" else { return nil }
+        let rest = String(text.dropFirst())
+        let whole = rest.split(separator: ".", maxSplits: 1).first.map(String.init) ?? ""
+        return !whole.isEmpty && whole.allSatisfy({ $0.isASCII && $0.isNumber }) ? rest : nil
+    }
+
+    /// A volume's number as comic tools write it in a file's name: "v02".
+    public static func paddedVolume(_ volume: String) -> String {
+        let parts = volume.split(separator: ".", maxSplits: 1).map(String.init)
+        guard let whole = parts.first, whole.count < 2 else { return "v" + volume }
+        return "v0" + volume
+    }
+
     /// A whole number padded to three digits, as comic tools write it; anything else as it is.
     public static func padded(_ number: String) -> String {
         let parts = number.split(separator: ".", maxSplits: 1).map(String.init)

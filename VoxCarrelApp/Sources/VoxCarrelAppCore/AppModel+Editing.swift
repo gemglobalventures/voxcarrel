@@ -457,7 +457,10 @@ extension AppModel {
             var urls: [URL] = []
             for id in ids {
                 guard let detail = try await worker.detail(bookId: id) else { continue }
-                if let folderPath = detail.row.book.folderPath {
+                if BookKind(of: detail.files.map(\.file)) == .comic {
+                    // A comic's folder is its series': what is shown is the comic itself.
+                    urls += detail.files.map(\.url)
+                } else if let folderPath = detail.row.book.folderPath {
                     urls.append(Self.folder(folderPath, of: detail.files, root: worker.libraryRoot))
                 } else if let file = detail.files.first {
                     urls.append(file.url)

@@ -359,7 +359,7 @@ extension ImportReview {
 
     /// Endings of book files VoxCarrel cannot import, with what to call them.    /// Endings of book files VoxCarrel cannot import, with what to call them.
     static let unreadableBookKinds: [(ending: String, name: String)] = [
-        ("doc", "Word"), ("docx", "Word"), ("rtf", "RTF"), ("cbz", "comic"), ("cbr", "comic"), ("kfx", "KFX"),
+        ("doc", "Word"), ("docx", "Word"), ("rtf", "RTF"), ("kfx", "KFX"),
         ("flac", "FLAC"), ("ogg", "Ogg"), ("opus", "Opus"), ("wma", "WMA"), ("aax", "Audible AAX"),
     ]
 
@@ -432,7 +432,7 @@ extension ImportReview {
     /// the engine judges it: the title first, then the author, then the rest in the
     /// pattern's order.
     private func lacks(_ entry: Entry) -> [FolderToken] {
-        let missing = folderPattern.missingTokens(for: entry.patternValues)
+        let missing = entry.missingTokens(under: folderPattern)
         let first: [FolderToken] = [.title, .author]
         return first.filter(missing.contains) + missing.filter { !first.contains($0) }
     }
@@ -473,7 +473,7 @@ extension ImportReview {
                 // have been read by now, and did not supply it either.
                 let names = (entry.existingMatch.map { match in
                     folderPattern.missingTokens(
-                        for: FolderPatternValues(metadata: match.metadata, hasAudio: entry.hasAudio))
+                        for: FolderPatternValues(metadata: match.metadata, kind: entry.kind))
                 } ?? []).map(\.noun)
                 let what =
                     switch names.count {
@@ -588,6 +588,9 @@ extension ImportReview.Entry {
     public var hasAudio: Bool {
         candidate.files.contains { $0.role == .audio }
     }
+
+    /// What kind of book the entry's files make it: what decides where it is filed.
+    public var kind: BookKind { BookKind(of: candidate.files) }
 
     /// The measured length of the entry's audio: what a lookup result's length is
     /// compared with, as a library book's is. Known only for an entry whose audio is

@@ -192,12 +192,26 @@ public struct ImportReview: Equatable, Sendable {
         /// details and files as they are now.
         func needsDestination(under pattern: FolderPattern) -> Bool {
             !isAddedToExisting
-                && computedFor != DestinationDetails(candidate.metadata, hasAudio: hasAudio, pattern: pattern)
+                && computedFor != DestinationDetails(candidate.metadata, kind: kind, pattern: pattern)
         }
 
-        /// What the entry's book gives a folder pattern (`hasAudio` is what `{Kind}` goes by).
+        /// What the entry's book gives a folder pattern (its kind is what `{Kind}` goes by).
         var patternValues: FolderPatternValues {
-            FolderPatternValues(metadata: candidate.metadata, hasAudio: hasAudio)
+            FolderPatternValues(metadata: candidate.metadata, kind: kind)
+        }
+
+        /// Where the book would be filed, as the engine works it out before looking at
+        /// the folders there are: a comic by its series, any other book by the pattern.
+        func relativeFolder(under pattern: FolderPattern) -> String? {
+            kind == .comic
+                ? PathBuilder.comicFolder(metadata: candidate.metadata)
+                : PathBuilder.bookFolder(values: patternValues, pattern: pattern)
+        }
+
+        /// What its folder needs and the book lacks: for a comic, only ever a title.
+        func missingTokens(under pattern: FolderPattern) -> [FolderToken] {
+            if kind == .comic { return PathBuilder.comicFolder(metadata: candidate.metadata) == nil ? [.title] : [] }
+            return pattern.missingTokens(for: patternValues)
         }
     }
 
@@ -208,8 +222,9 @@ public struct ImportReview: Equatable, Sendable {
     struct DestinationDetails: Equatable, Sendable {
         var texts: [FolderToken: String?] = [:]
 
-        init(_ metadata: BookMetadata, hasAudio: Bool, pattern: FolderPattern) {
-            var used = pattern.usedTokens
+        init(_ metadata: BookMetadata, kind: BookKind, pattern: FolderPattern) {
+            // A comic is filed by its series, number and title, whatever the pattern.
+            var used = kind == .comic ? [.series, .number, .title, .kind] : pattern.usedTokens
             // A number only counts inside its series.
             if used.contains(.number) { used.insert(.series) }
             for token in used {
@@ -224,7 +239,7 @@ public struct ImportReview: Equatable, Sendable {
                     case .genre: metadata.genres.first
                     case .publisher: metadata.publisher
                     case .language: metadata.language
-                    case .kind: hasAudio ? "audio" : "no audio"
+                    case .kind: kind.rawValue
                     }
             }
         }
@@ -380,7 +395,7 @@ public struct ImportReview: Equatable, Sendable {
             return .blocked("A book needs at least one audiobook or ebook file")
         }
         // Exactly the engine's test for a book it catalogues without filing.
-        return PathBuilder.bookFolder(values: entry.patternValues, pattern: folderPattern) == nil
+        return entry.relativeFolder(under: folderPattern) == nil
             ? .willNeedAttention : .ready
     }
 
@@ -493,16 +508,16 @@ public struct ImportReview: Equatable, Sendable {
     ///   - refusal: FP41: why the import would refuse to file the book there, when it
     ///     would: the folder is another book's. The folder is then not named.
     public mutating func setDestination(
-        _ folder: String?, for id: UUID, matchingMetadata: BookMetadata, hasAudio: Bool? = nil,
+        _ folder: String?, for id: UUID, matchingMetadata: BookMetadata, kind: BookKind? = nil,
         refusal: String? = nil
     ) {
         guard let entry = entries.firstIndex(where: { $0.id == id }),
               !entries[entry].isAddedToExisting
         else { return }
-        let current = entries[entry].hasAudio
-        let details = DestinationDetails(matchingMetadata, hasAudio: hasAudio ?? current, pattern: folderPattern)
+        let current = entries[entry].kind
+        let details = DestinationDetails(matchingMetadata, kind: kind ?? current, pattern: folderPattern)
         guard details == DestinationDetails(
-            entries[entry].candidate.metadata, hasAudio: current, pattern: folderPattern)
+            entries[entry].candidate.metadata, kind: current, pattern: folderPattern)
         else { return }
         entries[entry].computedDestination = refusal == nil ? folder : nil
         entries[entry].computedFor = details
