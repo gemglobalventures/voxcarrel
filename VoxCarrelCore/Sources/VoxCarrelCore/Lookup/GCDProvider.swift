@@ -5,7 +5,8 @@ import Foundation
 /// Attribution-ShareAlike 4.0 licence.
 ///
 /// What is sent: the series' name and the issue's number, as part of the address
-/// asked. Nothing else of the book or the library. It is asked without an account,
+/// asked. Nothing else of the book or the library. No cover is taken from it: its
+/// pictures are not given to a program that asks for them (tried 2026-11-30). It is asked without an account,
 /// which its keepers allow for now and limit to a few questions an hour.
 public struct GCDProvider: LookupProvider {
     public let source = LookupSource.gcd
@@ -13,8 +14,9 @@ public struct GCDProvider: LookupProvider {
     private let limit: Int
 
     static let host = "www.comics.org"
-    /// Where its cover pictures are served from.
-    static let coverHost = "files1.comics.org"
+    /// The fewest pages a collected volume has: what has fewer is an issue. The list a
+    /// search gives says nothing else of which a result is.
+    static let collectedPages = 60.0
     static let maxBytes = 2_000_000
 
     public init(http: any HTTPFetching, limit: Int = 12) {
@@ -87,7 +89,9 @@ public struct GCDProvider: LookupProvider {
             let name = ComicQuery(metadata: candidate.metadata)
             let sameName = name?.series.compare(comic.series, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
             let sameRun = comic.yearBegan != nil && name?.yearBegan == comic.yearBegan
-            return (sameName ? 0 : 2) + (sameRun || comic.yearBegan == nil ? 0 : 1) + (series.isEmpty ? 4 : 0)
+            // Asked for a volume, the volumes come before the issues of the same number.
+            let wrongKind = comic.isCollected && candidate.metadata.seriesNumber.flatMap(ComicName.volume(in:)) == nil
+            return (sameName ? 0 : 4) + (sameRun || comic.yearBegan == nil ? 0 : 2) + (wrongKind ? 1 : 0) + (series.isEmpty ? 8 : 0)
         }
         return found.enumerated().sorted { a, b in
             (rank(a.element), a.offset) < (rank(b.element), b.offset)
@@ -104,7 +108,11 @@ public struct GCDProvider: LookupProvider {
         var metadata = BookMetadata()
         metadata.series = ComicDetails.seriesName(name, volume: began)
         if let number = (item["descriptor"] as? String)?.nonBlank {
-            metadata.seriesNumber = self.number(number, collected: collected)
+            // Asked for a collected volume, the series' issue of the same number comes
+            // back beside it: what is too thin to be a volume is kept as an issue.
+            let pages = (item["page_count"] as? String).flatMap(Double.init)
+            let isVolume = collected && (pages.map { $0 >= collectedPages } ?? true)
+            metadata.seriesNumber = self.number(number, collected: isVolume)
         }
         metadata.title = ComicDetails.title(series: name, number: metadata.seriesNumber)
         let said = [named, (item["publication_date"] as? String)?.nonBlank].compactMap { $0 }
@@ -154,10 +162,6 @@ public struct GCDProvider: LookupProvider {
             metadata.genres = genres
             metadata.genreSource = genres.joined(separator: ", ")
         }
-        if let cover = (issue["cover"] as? String).flatMap(coverURL) {
-            candidate.coverURL = cover
-            candidate.thumbnailURL = cover
-        }
         candidate.metadata = metadata
         let pages = (issue["page_count"] as? String).flatMap(Double.init).map { "\(Int($0.rounded())) pages" }
         let said = [(issue["publication_date"] as? String)?.nonBlank, (issue["price"] as? String)?.nonBlank, pages]
@@ -194,9 +198,4 @@ public struct GCDProvider: LookupProvider {
         return Int(parts[2])
     }
 
-    /// A cover's address, when it is on the database's own host for them over `https`.
-    static func coverURL(_ text: String) -> URL? {
-        guard let url = URL(string: text), url.scheme == "https", url.host?.lowercased() == coverHost else { return nil }
-        return url
-    }
 }

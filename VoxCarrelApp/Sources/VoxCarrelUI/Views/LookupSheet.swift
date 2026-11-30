@@ -72,11 +72,21 @@ private struct SearchBar: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            InspectorField("Title") {
-                box("Title", \.title, id: "title")
-            }
-            InspectorField("Author") {
-                box("Author", \.author, id: "author")
+            if lookup.searchesAsComic {
+                InspectorField("Series") {
+                    box("Series", \.comicSeriesText, id: "series")
+                }
+                InspectorField("Number") {
+                    box("Number", \.comicNumberText, id: "number")
+                }
+                .frame(width: 96)
+            } else {
+                InspectorField("Title") {
+                    box("Title", \.title, id: "title")
+                }
+                InspectorField("Author") {
+                    box("Author", \.author, id: "author")
+                }
             }
             if lookup.showsISBNBox {
                 InspectorField("ISBN") {

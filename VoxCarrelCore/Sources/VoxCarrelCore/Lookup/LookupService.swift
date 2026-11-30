@@ -60,7 +60,7 @@ public struct LookupService: Sendable {
     /// The only hosts a cover is downloaded from: the ones the providers produce.
     static let coverHosts: Set<String> = [
         "covers.openlibrary.org", "m.media-amazon.com", "images-na.ssl-images-amazon.com",
-        MetronProvider.host, MetronProvider.coverHost, GCDProvider.coverHost,
+        MetronProvider.host, MetronProvider.coverHost,
     ]
     static let coverByteLimit = 10 * 1024 * 1024
     /// Scores this close count as equal when ordering results.

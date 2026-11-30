@@ -12,6 +12,12 @@ extension LookupSession {
         phase != .applying && !query.isEmpty && !isAnswered
     }
 
+    /// Whether the sheet's boxes are a comic's: its series and number, which are what
+    /// a comic is searched for by, in place of a title and an author.
+    public var searchesAsComic: Bool {
+        query.comic != nil
+    }
+
     /// V2: whether the sheet has an ISBN box: the book had an ISBN when the lookup began.
     /// It stays while the box is emptied, so that a number can be typed again.
     public var showsISBNBox: Bool {
@@ -104,6 +110,25 @@ extension LookupQuery {
     public var isbnText: String {
         get { isbn ?? "" }
         set { isbn = newValue.trimmedOrNil == nil ? nil : newValue }
+    }
+
+    /// For a comic's lookup: the series it is searched for by. Typing another name
+    /// lets go of the run the library had it under, which was that series'.
+    public var comicSeriesText: String {
+        get { comic?.series ?? "" }
+        set {
+            guard var asked = comic, asked.series != newValue else { return }
+            asked.series = newValue
+            asked.yearBegan = nil
+            asked.volume = nil
+            comic = asked
+        }
+    }
+
+    /// For a comic's lookup: the number it is searched for by. An emptied box is none.
+    public var comicNumberText: String {
+        get { comic?.number ?? "" }
+        set { comic?.number = newValue.trimmedOrNil == nil ? nil : newValue }
     }
 
     /// The Audible ID box's text. An emptied box is no ASIN.

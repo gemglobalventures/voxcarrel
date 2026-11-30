@@ -397,7 +397,7 @@ private let unusedHTTP = FakeHTTP(throwing: LookupError.notReachable)
             maxBytes: 10 * 1024 * 1024,
             redirectHosts: [
                 "covers.openlibrary.org", "m.media-amazon.com", "images-na.ssl-images-amazon.com", "archive.org",
-                "metron.cloud", "static.metron.cloud", "files1.comics.org",
+                "metron.cloud", "static.metron.cloud",
             ])])
         // A cover is asked for with no token, whoever it is fetched from.
         #expect(http.requests.allSatisfy { $0.headers["Authorization"] == nil })

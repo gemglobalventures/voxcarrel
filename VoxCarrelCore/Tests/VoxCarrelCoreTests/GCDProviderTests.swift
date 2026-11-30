@@ -69,7 +69,11 @@ import Testing
         // A collected volume is asked for by its number, and stays a volume.
         let volumes = try await GCDProvider(http: http).search(Self.query("Saga (2012)", "v3"))
         #expect(http.urls.last?.absoluteString == "https://www.comics.org/api/series/name/Saga/issue/3/")
-        #expect(volumes.first?.metadata.seriesNumber == "v3" && volumes.first?.metadata.title == "Saga Vol. 3")
+        // Of what comes back, what is thick enough to be a volume is one; the issue of
+        // the same number stays an issue. The series asked for still comes first.
+        #expect(volumes.map(\.id) == ["gcd:944800", "gcd:976698"])
+        #expect(volumes.map(\.metadata.seriesNumber) == ["3", "v3"])
+        #expect(volumes.map(\.metadata.title) == ["Saga #3", "DC Saga Vol. 3"])
     }
 
     // GC3
@@ -84,12 +88,11 @@ import Testing
         #expect(whole.metadata.publisher == "Image Comics Inc." && whole.metadata.year == 2012)
         #expect(whole.metadata.genres == ["Science fiction", "Fantasy"])
         #expect(whole.metadata.isbn == nil)
-        #expect(whole.coverURL?.absoluteString == "https://files1.comics.org/img/gcd/covers_by_id/865/w400/865639.jpg")
+        // No cover is taken from it: its pictures are not given to a program that asks.
+        #expect(whole.coverURL == nil && whole.thumbnailURL == nil)
         #expect(whole.note == "May 2012 · 2.99 USD · 32 pages")
         #expect(!whole.hasMoreDetails)
         #expect(GCDProvider.people("Alan Moore (credited); Dave Gibbons [as D. G.]; None; ?; typeset") == ["Alan Moore", "Dave Gibbons"])
-        #expect(GCDProvider.coverURL("http://files1.comics.org/x.jpg") == nil)
-        #expect(GCDProvider.coverURL("https://elsewhere.example/x.jpg") == nil)
     }
 
     // GC4
@@ -112,6 +115,6 @@ import Testing
         #expect(comic.searched == [.gcd])
         let book = await service.search(LookupQuery(title: "Dune"), preferAudio: false, language: nil)
         #expect(book.searched == [.openLibrary])
-        #expect(LookupService.coverHosts.contains("files1.comics.org"))
+        #expect(!LookupService.coverHosts.contains("files1.comics.org"))
     }
 }

@@ -65,7 +65,7 @@ extension LookupSource {
         case .audible: "Audiobook editions, narrators, series and covers"
         case .libraryOfCongress: "Cassette and CD editions with their narrators"
         case .metron: "Comics: issues and collected volumes, their writers and covers"
-        case .gcd: "Comics: issues with their writers, publishers and covers. No account needed; a few lookups an hour"
+        case .gcd: "Comics: issues with their writers and publishers; no covers. No account needed; a few lookups an hour"
         }
     }
 
@@ -305,8 +305,8 @@ extension AppModel {
     static func comicsPrivacyText(for sources: [LookupSource]) -> String {
         let names = list(sources.map(\.nameInSentence))
         var text = "For a comic, Look Up sends its series, its number and the year its run began to \(names)"
-        if sources.contains(.metron) { text += ", with your Metron token to Metron" }
-        return text + ", and downloads cover images from there."
+        if sources.contains(.metron) { text += ", with your Metron token to Metron, and downloads cover images from Metron" }
+        return text + "."
     }
 
     static func lookupPrivacyText(for sources: Set<LookupSource>) -> String {

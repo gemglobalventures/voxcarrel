@@ -184,7 +184,7 @@ private func saltRoadReread(stores: [String] = ["uk", "us", "au"]) -> LookupCand
                 isOn: false),
             LookupSourceRow(
                 source: .gcd, title: "Grand Comics Database",
-                detail: "Comics: issues with their writers, publishers and covers. No account needed; a few lookups an hour",
+                detail: "Comics: issues with their writers and publishers; no covers. No account needed; a few lookups an hour",
                 note: nil, isOn: false),
         ])
         h.model.setLookupSource(.libraryOfCongress, on: true)
