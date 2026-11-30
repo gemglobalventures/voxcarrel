@@ -130,6 +130,15 @@ private struct BookInspector: View {
                 field("ASIN", \.asin, .asin, id: "asin")
             }
 
+            // The owner's own fields, when the library has any. In the catalogue only.
+            if !model.shownCustomFields.isEmpty {
+                InspectorSection("Your Fields") {
+                    ForEach(model.shownCustomFields) { field in
+                        CustomFieldRow(field: field, draft: draft)
+                    }
+                }
+            }
+
             InspectorSection("Description", isAppOnly: markers.contains(.summary)) {
                 TextEditor(text: text(\.summary))
                     .font(.body)
@@ -212,6 +221,62 @@ private struct BookInspector: View {
 }
 
 // MARK: - Parts
+
+/// One of the owner's own fields on a book: a box to type its value in, or a menu for
+/// a field that is yes or no, or one of a list.
+private struct CustomFieldRow: View {
+    @Environment(AppModel.self) private var model
+    let field: CustomField
+    let draft: BookDraft
+
+    private var current: BookDraft {
+        if case .one(_, let now) = model.inspecting { return now }
+        return draft
+    }
+
+    private var text: Binding<String> {
+        let model = model
+        let field = field
+        return Binding(
+            get: { self.current.customText(for: field) },
+            set: { typed in model.updateDraft { $0.setCustomText(typed, for: field) } })
+    }
+
+    private var choices: [String]? {
+        switch field.kind {
+        case .yesNo: [CustomFieldText.yes, CustomFieldText.no]
+        case .choice where !field.options.isEmpty: field.options
+        default: nil
+        }
+    }
+
+    var body: some View {
+        InspectorField(field.name, hint: current.customProblem(for: field) ?? field.kind.flatMap(CustomFieldText.hint)) {
+            if let choices {
+                Picker(field.name, selection: text) {
+                    Text("—").tag("")
+                    ForEach(choices, id: \.self) { Text($0).tag($0) }
+                    // A value that is no longer on the list is still the book's.
+                    if !text.wrappedValue.isEmpty, !choices.contains(text.wrappedValue) {
+                        Text(text.wrappedValue).tag(text.wrappedValue)
+                    }
+                }
+                .labelsHidden()
+                .accessibilityLabel(field.name)
+                .accessibilityIdentifier("inspector.field.\(field.key)")
+            } else {
+                TextField(text: text, prompt: Text(""), axis: field.kind == .longText ? .vertical : .horizontal) {
+                    Text(field.name)
+                }
+                .lineLimit(field.kind == .longText ? 3...8 : 1...1)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(field.name)
+                .accessibilityIdentifier("inspector.field.\(field.key)")
+            }
+        }
+    }
+}
 
 /// What both inspectors are laid out in: their sections one under another, as wide as
 /// the column less the same padding on both sides, scrolling over Revert and Save.

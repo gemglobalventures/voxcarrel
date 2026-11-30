@@ -1,0 +1,119 @@
+import DemoContent
+import Foundation
+import Testing
+import VoxCarrelCore
+import VoxCarrelFixtures
+
+@testable import VoxCarrelAppCore
+
+/// The owner's own fields in the app: making them, and a book's values in the inspector.
+@MainActor
+@Suite struct CustomFieldsAppTests {
+    // FA1
+    @Test func whatIsTypedIsReadAsTheFieldsKind() {
+        typealias T = CustomFieldText
+        #expect(T.read("  ", as: .text) == .none)
+        #expect(T.read(" Ann ", as: .text) == .value(.text("Ann")))
+        #expect(T.read("A; B", as: .names) == .value(.names(["A", "B"])))
+        #expect(T.read("9,99", as: .number) == .value(.number(9.99)))
+        #expect(T.read("many", as: .number) == .problem("A number, such as 3 or 9.99."))
+        #expect(T.read("yes", as: .yesNo) == .value(.yesNo(true)) && T.read("No", as: .yesNo) == .value(.yesNo(false)))
+        #expect(T.read("3.5", as: .rating) == .value(.rating(7)) && T.read("0", as: .rating) == .none)
+        #expect(T.read("6", as: .rating) == .problem("Stars from 0 to 5, by halves: 3.5."))
+        #expect(T.read("2026-03-14", as: .date) == .value(.date("2026-03-14")))
+        #expect(T.read("14 March", as: .date) == .problem("A day, written 2026-03-14."))
+        #expect(T.read("Cosmere #2.5", as: .series) == .value(.series(name: "Cosmere", number: "2.5")))
+        #expect(T.read("Cosmere", as: .series) == .value(.series(name: "Cosmere", number: nil)))
+        #expect(T.read("Lend", as: .choice, options: ["Keep", "Lend"]) == .value(.text("Lend")))
+        #expect(T.read("Burn", as: .choice, options: ["Keep", "Lend"]) == .problem("Choose one of the list."))
+        // And each value is shown as it would be typed.
+        for (value, text) in [
+            (CustomValue.text("Ann"), "Ann"), (.names(["A", "B"]), "A; B"), (.number(3), "3"), (.number(9.99), "9.99"),
+            (.yesNo(true), "Yes"), (.rating(7), "3.5"), (.rating(8), "4"), (.date("2026-03-14"), "2026-03-14"),
+            (.series(name: "Cosmere", number: "2.5"), "Cosmere #2.5"),
+        ] {
+            #expect(T.text(for: value) == text)
+        }
+        #expect(T.text(for: nil) == "")
+    }
+
+    // FA2
+    @Test func fieldsAreMadeRenamedMovedAndRemoved() async throws {
+        let h = try await Harness.demo()
+        #expect(h.model.customFields.isEmpty && h.model.shownCustomFields.isEmpty)
+        #expect(!h.model.canAddCustomField(named: "  "))
+        await h.model.addCustomField(named: " Translator ", kind: .text)
+        await h.model.addCustomField(named: "Shelf", kind: .choice, options: ["Keep", " Lend ", "keep", ""])
+        await h.model.addCustomField(named: "Date Read", kind: .date)
+        #expect(h.model.customFields.map(\.name) == ["Translator", "Shelf", "Date Read"])
+        #expect(h.model.customFields[1].options == ["Keep", "Lend"])
+        // A name another field has is not taken, whatever its capitals.
+        #expect(!h.model.canAddCustomField(named: "translator"))
+        await h.model.addCustomField(named: "TRANSLATOR", kind: .number)
+        #expect(h.model.customFields.count == 3)
+
+        let shelf = try #require(h.model.customFields[1].id)
+        await h.model.renameCustomField(id: shelf, to: "Keep or Lend")
+        await h.model.setChoices(AppModel.choices(fromText: "Keep; Lend; Sell"), ofCustomField: shelf)
+        await h.model.moveCustomField(id: shelf, up: true)
+        #expect(h.model.customFields.map(\.name) == ["Keep or Lend", "Translator", "Date Read"])
+        #expect(h.model.customFields[0].options == ["Keep", "Lend", "Sell"])
+        await h.model.moveCustomField(id: shelf, up: true)
+        #expect(h.model.customFields.first?.id == shelf)
+
+        await h.model.deleteCustomField(id: shelf)
+        #expect(h.model.customFields.map(\.name) == ["Translator", "Date Read"])
+        // They are the library's: there after it is opened again.
+        #expect(try h.store().customFields().map(\.name) == ["Translator", "Date Read"])
+    }
+
+    // FA3
+    @Test func aBooksValuesAreTypedInTheInspectorAndSavedWithIt() async throws {
+        let h = try await Harness.demo()
+        await h.model.addCustomField(named: "Translator", kind: .text)
+        await h.model.addCustomField(named: "Date Read", kind: .date)
+        let translator = try #require(h.model.customFields.first)
+        let read = try #require(h.model.customFields.last)
+        let title = try #require(h.model.rows.first { $0.hasFiles }?.book.title)
+        let id = try await h.select(title)
+        guard case .one(_, let fresh) = h.model.inspecting else { Issue.record("no book inspected"); return }
+        #expect(fresh.customText(for: translator) == "" && !fresh.isDirty)
+
+        h.model.updateDraft { $0.setCustomText("Ann Goldstein", for: translator) }
+        h.model.updateDraft { $0.setCustomText("14 March", for: read) }
+        guard case .one(_, let typed) = h.model.inspecting else { return }
+        #expect(typed.isDirty && typed.customText(for: translator) == "Ann Goldstein")
+        // What is no day is said, and stops the save.
+        #expect(typed.problems == ["Date Read: A day, written 2026-03-14."] && typed.makeEdit() == nil)
+
+        h.model.updateDraft { $0.setCustomText("2026-03-14", for: read) }
+        await h.model.save()
+        let saved = try h.book(id)
+        #expect(saved.value(of: translator) == .text("Ann Goldstein") && saved.value(of: read) == .date("2026-03-14"))
+        guard case .one(_, let after) = h.model.inspecting else { return }
+        #expect(!after.isDirty && after.customText(for: read) == "2026-03-14")
+
+        // Emptied, the book has no value for it; typed back as it was, nothing is changed.
+        h.model.updateDraft { $0.setCustomText("2026-03-14", for: read) }
+        guard case .one(_, let same) = h.model.inspecting else { return }
+        #expect(!same.isDirty)
+        h.model.updateDraft { $0.setCustomText(" ", for: translator) }
+        await h.model.save()
+        #expect(try h.book(id).value(of: translator) == nil && h.book(id).value(of: read) == .date("2026-03-14"))
+    }
+
+    // FA4
+    @Test func theReviewSaysWhatBecomesOfCalibresColumns() {
+        func column(_ name: String, _ kind: CustomFieldKind?) -> CalibreColumn {
+            CalibreColumn(label: name.lowercased(), name: name, kind: kind, calibreKind: kind == nil ? "composite" : "text")
+        }
+        #expect(ImportReview.columnLines([]) == [])
+        #expect(ImportReview.columnLines([column("Translator", .text)]) == [
+            "calibre's column Translator comes across as a field of its own, with each book's value.",
+        ])
+        #expect(ImportReview.columnLines([column("Translator", .text), column("Date Read", .date), column("Combo", nil)]) == [
+            "calibre's columns come across as fields of their own, with each book's values: Translator, Date Read.",
+            "Not brought across: Combo. calibre works it out from other columns and keeps no values for it.",
+        ])
+    }
+}

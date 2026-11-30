@@ -286,6 +286,8 @@ public struct SidebarData: Equatable, Sendable {
     public var tags: [String] = []
     /// How many books are owned on Kindle.
     public var kindleCount = 0
+    /// The fields the owner has defined for the books of this library, in their order.
+    public var fields: [CustomField] = []
     /// How many books are comics. They are not counted among the ebooks.
     public var comicCount = 0
     /// How many books have a highlight.
@@ -345,6 +347,8 @@ public struct CalibreImportScan: Equatable, Sendable {
     public var withoutFiles: [String]
     /// Kinds of file that were passed over, each with how many.
     public var formatsLeftOut: [String: Int]
+    /// The columns the calibre library's owner made.
+    public var columns: [CalibreColumn] = []
 }
 
 public struct ImportSeed: Equatable, Sendable {

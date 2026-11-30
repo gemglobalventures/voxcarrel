@@ -307,8 +307,13 @@ public struct ImportReview: Equatable, Sendable {
         public var withoutFiles: Int
         /// Kinds of file that were passed over, each with how many.
         public var formatsLeftOut: [String: Int]
+        /// The columns the calibre library's owner made.
+        public var columns: [CalibreColumn]
 
-        public init(extras: [URL: CalibreExtras], withoutFiles: Int, formatsLeftOut: [String: Int]) {
+        public init(
+            extras: [URL: CalibreExtras], withoutFiles: Int, formatsLeftOut: [String: Int], columns: [CalibreColumn] = []
+        ) {
+            self.columns = columns
             self.extras = Dictionary(extras.map { (Self.key($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
             self.withoutFiles = withoutFiles
             self.formatsLeftOut = formatsLeftOut

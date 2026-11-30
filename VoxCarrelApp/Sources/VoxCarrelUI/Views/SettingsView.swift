@@ -19,6 +19,11 @@ struct SettingsView: View {
                     Label("General", systemImage: "gearshape")
                         .accessibilityIdentifier("settings.tab.general")
                 }
+            FieldsSettings()
+                .tabItem {
+                    Label("Fields", systemImage: "list.bullet.rectangle")
+                        .accessibilityIdentifier("settings.tab.fields")
+                }
             CatalogueTab()
                 .tabItem {
                     Label("Catalogue", systemImage: "externaldrive")
@@ -127,6 +132,127 @@ private struct CatalogueTab: View {
         .formStyle(.grouped)
         .frame(width: SettingsView.width)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The fields the owner defines for the books of the library: each with its kind, and
+/// buttons to rename it, move it and take it away; and a row to add another.
+private struct FieldsSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+    @State private var kind = CustomFieldKind.text
+    @State private var choices = ""
+    @State private var renaming: Int64?
+    @State private var renamed = ""
+    @State private var removing: CustomField?
+
+    var body: some View {
+        Form {
+            Section {
+                if model.customFields.isEmpty {
+                    Text("No fields yet. A field is something of your own to keep for each book: a translator, where it came from, the day you finished it.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("settings.fields.empty")
+                }
+                ForEach(model.customFields) { field in
+                    row(field)
+                }
+            } header: {
+                Text("Your Fields")
+            } footer: {
+                Text("Fields are kept in the library's catalogue and shown on each book. They are not written into the books' files.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Add a Field") {
+                TextField("Name", text: $name)
+                    .accessibilityIdentifier("settings.fields.name")
+                Picker("Kind", selection: $kind) {
+                    ForEach(AppModel.customFieldKinds, id: \.self) { Text(CustomFieldText.title(of: $0)).tag($0) }
+                }
+                .accessibilityIdentifier("settings.fields.kind")
+                if kind == .choice {
+                    TextField("Choices, separated by semicolons", text: $choices)
+                        .accessibilityIdentifier("settings.fields.choices")
+                }
+                Button("Add Field") {
+                    let made = (name, kind, AppModel.choices(fromText: choices))
+                    name = ""
+                    choices = ""
+                    Task { await model.addCustomField(named: made.0, kind: made.1, options: made.1 == .choice ? made.2 : []) }
+                }
+                .disabled(!model.canAddCustomField(named: name))
+                .accessibilityIdentifier("settings.fields.add")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsView.width, height: 520)
+        .confirmationDialog(
+            "Remove the field “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
+        ) {
+            Button("Remove Field", role: .destructive) {
+                if let id = removing?.id { Task { await model.deleteCustomField(id: id) } }
+                removing = nil
+            }
+            Button("Cancel", role: .cancel) { removing = nil }
+        } message: {
+            Text("What your books hold for it goes with it. No book's file is changed.")
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ field: CustomField) -> some View {
+        HStack(spacing: 8) {
+            if renaming == field.id {
+                TextField("Name", text: $renamed)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { finishRenaming(field) }
+                Button("Done") { finishRenaming(field) }
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(field.name)
+                    Text(detail(of: field))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button { move(field, up: true) } label: { Image(systemName: "chevron.up") }
+                    .help("Move up")
+                    .accessibilityLabel("Move \(field.name) up")
+                Button { move(field, up: false) } label: { Image(systemName: "chevron.down") }
+                    .help("Move down")
+                    .accessibilityLabel("Move \(field.name) down")
+                Button("Rename") {
+                    renamed = field.name
+                    renaming = field.id
+                }
+                Button("Remove…") { removing = field }
+            }
+        }
+        .accessibilityIdentifier("settings.fields.row.\(field.key)")
+    }
+
+    private func detail(of field: CustomField) -> String {
+        guard let kind = field.kind else { return "A kind of field a newer version of VoxCarrel knows. It is kept as it is." }
+        var said = CustomFieldText.title(of: kind)
+        if kind == .choice, !field.options.isEmpty { said += ": " + field.options.joined(separator: ", ") }
+        if field.calibreLabel != nil { said += " · from calibre" }
+        return said
+    }
+
+    private func move(_ field: CustomField, up: Bool) {
+        guard let id = field.id else { return }
+        Task { await model.moveCustomField(id: id, up: up) }
+    }
+
+    private func finishRenaming(_ field: CustomField) {
+        let name = renamed
+        renaming = nil
+        guard let id = field.id else { return }
+        Task { await model.renameCustomField(id: id, to: name) }
     }
 }
 

@@ -346,6 +346,7 @@ public actor LibraryWorker {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         data.audioSeconds = try store.totalAudioSeconds()
         data.kindleCount = try store.books(ownedOn: .kindle).count
+        data.fields = try store.customFields()
         data.comicCount = try store.bookIds(having: .ebook).intersection(try store.comicBookIds()).count
         data.highlightedCount = try store.highlightCounts().count
         // Asked of the file system, one file at a time; no file is opened.
@@ -600,6 +601,23 @@ public actor LibraryWorker {
         try service.unlinkEdition(id)
     }
 
+    // MARK: The owner's own fields
+
+    /// Keeps a field: a new one goes last; one with a number replaces what was kept under it.
+    @discardableResult
+    public func saveCustomField(_ field: CustomField) throws -> CustomField {
+        try store.save(field)
+    }
+
+    /// Takes a field away. No book's file is touched: the values were in the catalogue alone.
+    public func deleteCustomField(id: Int64) throws {
+        try store.deleteCustomField(id: id)
+    }
+
+    public func orderCustomFields(_ ids: [Int64]) throws {
+        try store.orderCustomFields(ids)
+    }
+
     /// The pattern the library files its books by.
     public func folderPattern() throws -> FolderPattern {
         try service.folderPattern()
@@ -832,7 +850,8 @@ public actor LibraryWorker {
         let seeds = try read.scan.candidates.map { try seed(for: $0, reader: reader) }
         return CalibreImportScan(
             scan: ImportScan(seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary),
-            extras: read.extras, withoutFiles: read.withoutFiles, formatsLeftOut: read.formatsLeftOut)
+            extras: read.extras, withoutFiles: read.withoutFiles, formatsLeftOut: read.formatsLeftOut,
+            columns: read.columns)
     }
 
     /// Gives a book that was imported from calibre what calibre said of it beyond its

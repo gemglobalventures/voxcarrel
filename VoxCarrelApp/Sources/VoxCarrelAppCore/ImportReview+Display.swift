@@ -277,6 +277,25 @@ extension ImportReview {
             if !kinds.isEmpty {
                 lines.append("Left out by kind: \(kinds.map { "\($0.key) \(Self.count($0.value))" }.joined(separator: ", ")).")
             }
+            lines += Self.columnLines(calibre.columns)
+        }
+        return lines
+    }
+
+    /// What becomes of the columns a calibre library's owner made: which come across
+    /// as fields, and which do not, with why.
+    static func columnLines(_ columns: [CalibreColumn]) -> [String] {
+        var lines: [String] = []
+        let brought = columns.filter { $0.kind != nil }.map(\.name)
+        if brought.count == 1 {
+            lines.append("calibre's column \(brought[0]) comes across as a field of its own, with each book's value.")
+        } else if brought.count > 1 {
+            lines.append("calibre's columns come across as fields of their own, with each book's values: \(brought.joined(separator: ", ")).")
+        }
+        let left = columns.filter { $0.kind == nil }.map(\.name)
+        if !left.isEmpty {
+            lines.append(
+                "Not brought across: \(left.joined(separator: ", ")). calibre works \(left.count == 1 ? "it" : "these") out from other columns and keeps no values for \(left.count == 1 ? "it" : "them").")
         }
         return lines
     }

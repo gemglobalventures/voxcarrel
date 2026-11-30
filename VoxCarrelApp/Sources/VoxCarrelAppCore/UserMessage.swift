@@ -160,6 +160,8 @@ public enum UserMessage {
         case .invalidRole:
             "That kind of file cannot be used that way. An audio file is always part of the audiobook; "
                 + "other files can be the ebook or an extra."
+        case .invalidName:
+            "It needs a name."
         case .nothingToUndo:
             "There is nothing to undo."
         case .undoBlocked(let reason):

@@ -34,7 +34,7 @@ extension AppModel {
                         alreadyInLibrary: read.scan.alreadyInLibrary.count,
                         calibre: ImportReview.CalibreSource(
                             extras: read.extras, withoutFiles: read.withoutFiles.count,
-                            formatsLeftOut: read.formatsLeftOut)))
+                            formatsLeftOut: read.formatsLeftOut, columns: read.columns)))
             }
         } catch CalibreLibraryError.notACalibreLibrary {
             alert = Self.notACalibreLibrary

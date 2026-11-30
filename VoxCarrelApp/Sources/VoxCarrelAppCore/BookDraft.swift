@@ -36,6 +36,16 @@ public struct BookDraft: Equatable, Sendable {
     /// Whether the audiobook is unabridged, abridged or a dramatisation, with how that
     /// is known; nil for not known. Changed by hand with `chooseEditionKind`.
     public var editionKind: EditionKindNote?
+    /// What has been typed for the owner's own fields, each with its field, under the
+    /// field's number. A field that has not been typed in is not here: it shows the
+    /// book's own value.
+    public private(set) var customEdits: [String: CustomEdit] = [:]
+
+    /// What is typed for one of the owner's own fields.
+    public struct CustomEdit: Equatable, Sendable {
+        public var field: CustomField
+        public var text: String
+    }
 
     public init(book: Book) {
         original = book
@@ -159,8 +169,35 @@ public struct BookDraft: Equatable, Sendable {
         authors = NameListText.text(from: (old.isEmpty ? [] : [NameListText.oneName(old)]) + names)
     }
 
+    // MARK: The owner's own fields
+
+    /// What a field's box shows: what was typed, or the book's own value.
+    public func customText(for field: CustomField) -> String {
+        customEdits[field.key]?.text ?? CustomFieldText.text(for: original.value(of: field))
+    }
+
+    /// Takes what is typed for a field. Typing the book's own value back is no change.
+    public mutating func setCustomText(_ text: String, for field: CustomField) {
+        guard field.kind != nil, field.id != nil else { return }
+        if text == CustomFieldText.text(for: original.value(of: field)) {
+            customEdits[field.key] = nil
+        } else {
+            customEdits[field.key] = CustomEdit(field: field, text: text)
+        }
+    }
+
+    /// Why what is typed for a field cannot be kept; nil when it can.
+    public func customProblem(for field: CustomField) -> String? {
+        guard let kind = field.kind, let edit = customEdits[field.key],
+              case .problem(let why) = CustomFieldText.read(edit.text, as: kind, options: field.options)
+        else { return nil }
+        return "\(field.name): \(why)"
+    }
+
+    var customChanged: Bool { !customEdits.isEmpty }
+
     public var isDirty: Bool {
-        cover != .keep || ratingChanged || yearChanged || titleChanged || editionKindChanged
+        customChanged || cover != .keep || ratingChanged || yearChanged || titleChanged || editionKindChanged
             || textChanged(subtitle, original.subtitle) || namesChanged(authors, original.authors)
             || namesChanged(narrators, original.narrators) || textChanged(series, original.series)
             || textChanged(seriesNumber, original.seriesNumber) || genreChanged
@@ -175,6 +212,9 @@ public struct BookDraft: Equatable, Sendable {
         if title.trimmed.isEmpty { problems.append("A book needs a title.") }
         // A year the book already had is never a problem: only what was typed is judged.
         if yearChanged, YearText(year) == .invalid { problems.append(YearText.problem) }
+        for edit in customEdits.values.sorted(by: { $0.field.position < $1.field.position }) {
+            if let problem = customProblem(for: edit.field) { problems.append(problem) }
+        }
         return problems
     }
 
@@ -206,6 +246,18 @@ public struct BookDraft: Equatable, Sendable {
         if namesChanged(tags, original.tags) { edit.tags = NameListText.names(from: tags) }
         if ratingChanged { edit.rating = clampedRating }
         if editionKindChanged { edit.editionKind = editionKind }
+        if customChanged {
+            var changed = original
+            for typed in customEdits.values {
+                guard let kind = typed.field.kind else { continue }
+                switch CustomFieldText.read(typed.text, as: kind, options: typed.field.options) {
+                case .none: changed.setValue(nil, of: typed.field)
+                case .value(let value): changed.setValue(value, of: typed.field)
+                case .problem: continue
+                }
+            }
+            edit.customValues = changed.customValues
+        }
         return edit
     }
 

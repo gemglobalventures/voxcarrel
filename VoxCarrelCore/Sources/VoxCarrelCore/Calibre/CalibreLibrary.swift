@@ -29,12 +29,25 @@ public struct CalibreColumn: Equatable, Sendable {
     public var calibreKind: String
     /// For a column that is one of a list: the list.
     public var options: [String] = []
+
+    public init(label: String, name: String, kind: CustomFieldKind?, calibreKind: String, options: [String] = []) {
+        self.label = label
+        self.name = name
+        self.kind = kind
+        self.calibreKind = calibreKind
+        self.options = options
+    }
 }
 
 /// One book's value for one such column.
 public struct CalibreValue: Equatable, Sendable {
     public var column: CalibreColumn
     public var value: CustomValue
+
+    public init(column: CalibreColumn, value: CustomValue) {
+        self.column = column
+        self.value = value
+    }
 }
 
 /// A book of a calibre library, ready to be brought in.
@@ -360,6 +373,9 @@ extension LibraryService {
         public var extras: [URL: CalibreExtras]
         public var withoutFiles: [String]
         public var formatsLeftOut: [String: Int]
+        /// The columns the calibre library's owner made: those that come across as
+        /// fields, and those that do not (`kind` nil).
+        public var columns: [CalibreColumn] = []
     }
 
     /// Reads a calibre library for importing. Nothing is changed, here or there.
@@ -386,6 +402,9 @@ extension LibraryService {
                 joined.tags = GenreName.distinct(joined.tags + book.extras.tags)
                 joined.rating = max(joined.rating, book.extras.rating)
                 joined.added = [joined.added, book.extras.added].compactMap { $0 }.min()
+                // The first entry's value for a column stands; the other's fills what it lacks.
+                let had = Set(joined.custom.map(\.column.label))
+                joined.custom += book.extras.custom.filter { !had.contains($0.column.label) }
                 extras[folder] = joined
                 continue
             }
@@ -395,7 +414,8 @@ extension LibraryService {
         }
         setAsideWhatTheLibraryHolds(in: &result)
         return CalibreScan(
-            scan: result, extras: extras, withoutFiles: contents.withoutFiles, formatsLeftOut: contents.formatsLeftOut)
+            scan: result, extras: extras, withoutFiles: contents.withoutFiles, formatsLeftOut: contents.formatsLeftOut,
+            columns: contents.columns)
     }
 
     /// Gives a book that came from calibre what calibre said of it beyond its files:
