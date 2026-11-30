@@ -235,7 +235,7 @@ extension AppModel {
     public var itemTableSortOrder: [KeyPathComparator<LibraryItem>] {
         get { sort.itemSortOrder }
         set {
-            guard let sort = BookSort(itemSortOrder: newValue) else { return }
+            guard let sort = BookSort(itemSortOrder: newValue, fieldKeys: customFields.map(\.key)) else { return }
             self.sort = sort
         }
     }

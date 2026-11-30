@@ -107,7 +107,7 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 
 - **Edit details and covers** for one book or many. They are written into the files, and checked before they replace the originals.
 - **Chapters listed:** an audiobook's chapters are shown in the inspector, each with where it starts.
-- **Fields of your own:** add a field for anything the library does not have one for, such as a translator, where a book came from or the date you read it. A field is text, several names, a longer note, a number, yes or no, a rating, a date, one of a list you set, or a series with its number. Fields are made and ordered in Settings ▸ Fields and filled in on each book in the inspector. Their values are kept in the catalogue, not written into the files. They are not yet columns of the list or rules of a smart shelf.
+- **Fields of your own:** add a field for anything the library does not have one for, such as a translator, where a book came from or the date you read it. A field is text, several names, a longer note, a number, yes or no, a rating, a date, one of a list you set, or a series with its number. Fields are made and ordered in Settings ▸ Fields and filled in on each book in the inspector. Each can be a column of the list, chosen from the menu on the column headers, and an order to sort by. Their values are kept in the catalogue, not written into the files. They are not yet rules of a smart shelf.
 - **Look books up** on Open Library, the Audible catalogue (several countries' stores at once) and, if you turn it on, the Library of Congress. You choose which fields to take, from one result or several.
 - **Look comics up** by series and number: in the [Grand Comics Database](https://www.comics.org), which needs no account, once you turn it on; and in [Metron](https://metron.cloud), with an API token from your own Metron account. A comic is asked of these alone, and a book never is.
 - **Editions are told apart:** results that are your exact edition are marked, and an audiobook is recognised as unabridged, abridged or a dramatisation.
@@ -156,7 +156,7 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 
 What is planned, roughly in order. This is a direction, not a promise: things move as real libraries show what matters.
 
-- Your own fields as columns of the list, to sort by, and as rules of a smart shelf.
+- Your own fields as rules of a smart shelf, and in search.
 - Import from an Audiobookshelf server, with its progress and bookmarks.
 - A better copy of an ebook you already have (an EPUB where you had a MOBI) offered as a replacement at import, as audio is now.
 - Finding books scattered across the Mac and network drives.

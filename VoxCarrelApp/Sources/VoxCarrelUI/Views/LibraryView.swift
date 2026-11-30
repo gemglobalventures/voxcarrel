@@ -53,10 +53,15 @@ private struct LibraryToolbar: ToolbarContent {
         }
         ToolbarItem {
             Menu {
-                Picker("Sort By", selection: $model.sort.key) {
+                Picker("Sort By", selection: $model.sort.choice) {
                     ForEach(BookSortKey.allCases, id: \.self) { key in
-                        Text(key.title).tag(key)
+                        Text(key.title).tag(BookSort.Choice.key(key))
                             .accessibilityIdentifier("toolbar.sort.\(key.rawValue)")
+                    }
+                    // The owner's own fields, after the library's.
+                    ForEach(model.shownCustomFields, id: \.key) { field in
+                        Text(field.name).tag(BookSort.Choice.field(field.key))
+                            .accessibilityIdentifier("toolbar.sort.field.\(field.key)")
                     }
                 }
                 .pickerStyle(.inline)

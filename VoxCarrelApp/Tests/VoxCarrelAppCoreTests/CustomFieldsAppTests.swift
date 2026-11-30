@@ -102,6 +102,47 @@ import VoxCarrelFixtures
         #expect(try h.book(id).value(of: translator) == nil && h.book(id).value(of: read) == .date("2026-03-14"))
     }
 
+    // FA6
+    @Test func aFieldsColumnHeaderOrdersTheListAndTheOrderIsRemembered() async throws {
+        let h = try await Harness.demo()
+        await h.model.addCustomField(named: "Times Read", kind: .number)
+        await h.model.addCustomField(named: "Translator", kind: .text)
+        let times = try #require(h.model.customFields.first)
+        let translator = try #require(h.model.customFields.last)
+        let books = h.model.rows.filter { $0.hasFiles }.prefix(3).map(\.book)
+        #expect(books.count == 3)
+        for (book, count) in zip(books, ["3", "1", "2"]) {
+            _ = try await h.select(book.title)
+            h.model.updateDraft { $0.setCustomText(count, for: times) }
+            await h.model.save()
+        }
+        let wanted = [books[1].id, books[2].id, books[0].id]
+
+        // A click on the field's header: the table names the column by its key path.
+        h.model.groupsBySeries = false
+        h.model.itemTableSortOrder = BookSort(fieldKey: times.key).itemSortOrder
+        #expect(h.model.sort.fieldKey == times.key && h.model.sort.ascending)
+        #expect(Array(h.model.rows.prefix(3).map(\.book.id)) == wanted)
+        // The header shows it: the order the table is given back is that column's.
+        #expect(h.model.itemTableSortOrder.first?.keyPath == BookSort(fieldKey: times.key).itemSortOrder.first?.keyPath)
+        #expect(h.model.itemTableSortOrder.first?.keyPath != BookSort(fieldKey: translator.key).itemSortOrder.first?.keyPath)
+        // Clicked again, the other way; books with no value are still last.
+        h.model.itemTableSortOrder = BookSort(fieldKey: times.key, ascending: false).itemSortOrder
+        #expect(Array(h.model.rows.prefix(3).map(\.book.id)) == wanted.reversed())
+        // A column that is no field's, and no key's, changes nothing.
+        h.model.itemTableSortOrder = BookSort(fieldKey: "999").itemSortOrder
+        #expect(h.model.sort.fieldKey == times.key)
+
+        // Remembered, and given up when the field goes.
+        #expect(h.defaults.string(forKey: "sortField") == times.key)
+        await h.model.deleteCustomField(id: try #require(times.id))
+        #expect(h.model.sort.fieldKey == nil && h.defaults.string(forKey: "sortField") == nil)
+        // A header of the library's own takes the order back from a field.
+        h.model.sort = BookSort(fieldKey: translator.key)
+        h.model.itemTableSortOrder = BookSort(key: .author).itemSortOrder
+        #expect(h.model.sort.fieldKey == nil && h.model.sort.key == .author)
+    }
+
     // FA4
     @Test func theReviewSaysWhatBecomesOfCalibresColumns() {
         func column(_ name: String, _ kind: CustomFieldKind?) -> CalibreColumn {

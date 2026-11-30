@@ -159,9 +159,11 @@ public final class AppModel {
             .map { Set($0.compactMap(AudibleStore.init)) } ?? Self.defaultOtherStores
         status = location.status()
         storedViewMode = defaults.string(forKey: Keys.viewMode).flatMap(ViewMode.init) ?? .grid
-        storedSort = BookSort(
+        var kept = BookSort(
             key: defaults.string(forKey: Keys.sortKey).flatMap(BookSortKey.init) ?? .title,
             ascending: defaults.object(forKey: Keys.sortAscending) as? Bool ?? true)
+        kept.fieldKey = defaults.string(forKey: Keys.sortField)
+        storedSort = kept
         storedCopyOnImport = defaults.object(forKey: Keys.copyOnImport) as? Bool ?? false
         // GS10
         storedGroupsBySeries = defaults.object(forKey: Keys.groupsBySeries) as? Bool ?? false
@@ -177,6 +179,7 @@ public final class AppModel {
         static let viewMode = "viewMode"
         static let sortKey = "sortKey"
         static let sortAscending = "sortAscending"
+        static let sortField = "sortField"
         static let copyOnImport = "copyOnImport"
         static let audibleStore = "audibleStore"
         static let lookupSources = "lookupSources"
@@ -573,6 +576,7 @@ public final class AppModel {
             storedSort = newValue
             defaults.set(newValue.key.rawValue, forKey: Keys.sortKey)
             defaults.set(newValue.ascending, forKey: Keys.sortAscending)
+            defaults.set(newValue.fieldKey, forKey: Keys.sortField)
             rows = newValue.sorted(rows, showing: shown.0)
         }
     }

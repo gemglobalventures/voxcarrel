@@ -13,12 +13,40 @@ public enum BookSortKey: String, CaseIterable, Sendable {
 public struct BookSort: Equatable, Sendable {
     public var key: BookSortKey = .title
     public var ascending = true
+    /// The key of one of the owner's fields (`CustomField.key`) when the books are in
+    /// the order of their values for it; `key` then says nothing. Books with no value
+    /// for the field come last. A field that has since been removed leaves the books in
+    /// the order of their titles.
+    public var fieldKey: String?
     /// Set only while one series is being put in its own order (`sorted(_:showing:)`).
     private var bySeriesNumber = false
 
     public init(key: BookSortKey = .title, ascending: Bool = true) {
         self.key = key
         self.ascending = ascending
+    }
+
+    /// The order of the books' values for one of the owner's fields.
+    public init(fieldKey: String, ascending: Bool = true) {
+        self.fieldKey = fieldKey
+        self.ascending = ascending
+    }
+
+    /// What the books are ordered by: one of the library's own keys, or one of the
+    /// owner's fields. It is what the Sort By menu shows and sets.
+    public enum Choice: Hashable, Sendable {
+        case key(BookSortKey)
+        case field(String)
+    }
+
+    public var choice: Choice {
+        get { fieldKey.map(Choice.field) ?? .key(key) }
+        set {
+            switch newValue {
+            case .key(let key): (self.key, fieldKey) = (key, nil)
+            case .field(let field): fieldKey = field
+            }
+        }
     }
 
     /// The rows in this order. Text is compared ignoring case, with numbers inside it in
@@ -41,7 +69,7 @@ public struct BookSort: Equatable, Sendable {
     public func sorted(_ rows: [BookRow], showing item: SidebarItem? = nil) -> [BookRow] {
         // Up Next has an order of its own, whatever the sort.
         if case .upNext? = item { return rows }
-        if key == .title, case .browse(.series, _)? = item {
+        if key == .title, fieldKey == nil, case .browse(.series, _)? = item {
             var inSeriesOrder = self
             inSeriesOrder.bySeriesNumber = true
             return inSeriesOrder.arranged(rows)
@@ -61,7 +89,7 @@ public struct BookSort: Equatable, Sendable {
     }
 
     private func arranged(_ rows: [BookRow]) -> [BookRow] {
-        arranged(rows, by: SortValues.init(row:))
+        arranged(rows) { SortValues(row: $0, fieldKey: fieldKey) }
     }
 
     /// Anything in this order that can say what it is ordered by: books, and series
@@ -102,6 +130,8 @@ public struct BookSort: Equatable, Sendable {
         var statusRank: Int
         var editionRank: Int?
         var firstGenre: String?
+        /// The value for the field the books are ordered by, when they are ordered by one.
+        var field: FieldSortValue?
 
         init(
             title: String, id: Int64, firstAuthor: String?, series: String?, seriesNumber: String?,
@@ -122,7 +152,12 @@ public struct BookSort: Equatable, Sendable {
             self.firstGenre = BookSort.text(firstGenre)
         }
 
-        init(row: BookRow) {
+        init(row: BookRow, fieldKey: String? = nil) {
+            self.init(row: row)
+            field = fieldKey.flatMap { row.book.customValues[$0] }.flatMap(FieldSortValue.init)
+        }
+
+        private init(row: BookRow) {
             self.init(
                 title: row.book.title, id: row.id, firstAuthor: row.book.authors.first, series: row.book.series,
                 seriesNumber: row.book.seriesNumber,
@@ -171,6 +206,7 @@ public struct BookSort: Equatable, Sendable {
 
     private func hasValue(_ values: SortValues) -> Bool {
         if bySeriesNumber { return values.seriesNumber != nil }
+        if fieldKey != nil { return values.field != nil }
         return switch key {
         case .title, .dateAdded, .status: true
         case .author: values.firstAuthor != nil
@@ -210,6 +246,12 @@ public struct BookSort: Equatable, Sendable {
     /// The ascending order for the key, ending with title and then id.
     private func compare(_ a: SortValues, _ b: SortValues) -> ComparisonResult {
         var result: ComparisonResult = .orderedSame
+        if fieldKey != nil, !bySeriesNumber {
+            if let x = a.field, let y = b.field { result = x.compare(y) }
+            if result == .orderedSame { result = Self.compareText(a.title, b.title) }
+            if result == .orderedSame { result = Self.compareValues(a.id, b.id) }
+            return result
+        }
         switch key {
         case .title:
             if bySeriesNumber { result = Self.compareSeriesNumbers(a.seriesNumber, b.seriesNumber) }
@@ -238,6 +280,44 @@ public struct BookSort: Equatable, Sendable {
         if result == .orderedSame { result = Self.compareText(a.title, b.title) }
         if result == .orderedSame { result = Self.compareValues(a.id, b.id) }
         return result
+    }
+}
+
+/// A book's value for one of the owner's fields, as books are ordered by it: numbers
+/// by size, no before yes, and everything else as text (a date is written so that its
+/// text is its order). Several names are ordered by the first; a series by its name
+/// and then its number.
+struct FieldSortValue: Equatable, Sendable {
+    private var rank: Int
+    private var number: Double = 0
+    private var text = ""
+    private var seriesNumber: String?
+
+    init?(_ stored: JSONValue) {
+        switch stored {
+        case .number(let number):
+            (rank, self.number) = (0, number)
+        case .bool(let said):
+            (rank, number) = (0, said ? 1 : 0)
+        case .string(let text):
+            (rank, self.text) = (1, text)
+        case .array(let values):
+            guard case .string(let first)? = values.first else { return nil }
+            (rank, text) = (1, first)
+        case .object(let parts):
+            guard case .string(let name)? = parts["name"] else { return nil }
+            (rank, text) = (1, name)
+            if case .string(let number)? = parts["number"] { seriesNumber = number }
+        case .null:
+            return nil
+        }
+    }
+
+    func compare(_ other: FieldSortValue) -> ComparisonResult {
+        if rank != other.rank { return rank < other.rank ? .orderedAscending : .orderedDescending }
+        if number != other.number { return number < other.number ? .orderedAscending : .orderedDescending }
+        let byText = text.compare(other.text, options: [.caseInsensitive, .numeric])
+        return byText == .orderedSame ? BookSort.compareSeriesNumbers(seriesNumber, other.seriesNumber) : byText
     }
 }
 
@@ -386,6 +466,26 @@ extension LibraryItem {
         case .series(let group): group.books.first?.genreSortKey ?? ""
         }
     }
+
+    /// What the column of one of the owner's fields is keyed by: the field's key is
+    /// part of the key path, so each field's column is a column of its own to the table.
+    public subscript(fieldSortKey key: String) -> String {
+        switch self {
+        case .book(let row): CustomFieldSortText.text(row.book.customValues[key])
+        case .series(let group): CustomFieldSortText.text(group.books.first?.book.customValues[key])
+        }
+    }
+}
+
+enum CustomFieldSortText {
+    static func text(_ stored: JSONValue?) -> String {
+        switch stored {
+        case .string(let text)?: text
+        case .number(let number)?: String(number)
+        case .bool(let said)?: said ? "1" : "0"
+        default: ""
+        }
+    }
 }
 
 extension BookSortKey {
@@ -412,13 +512,25 @@ extension BookSort {
     /// This sort as the sort order of a table of items: its key's column, forwards or
     /// in reverse.
     public var itemSortOrder: [KeyPathComparator<LibraryItem>] {
-        [key.itemComparator(ascending ? .forward : .reverse)]
+        let order: SortOrder = ascending ? .forward : .reverse
+        if let fieldKey { return [Self.fieldComparator(fieldKey, order)] }
+        return [key.itemComparator(order)]
+    }
+
+    /// The column of one of the owner's fields as a table of items names it.
+    static func fieldComparator(_ fieldKey: String, _ order: SortOrder) -> KeyPathComparator<LibraryItem> {
+        KeyPathComparator(\LibraryItem.[fieldSortKey: fieldKey], comparator: String.StandardComparator.localizedStandard, order: order)
     }
 
     /// The sort the sort order of a table of items asks for: the first column in it,
     /// which is the one whose header was clicked last. Nil when that is not the column
-    /// of a sort key.
-    public init?(itemSortOrder: [KeyPathComparator<LibraryItem>]) {
+    /// of a sort key, nor of one of the fields whose keys are given.
+    public init?(itemSortOrder: [KeyPathComparator<LibraryItem>], fieldKeys: [String] = []) {
+        if let first = itemSortOrder.first,
+           let field = fieldKeys.first(where: { Self.fieldComparator($0, .forward).keyPath == first.keyPath }) {
+            self.init(fieldKey: field, ascending: first.order == .forward)
+            return
+        }
         guard let first = itemSortOrder.first,
               let key = BookSortKey.allCases.first(where: { $0.itemComparator(.forward).keyPath == first.keyPath })
         else { return nil }

@@ -67,6 +67,16 @@ struct BookListView: View {
                 .width(min: 40, ideal: 60, max: 80)
                 .customizationID("highlights")
                 .defaultVisibility(.hidden)
+                // The owner's own fields, each a column that is hidden until it is chosen
+                // from the menu on the column headers; its header sorts by its values.
+                TableColumnForEach(model.shownCustomFields, id: \.key) { field in
+                    TableColumn(field.name, value: \ListItem.[fieldSortKey: field.key]) { item in
+                        ItemFieldCell(item: item, field: field)
+                    }
+                    .width(min: 50, ideal: 110, max: 220)
+                    .customizationID("field.\(field.key)")
+                    .defaultVisibility(.hidden)
+                }
                 TableColumn("Formats", value: \.formatsSortKey) { item in
                     ItemFormatsCell(model: model, item: item)
                 }
@@ -201,6 +211,19 @@ private struct ItemGenreCell: View {
     var body: some View {
         if case .book(let row) = item {
             TextCell(text: row.genreText)
+        }
+    }
+}
+
+/// A book's value for one of the owner's fields, written as the inspector writes it.
+/// Nothing for a series' row, nor for a book with no value.
+private struct ItemFieldCell: View {
+    let item: ListItem
+    let field: CustomField
+
+    var body: some View {
+        if case .book(let row) = item {
+            TextCell(text: CustomFieldText.text(for: row.book.value(of: field)))
         }
     }
 }

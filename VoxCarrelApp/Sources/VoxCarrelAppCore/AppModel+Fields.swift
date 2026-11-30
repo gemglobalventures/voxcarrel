@@ -60,6 +60,8 @@ extension AppModel {
     public func deleteCustomField(id: Int64) async {
         guard busyLabel == nil, worker != nil else { return }
         await perform("Removing field…") { worker in try await worker.deleteCustomField(id: id) }
+        // Books ordered by a field that is gone are ordered by what they were before it.
+        if let ordered = sort.fieldKey, !customFields.contains(where: { $0.key == ordered }) { sort.fieldKey = nil }
     }
 
     /// Moves a field one place up or down among the others.

@@ -68,6 +68,38 @@ import VoxCarrelCore
     }
 
     /// S1: `author` uses the first author; books with none sort last, whichever way.
+    /// The owner's own fields: numbers by size, days and text as text, no before yes,
+    /// names by the first, a series by its name and number; books with no value last
+    /// whichever way the order runs, and ties by title.
+    @Test func aFieldOrdersBooksByTheirValuesForItAndPutsThoseWithNoneLast() {
+        func with(_ id: Int64, _ title: String, _ value: CustomValue?) -> BookRow {
+            var made = row(id, title)
+            if let stored = value?.stored { made.book.customValues["7"] = stored }
+            return made
+        }
+        func order(_ values: [CustomValue?], ascending: Bool = true) -> [Int64] {
+            let rows = values.enumerated().map { with(Int64($0.offset + 1), "T\($0.offset + 1)", $0.element) }
+            return ids(BookSort(fieldKey: "7", ascending: ascending), rows)
+        }
+        #expect(order([.number(10), nil, .number(2), .number(2)]) == [3, 4, 1, 2])
+        #expect(order([.number(10), nil, .number(2), .number(2)], ascending: false) == [1, 4, 3, 2])
+        #expect(order([.text("beta 10"), .text("Alpha"), .text("beta 9"), .text(" ")]) == [2, 3, 1, 4])
+        #expect(order([.date("2026-03-14"), .date("2025-12-01"), nil]) == [2, 1, 3])
+        #expect(order([.yesNo(true), .yesNo(false), nil]) == [2, 1, 3])
+        #expect(order([.rating(7), .rating(10), .rating(0)]) == [1, 2, 3])
+        #expect(order([.names(["Zed", "Abe"]), .names(["Abe"]), .names([])]) == [2, 1, 3])
+        #expect(order([.series(name: "Saga", number: "10"), .series(name: "Saga", number: "2"), .series(name: "Akira", number: nil)]) == [3, 2, 1])
+        // A field no book has a value for leaves them by title; another field's values are nothing to it.
+        #expect(ids(BookSort(fieldKey: "8"), [with(1, "B", .number(1)), with(2, "A", .number(2))]) == [2, 1])
+        // What the Sort By menu shows and sets.
+        var sort = BookSort(key: .author)
+        #expect(sort.choice == .key(.author))
+        sort.choice = .field("7")
+        #expect(sort.fieldKey == "7" && sort.choice == .field("7"))
+        sort.choice = .key(.length)
+        #expect(sort.fieldKey == nil && sort.key == .length)
+    }
+
     @Test func authorUsesTheFirstAuthorAndPutsNoneLast() {
         let rows = [
             row(1, "A", authors: ["zadie", "Aaron"]),

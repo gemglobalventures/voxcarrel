@@ -166,8 +166,13 @@ public struct SeriesGroup: Identifiable, Equatable, Sendable {
     /// book id breaks a tie with a book of the same title.
     ///
     /// Editions stand where their first would: they are one book, not several.
-    var sortValues: BookSort.SortValues {
-        if kind == .editions, let first = books.first { return BookSort.SortValues(row: first) }
+    func sortValues(fieldKey: String? = nil) -> BookSort.SortValues {
+        // Among books ordered by one of the owner's fields, a group stands where its first book would.
+        if kind == .editions || fieldKey != nil, let first = books.first {
+            var values = BookSort.SortValues(row: first, fieldKey: fieldKey)
+            if kind != .editions { values.title = name }
+            return values
+        }
         return BookSort.SortValues(
             title: name, id: books.map(\.id).min() ?? 0, firstAuthor: books.first?.book.authors.first, series: name,
             seriesNumber: nil,
@@ -236,8 +241,8 @@ public enum SeriesGrouping {
         }
         return sort.arranged(items) { item in
             switch item {
-            case .book(let row): BookSort.SortValues(row: row)
-            case .series(let group): group.sortValues
+            case .book(let row): BookSort.SortValues(row: row, fieldKey: sort.fieldKey)
+            case .series(let group): group.sortValues(fieldKey: sort.fieldKey)
             }
         }
     }
