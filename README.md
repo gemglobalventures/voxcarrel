@@ -26,7 +26,7 @@ Test releases are on the [releases page](https://github.com/gemglobalventures/vo
 1. Download the newest `VoxCarrel-x.y.z.zip`, open it, and move VoxCarrel to your Applications folder.
 2. Open it. From version 0.1.20 the app is signed with an Apple Developer ID and notarised by Apple, so macOS asks once whether you meant to open an app downloaded from the internet, and opens it.
 
-With [Homebrew](https://brew.sh), on a Mac with Apple silicon, one line does the same:
+With [Homebrew](https://brew.sh), one line does the same:
 
 ```
 brew install --cask gemglobalventures/tap/voxcarrel
@@ -162,7 +162,7 @@ Ideas and reports from real libraries are welcome in the issues.
 
 ## Requirements
 
-macOS 15 or later. Building needs the Swift 6 toolchain (Xcode 16 or later). There is no Xcode project; Xcode can open either `Package.swift` directly.
+macOS 15 or later, on a Mac with Apple silicon or Intel (the test releases are built for both from version 0.1.21; the Intel half has been run only on an Apple silicon Mac, under Rosetta). Building needs the Swift 6 toolchain (Xcode 16 or later). There is no Xcode project; Xcode can open either `Package.swift` directly.
 
 ## Layout
 
