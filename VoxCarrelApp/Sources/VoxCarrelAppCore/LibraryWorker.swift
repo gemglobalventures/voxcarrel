@@ -856,8 +856,10 @@ public actor LibraryWorker {
 
     /// Gives a book that was imported from calibre what calibre said of it beyond its
     /// files. It only adds: what the book has is never lost.
-    public func applyCalibreExtras(_ extras: CalibreExtras, toBook bookId: Int64) throws {
-        try service.apply(extras, toBook: bookId)
+    public func applyCalibreExtras(
+        _ extras: CalibreExtras, toBook bookId: Int64, choices: [String: CalibreColumnChoice] = [:]
+    ) throws {
+        try service.apply(extras, toBook: bookId, choices: choices)
     }
 
     /// The candidate with what the review shows beside it.

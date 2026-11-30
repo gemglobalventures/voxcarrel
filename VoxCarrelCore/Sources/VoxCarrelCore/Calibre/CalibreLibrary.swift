@@ -39,6 +39,33 @@ public struct CalibreColumn: Equatable, Sendable {
     }
 }
 
+/// What becomes of one of a calibre library's own columns when its books are brought
+/// in, as the owner chooses in the review.
+public enum CalibreColumnChoice: Hashable, Sendable {
+    /// A field of its own, of the column's kind: the one made for it before, or a new one.
+    case ownField
+    /// A field the library already has, by its id. It has to be of the column's kind.
+    case field(Int64)
+    /// For a column that is yes or no: a book it says yes of is finished.
+    case finished
+    /// For a rating: the book's rating, where it has none.
+    case rating
+    /// For a column of several names: they are added to the book's tags.
+    case tags
+    /// Not brought across.
+    case leaveOut
+
+    /// What a column can be made besides a field, by its kind.
+    public static func ofTheLibrarysOwn(for column: CalibreColumn) -> [CalibreColumnChoice] {
+        switch column.kind {
+        case .yesNo: [.finished]
+        case .rating: [.rating]
+        case .names: [.tags]
+        default: []
+        }
+    }
+}
+
 /// One book's value for one such column.
 public struct CalibreValue: Equatable, Sendable {
     public var column: CalibreColumn
@@ -422,14 +449,19 @@ extension LibraryService {
     /// its tags are added to the book's own; its rating is taken when the book has
     /// none; and the book is dated from when calibre got it, when that is earlier.
     /// What the book has is never lost. An id no book has does nothing.
-    public func apply(_ extras: CalibreExtras, toBook bookId: Int64) throws {
+    ///
+    /// - Parameter choices: What becomes of calibre's own columns, by a column's label.
+    ///   A column with no choice becomes a field of its own.
+    public func apply(
+        _ extras: CalibreExtras, toBook bookId: Int64, choices: [String: CalibreColumnChoice] = [:]
+    ) throws {
         guard try store.book(id: bookId) != nil else { return }
         _ = try store.modifyBook(id: bookId) { book, _ in
             book.tags = GenreName.distinct(book.tags + extras.tags)
             if book.rating == 0 { book.rating = extras.rating }
             if let added = extras.added, added < book.dateAdded { book.dateAdded = added }
         }
-        try bring(extras.custom, toBook: bookId)
+        try bring(extras.custom, toBook: bookId, choices: choices)
         refreshDetailsFiles(ofBooks: [bookId])
     }
 
@@ -450,18 +482,47 @@ extension LibraryService {
         return try store.save(CustomField(name: column.name, kind: kind, options: column.options, calibreLabel: column.label))
     }
 
-    /// Gives a book its values for a calibre library's own columns. It only adds: a
-    /// value the book already has for a field is kept.
-    func bring(_ values: [CalibreValue], toBook bookId: Int64) throws {
+    /// Gives a book its values for a calibre library's own columns, each as the owner
+    /// chose. It only adds: a value the book already has for a field is kept, as are
+    /// its rating and where the owner is with it.
+    func bring(_ values: [CalibreValue], toBook bookId: Int64, choices: [String: CalibreColumnChoice] = [:]) throws {
         guard !values.isEmpty else { return }
+        let known = try store.customFields()
         var fields: [(CustomField, CustomValue)] = []
+        var tags: [String] = []
+        var rating = 0
+        var isFinished = false
         for value in values {
+            switch choices[value.column.label] ?? .ownField {
+            case .leaveOut:
+                continue
+            case .finished:
+                if case .yesNo(true) = value.value { isFinished = true; continue }
+                if case .yesNo = value.value { continue }
+            case .rating:
+                // Half-stars there, whole stars here: a half is rounded up, as calibre's own rating is.
+                if case .rating(let halves) = value.value { rating = max(rating, min(5, (halves + 1) / 2)); continue }
+            case .tags:
+                if case .names(let names) = value.value { tags += names; continue }
+            case .field(let id):
+                // A field that has gone, or is of another kind, is not written to: the
+                // column gets a field of its own, as if nothing had been chosen.
+                if let field = known.first(where: { $0.id == id }), field.kind == value.column.kind {
+                    fields.append((field, value.value))
+                    continue
+                }
+            case .ownField:
+                break
+            }
             if let field = try field(for: value.column) { fields.append((field, value.value)) }
         }
         _ = try store.modifyBook(id: bookId) { book, _ in
             for (field, value) in fields where book.customValues[field.key] == nil {
                 book.setValue(value, of: field)
             }
+            book.tags = GenreName.distinct(book.tags + tags)
+            if book.rating == 0 { book.rating = rating }
+            if isFinished, book.readStatus == .unread { book.setReadStatus(.finished) }
         }
     }
 }

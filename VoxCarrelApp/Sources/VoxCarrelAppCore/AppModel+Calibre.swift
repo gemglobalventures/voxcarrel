@@ -64,7 +64,7 @@ extension AppModel {
             case .failed: continue
             }
             for extras in calibre.extras(for: item.candidate) {
-                try await worker.applyCalibreExtras(extras, toBook: bookId)
+                try await worker.applyCalibreExtras(extras, toBook: bookId, choices: calibre.choices)
             }
         }
     }

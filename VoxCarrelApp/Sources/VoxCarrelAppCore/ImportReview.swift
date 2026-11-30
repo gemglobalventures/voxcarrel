@@ -296,7 +296,14 @@ public struct ImportReview: Equatable, Sendable {
     /// What came with the books when they were read from a calibre library; nil for
     /// any other import. Such an import always copies: the calibre library is left as
     /// it is.
-    public let calibre: CalibreSource?
+    public private(set) var calibre: CalibreSource?
+
+    /// Sets what becomes of one of calibre's own columns, by its label. Nothing is
+    /// brought across until the import.
+    public mutating func setChoice(_ choice: CalibreColumnChoice, forColumn label: String) {
+        guard let column = calibre?.columns.first(where: { $0.label == label }), column.kind != nil else { return }
+        calibre?.choices[label] = choice == .ownField ? nil : choice
+    }
 
     /// What a calibre library said besides the books it gave to review.
     public struct CalibreSource: Equatable, Sendable {
@@ -309,6 +316,9 @@ public struct ImportReview: Equatable, Sendable {
         public var formatsLeftOut: [String: Int]
         /// The columns the calibre library's owner made.
         public var columns: [CalibreColumn]
+        /// What the owner chose for a column, by its label. A column with no choice
+        /// becomes a field of its own.
+        public internal(set) var choices: [String: CalibreColumnChoice] = [:]
 
         public init(
             extras: [URL: CalibreExtras], withoutFiles: Int, formatsLeftOut: [String: Int], columns: [CalibreColumn] = []

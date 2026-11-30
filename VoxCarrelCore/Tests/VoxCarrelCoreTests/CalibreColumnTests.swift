@@ -159,6 +159,74 @@ import VoxCarrelFixtures
         #expect(try value("Translator", of: after) == .text("Someone Else"))
     }
 
+    // CC4
+    @Test func eachColumnBecomesWhatTheOwnerChose() throws {
+        let f = try F().knowsFilesAgain()
+        let calibre = try Calibre(in: f.base)
+        try calibre.add("The Long Road", authors: ["Ann Author"])
+        try calibre.add("Other Book", authors: ["Bea Writer"], formats: ["PDF"])
+        try Self.addColumns(to: calibre)
+        // A field the library already has, and one of another kind.
+        let mine = try f.store.save(CustomField(name: "Translated By", kind: .text))
+        let count = try f.store.save(CustomField(name: "Count", kind: .number))
+        let mineId = try #require(mine.id)
+        let countId = try #require(count.id)
+        let choices: [String: CalibreColumnChoice] = [
+            "translator": .field(mineId),
+            "sources": .tags,
+            "readit": .finished,
+            "myrating": .rating,
+            "notes": .leaveOut,
+            // Not of the column's kind: the column gets a field of its own.
+            "shelf": .field(countId),
+            // A field that is not there.
+            "price": .field(9_999),
+        ]
+
+        let read = try f.service.scanCalibreLibrary(calibre.folder)
+        #expect(read.columns.first { $0.label == "readit" }.map(CalibreColumnChoice.ofTheLibrarysOwn) == [.finished])
+        #expect(read.columns.first { $0.label == "myrating" }.map(CalibreColumnChoice.ofTheLibrarysOwn) == [.rating])
+        #expect(read.columns.first { $0.label == "sources" }.map(CalibreColumnChoice.ofTheLibrarysOwn) == [.tags])
+        #expect(read.columns.first { $0.label == "translator" }.map(CalibreColumnChoice.ofTheLibrarysOwn) == [])
+        let result = try f.service.importItems(read.scan.candidates.map { ImportItem(candidate: $0) }, options: ImportOptions(mode: .copy))
+        for (candidate, outcome) in zip(read.scan.candidates, result.outcomes) {
+            let id = try f.importedId(outcome)
+            let folder = try #require(candidate.sourceFolder)
+            let extras = try #require(read.extras[folder])
+            try f.service.apply(extras, toBook: id, choices: choices)
+        }
+
+        let fields = try f.store.customFields()
+        #expect(fields.map(\.name) == ["Translated By", "Count", "Universe", "Shelf", "Times Read", "Price", "Date Read"])
+        let road = try #require(try f.store.books().first { $0.title == "The Long Road" })
+        #expect(road.value(of: mine) == .text("Ann Goldstein"))
+        #expect(road.value(of: count) == nil)
+        let shelf = try #require(fields.first { $0.name == "Shelf" })
+        let price = try #require(fields.first { $0.name == "Price" })
+        #expect(road.value(of: shelf) == .text("Lend"))
+        #expect(road.value(of: price) == .number(9.99))
+        #expect(road.tags.contains("Humble Bundle") && road.tags.contains("Standard Ebooks"))
+        // Seven half-stars are four stars; said to be read, it is finished.
+        #expect(road.rating == 4 && road.readStatus == .finished)
+        // The other book was said not to be read: it stays as it was.
+        let other = try #require(try f.store.books().first { $0.title == "Other Book" })
+        #expect(other.readStatus == .unread && other.rating == 0 && other.customValues.isEmpty)
+
+        // What a book already has is kept: its rating, and where the owner is with it.
+        let roadId = try #require(road.id)
+        _ = try f.store.modifyBook(id: roadId) { book, _ in
+            book.rating = 2
+            book.setReadStatus(.inProgress)
+        }
+        let again = try #require(read.extras.values.first { $0.custom.count > 1 })
+        try f.service.apply(again, toBook: roadId, choices: choices)
+        let kept = try f.store.book(id: roadId)
+        let after = try #require(kept)
+        #expect(after.rating == 2 && after.readStatus == .inProgress)
+        let fieldsAfter = try f.store.customFields()
+        #expect(fieldsAfter.count == fields.count)
+    }
+
     // CC3
     @Test func aCalibreLibraryWithNoSuchColumnsHasNone() throws {
         let f = try F()

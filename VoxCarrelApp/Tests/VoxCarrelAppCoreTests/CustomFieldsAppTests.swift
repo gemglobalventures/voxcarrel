@@ -108,12 +108,50 @@ import VoxCarrelFixtures
             CalibreColumn(label: name.lowercased(), name: name, kind: kind, calibreKind: kind == nil ? "composite" : "text")
         }
         #expect(ImportReview.columnLines([]) == [])
-        #expect(ImportReview.columnLines([column("Translator", .text)]) == [
-            "calibre's column Translator comes across as a field of its own, with each book's value.",
-        ])
+        #expect(ImportReview.columnLines([column("Translator", .text)]) == [])
         #expect(ImportReview.columnLines([column("Translator", .text), column("Date Read", .date), column("Combo", nil)]) == [
-            "calibre's columns come across as fields of their own, with each book's values: Translator, Date Read.",
             "Not brought across: Combo. calibre works it out from other columns and keeps no values for it.",
         ])
+    }
+
+    // FA5
+    @Test func eachOfCalibresColumnsIsOfferedWhatItCanBecome() {
+        func column(_ name: String, _ kind: CustomFieldKind?) -> CalibreColumn {
+            CalibreColumn(label: name.lowercased(), name: name, kind: kind, calibreKind: "")
+        }
+        var review = ImportReview(
+            seeds: [], skipped: [], copyInsteadOfMove: true,
+            calibre: .init(
+                extras: [:], withoutFiles: 0, formatsLeftOut: [:],
+                columns: [column("Translator", .text), column("Read", .yesNo), column("Stars", .rating), column("Sources", .names), column("Combo", nil)]))
+        let fields = [
+            CustomField(id: 1, name: "Translated By", kind: .text),
+            CustomField(id: 2, name: "Count", kind: .number),
+            CustomField(id: 3, name: "Seen", kind: .yesNo, calibreLabel: "read"),
+        ]
+        var rows = review.columnRows(fields: fields)
+        // The column that keeps no values is not offered anything.
+        #expect(rows.map(\.name) == ["Translator", "Read", "Stars", "Sources"])
+        #expect(rows.allSatisfy { $0.chosen == .ownField })
+        #expect(rows[0].options.map(\.title) == ["A field of its own", "Your field Translated By", "Leave out"])
+        #expect(rows[0].options.map(\.choice) == [.ownField, .field(1), .leaveOut])
+        // The field made for a column before is its own; a yes-or-no can be where the owner is with the book.
+        #expect(rows[1].options.map(\.title) == ["Your field Seen", "Finished, where it says yes", "Leave out"])
+        #expect(rows[2].options.map(\.choice) == [.ownField, .rating, .leaveOut])
+        #expect(rows[3].options.map(\.choice) == [.ownField, .tags, .leaveOut])
+
+        review.setChoice(.field(1), forColumn: "translator")
+        review.setChoice(.finished, forColumn: "read")
+        review.setChoice(.leaveOut, forColumn: "combo")
+        review.setChoice(.leaveOut, forColumn: "nothing")
+        rows = review.columnRows(fields: fields)
+        #expect(rows.map(\.chosen) == [.field(1), .finished, .ownField, .ownField])
+        #expect(review.calibre?.choices == ["translator": .field(1), "read": .finished])
+        // Chosen back, nothing is kept for it; a field that has since gone reads as its own field.
+        review.setChoice(.ownField, forColumn: "read")
+        #expect(review.calibre?.choices == ["translator": .field(1)])
+        #expect(review.columnRows(fields: []).first?.chosen == .ownField)
+        // Any other import has no such rows.
+        #expect(ImportReview(seeds: [], skipped: [], copyInsteadOfMove: true).columnRows(fields: fields).isEmpty)
     }
 }

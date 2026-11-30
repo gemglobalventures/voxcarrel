@@ -282,22 +282,61 @@ extension ImportReview {
         return lines
     }
 
-    /// What becomes of the columns a calibre library's owner made: which come across
-    /// as fields, and which do not, with why.
+    /// The columns of a calibre library that keep no values of their own, and so are
+    /// not brought across, with why.
     static func columnLines(_ columns: [CalibreColumn]) -> [String] {
-        var lines: [String] = []
-        let brought = columns.filter { $0.kind != nil }.map(\.name)
-        if brought.count == 1 {
-            lines.append("calibre's column \(brought[0]) comes across as a field of its own, with each book's value.")
-        } else if brought.count > 1 {
-            lines.append("calibre's columns come across as fields of their own, with each book's values: \(brought.joined(separator: ", ")).")
-        }
         let left = columns.filter { $0.kind == nil }.map(\.name)
-        if !left.isEmpty {
-            lines.append(
-                "Not brought across: \(left.joined(separator: ", ")). calibre works \(left.count == 1 ? "it" : "these") out from other columns and keeps no values for \(left.count == 1 ? "it" : "them").")
+        guard !left.isEmpty else { return [] }
+        return [
+            "Not brought across: \(left.joined(separator: ", ")). calibre works \(left.count == 1 ? "it" : "these") out from other columns and keeps no values for \(left.count == 1 ? "it" : "them").",
+        ]
+    }
+
+    /// One of calibre's own columns in the review, with what it can become.
+    public struct ColumnRow: Identifiable, Equatable, Sendable {
+        /// The column's label in calibre.
+        public var id: String
+        public var name: String
+        /// What kind of column it is, in a word or two: "a date".
+        public var kind: String
+        public var chosen: CalibreColumnChoice
+        public var options: [Option]
+
+        public struct Option: Identifiable, Equatable, Sendable {
+            public var choice: CalibreColumnChoice
+            public var title: String
+            public var id: CalibreColumnChoice { choice }
         }
-        return lines
+    }
+
+    /// The columns the calibre library's owner made that can be brought across, each
+    /// with what the owner can make of it; empty for any other import.
+    ///
+    /// - Parameter fields: The fields the library has now.
+    public func columnRows(fields: [CustomField]) -> [ColumnRow] {
+        guard let calibre else { return [] }
+        return calibre.columns.compactMap { column in
+            guard let kind = column.kind else { return nil }
+            // The field made for this column at an earlier import is its own field.
+            let own = fields.first { $0.calibreLabel == column.label && $0.kind == kind }
+            var options = [ColumnRow.Option(choice: .ownField, title: own.map { "Your field \($0.name)" } ?? "A field of its own")]
+            for field in fields where field.kind == kind && field.id != own?.id {
+                if let id = field.id { options.append(.init(choice: .field(id), title: "Your field \(field.name)")) }
+            }
+            for choice in CalibreColumnChoice.ofTheLibrarysOwn(for: column) {
+                switch choice {
+                case .finished: options.append(.init(choice: choice, title: "Finished, where it says yes"))
+                case .rating: options.append(.init(choice: choice, title: "The book’s rating"))
+                case .tags: options.append(.init(choice: choice, title: "Tags"))
+                default: break
+                }
+            }
+            options.append(.init(choice: .leaveOut, title: "Leave out"))
+            let chosen = calibre.choices[column.label] ?? .ownField
+            return ColumnRow(
+                id: column.label, name: column.name, kind: CustomFieldText.title(of: kind),
+                chosen: options.contains { $0.choice == chosen } ? chosen : .ownField, options: options)
+        }
     }
 
     /// Said in place of the choice between moving and copying, for books from a

@@ -12,6 +12,7 @@ struct ImportReviewSheet: View {
     let review: ImportReview
     @State private var selection: Set<UUID>
     @State private var skippedShown = false
+    @State private var columnsShown = true
 
     init(review: ImportReview) {
         self.review = review
@@ -40,6 +41,11 @@ struct ImportReviewSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
                 .accessibilityIdentifier("review.tidying")
+                Divider()
+            }
+            let columns = review.columnRows(fields: model.customFields)
+            if !columns.isEmpty {
+                ColumnChoices(rows: columns, isExpanded: $columnsShown)
                 Divider()
             }
             if let title = review.skippedTitle {
@@ -639,6 +645,53 @@ private struct FileLineView: View {
 }
 
 // MARK: - The bottom
+
+/// What becomes of each column the calibre library's owner made: a menu for each.
+private struct ColumnChoices: View {
+    @Environment(AppModel.self) private var model
+    let rows: [ImportReview.ColumnRow]
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            ScrollView {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
+                    ForEach(rows) { row in
+                        GridRow {
+                            Text(row.name)
+                                .lineLimit(1)
+                            Text(row.kind)
+                                .foregroundStyle(.secondary)
+                            Picker(row.name, selection: choice(of: row)) {
+                                ForEach(row.options) { Text($0.title).tag($0.choice) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                            .accessibilityLabel("What becomes of \(row.name)")
+                            .accessibilityIdentifier("review.column.\(row.id)")
+                        }
+                    }
+                }
+                .font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+            }
+            .frame(maxHeight: 132)
+        } label: {
+            Text(rows.count == 1 ? "calibre’s own column" : "calibre’s own columns (\(rows.count))")
+                .accessibilityIdentifier("review.columns")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+
+    private func choice(of row: ImportReview.ColumnRow) -> Binding<CalibreColumnChoice> {
+        let model = model
+        return Binding(
+            get: { row.chosen },
+            set: { chosen in model.updateReview { $0.setChoice(chosen, forColumn: row.id) } })
+    }
+}
 
 /// X4: what was dropped or chosen and cannot be imported.
 private struct SkippedList: View {
