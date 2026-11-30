@@ -57,6 +57,7 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 ### Bringing books in
 
 - **Import** audiobooks (M4B, M4A, MP3, including a folder of parts as one book) and ebooks (EPUB, PDF), by move or copy, through a review sheet. MOBI, AZW3, AZW, PRC, DjVu, FB2, LIT and CHM are filed, and VoxCarrel itself never opens or modifies them; Convert to EPUB hands one to calibre's converter, which reads it and leaves it as it was.
+- **Comics and manga:** CBZ, CBR and CB7 are taken in, each file a book, with its first page as its cover and the series, number and writer the file says of itself (its `ComicInfo.xml`), or failing that its name. They have a list of their own beside Audiobooks and Ebooks, and are filed as comic tools file them, whatever layout your books have: the issues of a series together in one folder (`Comics/Saga (2012)/Saga (2012) #003.cbz`), a collected volume as `v02`. Filed and organised, not read: opening one hands it to your usual reader, and nothing inside an archive is ever changed.
 - **A messy folder is read sensibly.** Copies are set aside, the same book in several formats is one entry, and an audiobook kept in disc folders is one book.
 - **A calibre library comes across in one step.** Its books are copied in with their details, series, covers, tags, ratings and dates. The calibre library is left exactly as it was.
 - **Watch folders**, such as Downloads: books that arrive wait in an Inbox, and are filed only when you review them.
@@ -106,6 +107,7 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 - **Edit details and covers** for one book or many. They are written into the files, and checked before they replace the originals.
 - **Chapters listed:** an audiobook's chapters are shown in the inspector, each with where it starts.
 - **Look books up** on Open Library, the Audible catalogue (several countries' stores at once) and, if you turn it on, the Library of Congress. You choose which fields to take, from one result or several.
+- **Look comics up** by series and number: in the [Grand Comics Database](https://www.comics.org), which needs no account, once you turn it on; and in [Metron](https://metron.cloud), with an API token from your own Metron account. A comic is asked of these alone, and a book never is.
 - **Editions are told apart:** results that are your exact edition are marked, and an audiobook is recognised as unabridged, abridged or a dramatisation.
 - **Convert to EPUB:** for a book whose ebook is MOBI, AZW3 or another older format, an EPUB is made and added beside the original, which is left as it is. This uses calibre's own converter, so it needs calibre installed.
 - **MP3 lengths are measured,** and a header that states the wrong length can be repaired so the file plays in full everywhere.
@@ -152,15 +154,9 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 
 What is planned, roughly in order. This is a direction, not a promise: things move as real libraries show what matters.
 
-**Next for the download**
-
-
-**After that**
-
 - Import from an Audiobookshelf server, with its progress and bookmarks.
 - A better copy of an ebook you already have (an EPUB where you had a MOBI) offered as a replacement at import, as audio is now.
 - Finding books scattered across the Mac and network drives.
-- Comics and manga filed like any other book: CBZ, CBR and CB7, with the cover from the first page and the series and number the file already carries. Filed and organised, not read: opening one hands it to your usual reader.
 
 Ideas and reports from real libraries are welcome in the issues.
 
@@ -227,6 +223,8 @@ Check Series sends the Audible IDs, or the titles and authors, of a few books of
 Each source can be switched on or off in Settings ▸ Lookup. A source that is off is never contacted.
 
 - **Open Library** and **Audible** are on by default and use encrypted connections. The Audible catalogue search is an unofficial interface and may change.
+- **The Grand Comics Database** is off by default and is asked only about comics: the series' name and the issue's number are sent, with no account. No cover is taken from it.
+- **Metron** is asked only about comics, and only while a token of your own is saved in Settings ▸ Accounts: the series' name, the number and the year its run began are sent with that token, and cover images are downloaded from Metron. Remove the token and it is never contacted.
 - **The Library of Congress** is off by default. Its catalogue search is only offered over an unencrypted connection, so the title, author or ISBN you look up there can be seen on your network. It is the one outside service the app contacts without encryption. (Send to Phone's link, below, is also unencrypted, but stays on your own network.)
 
 Send to Phone's link serves only the one book you chose, only to your local network, for at most ten minutes or one download, and it is not encrypted, so use it on a network you trust. Nothing is sent to any outside service.
