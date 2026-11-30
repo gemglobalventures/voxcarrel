@@ -531,6 +531,26 @@ public final class LibraryStore: Sendable {
                 t.column("syncedAt", .datetime)
             }
         }
+        migrator.registerMigration("v28") { db in
+            // The fields the owner defines for the books of this library: a name, a kind
+            // (text, a number, a date and so on), the choices of a field that is one of a
+            // list, where it stands among the others, and the label of the calibre column
+            // it was brought from, if it was.
+            try db.create(table: "customField") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("name", .text).notNull()
+                t.column("kind", .text).notNull()
+                t.column("options", .text).notNull().defaults(to: "[]")
+                t.column("position", .integer).notNull().defaults(to: 0)
+                t.column("calibreLabel", .text)
+            }
+            // A book's values for those fields, as JSON: each under its field's number.
+            // On the book itself, so that they are saved, undone, backed up and merged
+            // with it. Empty for a book that has none.
+            try db.alter(table: "book") { t in
+                t.add(column: "customValues", .text)
+            }
+        }
         return migrator
     }
 

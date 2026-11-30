@@ -166,6 +166,7 @@ extension LibraryService {
 
         if !writesTags, moves.isEmpty, edit.tags == book.tags, edit.rating == book.rating,
            edit.editionKind == book.editionKind, edit.editionSuffix == book.editionSuffix,
+           edit.customValues == book.customValues,
            needsAttention == book.needsAttention, folderPath == book.folderPath {
             return .unchanged(Set(book.appOnlyFields))
         }
@@ -228,6 +229,7 @@ extension LibraryService {
         updated.rating = edit.rating
         // In the catalogue only: no file is opened for it.
         updated.editionKind = edit.editionKind
+        updated.customValues = edit.customValues
         updated.folderPath = folderPath
         updated.needsAttention = needsAttention
 
@@ -259,7 +261,8 @@ extension LibraryService {
         metadata.durationSeconds = book.durationSeconds
         metadata.pageCount = book.pageCount
         if metadata == book.metadata, edit.cover == .keep, edit.tags == book.tags, edit.rating == book.rating,
-           edit.editionKind == book.editionKind, edit.editionSuffix == book.editionSuffix {
+           edit.editionKind == book.editionKind, edit.editionSuffix == book.editionSuffix,
+           edit.customValues == book.customValues {
             return .unchanged([])
         }
 
@@ -278,6 +281,7 @@ extension LibraryService {
         updated.tags = edit.tags
         updated.rating = edit.rating
         updated.editionKind = edit.editionKind
+        updated.customValues = edit.customValues
         updated.appOnlyFields = []
         operation.add(
             .init(book: updated, files: rows),

@@ -46,8 +46,10 @@ public struct ExternalCopy: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Any JSON value, kept exactly as it was read so that it can be written back.
-enum JSONValue: Codable, Equatable, Sendable {
+/// Any JSON value, kept exactly as it was read so that it can be written back: what an
+/// entry this version cannot read is kept as, and what a book's values for the owner's
+/// own fields are stored as.
+public enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
     case number(Double)
@@ -55,7 +57,7 @@ enum JSONValue: Codable, Equatable, Sendable {
     case array([JSONValue])
     case object([String: JSONValue])
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if c.decodeNil() {
             self = .null
@@ -72,7 +74,7 @@ enum JSONValue: Codable, Equatable, Sendable {
         }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
         switch self {
         case .null: try c.encodeNil()
@@ -215,6 +217,10 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
     /// files are outside the library folder and are never moved or written to. Its
     /// details live in the catalogue alone until it is brought into the library.
     public var keptOutside = false
+    /// The book's values for the fields the owner has defined, each under its field's
+    /// number as text. In the catalogue only: no file holds them. A value this version
+    /// makes nothing of is kept as it is.
+    public var customValues: [String: JSONValue] = [:]
 
     enum CodingKeys: String, CodingKey {
         case id, title, subtitle, authors, narrators, series, seriesNumber, genres, genreSource, genreTag
@@ -222,7 +228,7 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         case language, isbn, asin, durationSeconds, pageCount, wordCount, tags, rating, folderPath, needsAttention, isHidden
         case dateAdded, readStatus, dateStarted, dateFinished, appOnlyFields
         case storedCopies = "externalCopies"
-        case editionKind, partsAppearMissing, workKey, editionSuffix, keptOutside
+        case editionKind, partsAppearMissing, workKey, editionSuffix, keptOutside, customValues
     }
 
     /// True when the book is owned somewhere other than as files in the library.
@@ -324,6 +330,9 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         dateStarted = try c.decodeIfPresent(Date.self, forKey: .dateStarted)
         dateFinished = try c.decodeIfPresent(Date.self, forKey: .dateFinished)
         appOnlyFields = try c.decodeIfPresent([MetadataField].self, forKey: .appOnlyFields) ?? []
+        // Text that is no such list counts as no values: what the owner's fields hold must
+        // never make the book itself unreadable.
+        customValues = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .customValues)) ?? [:]
         // A copy this code cannot read (a kind added by a newer version, say) is not
         // listed, and is kept to be written back. Text that is not a list of anything
         // counts as no copies: what a book is owned on must never make the book itself

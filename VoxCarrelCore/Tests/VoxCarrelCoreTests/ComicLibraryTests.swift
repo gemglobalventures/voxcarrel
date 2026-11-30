@@ -288,8 +288,7 @@ import Testing
         let f = try F()
         let ebook = try f.importNew([try f.makeEPUB("dune.epub")], F.meta("Dune", "Frank Herbert"))
         #expect(try f.store.comicBookIds().isEmpty)
-        // No change is made to the catalogue for comics: the last one is still the last.
-        #expect(LibraryStore.migrator.migrations.last == "v27")
+        // No change was made to the catalogue for comics: a comic is a file like any other in it.
         #expect(try book(f, ebook).folderPath == "Frank Herbert/Dune")
     }
     // CL13: for trying real comics by hand. Does nothing unless VOXCARREL_COMIC_SAMPLES

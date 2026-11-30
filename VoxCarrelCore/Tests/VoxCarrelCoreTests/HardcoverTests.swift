@@ -502,9 +502,9 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         #expect(try store.hardcoverTies().isEmpty)
         try store.setHardcoverTracked(true, bookIds: [try #require(book.id)])
         #expect(try store.hardcoverTies().count == 1)
-        // The changes are applied in the order they are written down, and this one is the last of them.
+        // The changes are applied in the order they are written down, each once.
         let names: [String] = LibraryStore.migrator.migrations
-        #expect(names.last == "v27" && Set(names).count == names.count && names.first == "v1")
+        #expect(names.contains("v27") && Set(names).count == names.count && names.first == "v1")
     }
 
     @Test func HC5_aLongLibraryIsReadAPageAtATime() async throws {

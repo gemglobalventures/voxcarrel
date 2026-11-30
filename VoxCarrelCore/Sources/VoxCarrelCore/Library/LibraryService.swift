@@ -879,6 +879,7 @@ public final class LibraryService {
             case .bookNotFound: return "That book is not in the library"
             case .fileNotFound: return "That file is not in the library"
             case .invalidRole: return "A file of that type cannot have that role"
+            case .invalidName: return "It needs a name"
             case .nothingToUndo: return "There is nothing to undo"
             case .undoBlocked(let reason): return "Undo could not put the files back: \(reason)"
             case .rollbackIncomplete(let cause, let stranded):

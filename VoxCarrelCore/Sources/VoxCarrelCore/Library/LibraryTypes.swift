@@ -86,6 +86,9 @@ public struct BookEdit: Sendable {
     /// What the book's folder says after its title to tell it from another edition
     /// (`Book.editionSuffix`). Changing it re-files the book; no file's tags change.
     public var editionSuffix: String?
+    /// The book's values for the owner's own fields, each under its field's number.
+    /// Saved in the catalogue only: none is ever written into a file.
+    public var customValues: [String: JSONValue]
 
     /// Starts from the book's current values, so a caller changes only what it means to.
     public init(book: Book, cover: CoverChange = .keep) {
@@ -97,6 +100,7 @@ public struct BookEdit: Sendable {
         self.rating = book.rating
         self.editionKind = book.editionKind
         self.editionSuffix = book.editionSuffix
+        self.customValues = book.customValues
     }
 }
 
@@ -243,6 +247,8 @@ public enum LibraryError: Error, Equatable {
     case fileNotFound(Int64)
     /// The file's format cannot have that role.
     case invalidRole
+    /// A name was needed and none was given.
+    case invalidName
     case nothingToUndo
     /// Undo could not put files back. Nothing was changed: not the files, not the tags
     /// inside them, not the database. Safe to retry once the obstacle is gone.
