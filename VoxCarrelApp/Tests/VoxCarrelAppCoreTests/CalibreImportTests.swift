@@ -297,6 +297,29 @@ import VoxCarrelFixtures
         #expect(try h.store().books().isEmpty)
     }
 
+    @Test func aCalibreLibrarysFolderGivenByItselfIsReadAsACalibreLibrary() async throws {
+        let h = try await library()
+        let calibre = try twoBooks()
+        // Dropped on the window, or chosen with Import: the review is of calibre's books.
+        await h.model.beginImport([calibre.folder])
+        await h.model.settle()
+        #expect(h.model.review?.calibre != nil && h.model.review?.entries.count == 2)
+        #expect(h.model.review?.calibreNote != nil)
+        h.model.cancelImport()
+
+        // With something else beside it, it is a folder like any other.
+        let other = try makeTempDir()
+        await h.model.beginImport([calibre.folder, other])
+        await h.model.settle()
+        #expect(h.model.review != nil && h.model.review?.calibre == nil)
+        h.model.cancelImport()
+        // A folder inside it is not the library.
+        let inside = try #require(try FileManager.default.contentsOfDirectory(at: calibre.folder, includingPropertiesForKeys: [.isDirectoryKey]).first { $0.hasDirectoryPath })
+        await h.model.beginImport([inside])
+        await h.model.settle()
+        #expect(h.model.review?.calibre == nil)
+    }
+
     @Test func CL6_whatCalibreListsThatIsLeftOutIsCounted() async throws {
         let h = try await library()
         let calibre = try Calibre(in: try makeTempDir())

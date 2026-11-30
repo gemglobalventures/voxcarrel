@@ -6,8 +6,16 @@ extension AppModel {
     /// review is already open.
     ///
     /// Q13: only files and folders are taken; a link (dragged from a browser, say) is not.
+    ///
+    /// A calibre library's own folder, given by itself, is read as a calibre library
+    /// (`beginCalibreImport`), so that its details and its columns come with the books.
     public func beginImport(_ urls: [URL]) async {
-        await beginImport(urls.filter(\.isFileURL), untracked: false)
+        let files = urls.filter(\.isFileURL)
+        if files.count == 1, CalibreLibraryReader.isCalibreLibrary(files[0]) {
+            await beginCalibreImport(files[0])
+            return
+        }
+        await beginImport(files, untracked: false)
     }
 
     /// A26: the app has been asked to open these files and folders, by a drop on its
