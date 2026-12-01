@@ -197,6 +197,16 @@ public final class AppExtensions {
     /// it starts: what keeps the app running with no window uses it to bring one back.
     public var showWindow: (@MainActor () -> Void)?
 
+    /// Asked of each file and each link the app is asked to open from outside, before a
+    /// file is taken as a book to import. True from any means it was that one's to take,
+    /// and it has: the app does nothing more with it.
+    public var opensFromOutside: [@MainActor (URL) -> Bool] = []
+
+    /// Whether something added to the app took this file or link as its own.
+    @MainActor public func took(_ url: URL) -> Bool {
+        opensFromOutside.contains { $0(url) }
+    }
+
     /// Whether anything asks that the app stay running with no window.
     @MainActor public var keepsRunningWithNoWindow: Bool {
         staysOpenWithNoWindow.contains { $0() }

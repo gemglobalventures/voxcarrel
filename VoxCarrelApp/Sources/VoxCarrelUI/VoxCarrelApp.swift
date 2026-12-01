@@ -278,8 +278,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Finder: imported like a drop on the window, which is where the review is shown.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let model = Self.model else { return }
+        // What something added to the app takes as its own is not a book to import.
+        let books = urls.filter { !model.extensions.took($0) }
+        guard !books.isEmpty else { return }
         MainWindow.show()
-        Task { await model.openFiles(urls) }
+        Task { await model.openFiles(books) }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
