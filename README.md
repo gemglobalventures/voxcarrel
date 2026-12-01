@@ -1,6 +1,6 @@
 # VoxCarrel
 
-A native Mac app for managing a personal library of audiobooks and ebooks: a modern replacement for Calibre that treats audiobooks and ebooks as equals, with one entry per book whatever forms you own it in.
+A native Mac app for managing a personal library of audiobooks, ebooks and comics: a modern replacement for Calibre that treats audiobooks and ebooks as equals, with comics and manga beside them, and one entry per book whatever forms you own it in.
 
 VoxCarrel files your books into a tidy folder layout, writes details and covers into the files themselves, and looks books up online. It manages files you already own; it is not a store or a downloader.
 
