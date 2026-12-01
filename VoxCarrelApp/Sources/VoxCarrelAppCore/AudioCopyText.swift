@@ -21,3 +21,14 @@ public enum AudioCopyText {
         return parts.joined(separator: ", ")
     }
 }
+
+/// An ebook copy in a few words, for telling two copies of a book apart: "EPUB",
+/// "MOBI and PDF".
+public enum EbookCopyText {
+    /// The kinds of file, each once, in the order given. Nil for no files.
+    public static func text(formats: [FileFormat]) -> String? {
+        var kinds: [String] = []
+        for format in formats where !kinds.contains(format.rawValue.uppercased()) { kinds.append(format.rawValue.uppercased()) }
+        return kinds.isEmpty ? nil : kinds.joined(separator: " and ")
+    }
+}

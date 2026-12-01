@@ -366,6 +366,8 @@ public struct ImportSeed: Equatable, Sendable {
     public var matchHasPDFEbook = false
     /// What audio that book has, in a few words; nil when none or not worked out.
     public var matchAudioText: String?
+    /// What ebook that book has, by its kinds; nil when it has none.
+    public var matchEbookText: String?
     /// The measured length of the candidate's one audio file; nil when it has none or
     /// several, or the file's length could not be measured.
     public var measuredAudio: MeasuredAudio?
@@ -389,6 +391,7 @@ public struct ImportSeed: Equatable, Sendable {
             matchHasAudio = match.hasAudio
             matchHasPDFEbook = match.hasPDFEbook
             matchAudioText = match.audioText
+            matchEbookText = match.ebookText
         }
     }
 
@@ -397,6 +400,7 @@ public struct ImportSeed: Equatable, Sendable {
         existingMatch.map {
             var match = ImportMatch(book: $0, strength: matchStrength, hasAudio: matchHasAudio, hasPDFEbook: matchHasPDFEbook)
             match.audioText = matchAudioText
+            match.ebookText = matchEbookText
             return match
         }
     }
@@ -414,6 +418,8 @@ public struct ImportMatch: Equatable, Sendable {
     /// What audio the book has, in a few words: "MP3, 3 files, about 64 kbps". Nil
     /// when it has none, or that was not worked out.
     public var audioText: String? = nil
+    /// What ebook the book has, by its kinds: "MOBI", "EPUB and PDF". Nil when it has none.
+    public var ebookText: String? = nil
 
     public init(book: Book, strength: MatchStrength, hasAudio: Bool = false, hasPDFEbook: Bool = false) {
         self.book = book

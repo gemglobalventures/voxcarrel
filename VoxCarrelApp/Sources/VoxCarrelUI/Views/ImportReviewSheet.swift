@@ -454,6 +454,22 @@ private struct EntryDetail: View {
                                 .accessibilityIdentifier("review.replaceAudioText")
                         }
                     }
+                    if entry.offersReplaceEbook {
+                        Toggle(isOn: replacesEbook) {
+                            Text(ImportReview.replaceEbookOffer)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("review.replaceEbook")
+                        if let text = review.replaceEbookText(of: entry.id) {
+                            Text(text)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("review.replaceEbookText")
+                        }
+                    }
                     if entry.offersEdition {
                         Toggle(isOn: asEdition) {
                             Text(ImportReview.editionOffer)
@@ -518,6 +534,14 @@ private struct EntryDetail: View {
         return Binding(
             get: { entry.replacesAudio },
             set: { on in model.updateReview { $0.setReplacesAudio(on, for: id) } })
+    }
+
+    private var replacesEbook: Binding<Bool> {
+        let model = model
+        let id = entry.id
+        return Binding(
+            get: { entry.replacesEbook },
+            set: { on in model.updateReview { $0.setReplacesEbook(on, for: id) } })
     }
 
     private var asEdition: Binding<Bool> {

@@ -42,16 +42,34 @@ extension LibraryService {
         return .success(old)
     }
 
-    /// Takes a book's old audio out of the catalogue and sends it to the Trash, then
-    /// names the book's files afresh. The new audio is already the book's. Nothing is
-    /// thrown: a file that will not go to the Trash stays in the folder, no longer the
-    /// book's, and is found by the library's check.
-    func retireAudio(_ old: [BookFile], ofBook bookId: Int64) {
+    /// The ebook files a book has that the candidate's ebook would replace, or why it
+    /// will not. Nothing is asked of the new copy but that it has an ebook: which of
+    /// two ebooks is the better is the owner's to say, and the old one goes to the
+    /// Trash, where it can be had back.
+    func ebookToRetire(ofBook bookId: Int64, for candidate: CandidateBook) -> Result<[BookFile], SwapRefusal> {
+        guard let book = try? store.book(id: bookId) else {
+            return .failure(SwapRefusal(reason: "The book this is a better copy of is no longer in the library"))
+        }
+        guard candidate.files.contains(where: { $0.role == .ebook }) else {
+            return .failure(SwapRefusal(reason: "This copy has no ebook to put in place of that book's"))
+        }
+        let old = ((try? store.files(bookId: bookId)) ?? []).filter { $0.role == .ebook }
+        guard !old.isEmpty, book.folderPath != nil, !book.keptOutside else {
+            return .failure(SwapRefusal(reason: "\"\(book.title)\" has no ebook filed in the library to replace"))
+        }
+        return .success(old)
+    }
+
+    /// Takes a book's old audio, or its old ebook, out of the catalogue and sends it to
+    /// the Trash, then names the book's files afresh. The new files are already the
+    /// book's. Nothing is thrown: a file that will not go to the Trash stays in the
+    /// folder, no longer the book's, and is found by the library's check.
+    func retire(_ old: [BookFile], role: FileRole, ofBook bookId: Int64) {
         guard let book = try? store.book(id: bookId), let rows = try? store.files(bookId: bookId) else { return }
-        // Files added to a book come after the files of their kind that it had: the
-        // audio it had is the first so many of its audio files now, whatever they have
-        // been renamed to beside the new ones.
-        let audio = rows.filter { $0.role == .audio }.sorted { $0.position < $1.position }
+        // Files added to a book come after the files of their kind that it had: what
+        // it had is the first so many of its files of that kind now, whatever they
+        // have been renamed to beside the new ones.
+        let audio = rows.filter { $0.role == role }.sorted { $0.position < $1.position }
         guard audio.count > old.count else { return }
         let retired = Array(audio.prefix(old.count))
         let retiredIds = Set(retired.compactMap(\.id))
@@ -63,7 +81,13 @@ extension LibraryService {
         }
         let files = workingFiles(for: kept)
         var updated = book
-        updated.durationSeconds = Self.totalDuration(files) ?? book.durationSeconds
+        if role == .audio {
+            updated.durationSeconds = Self.totalDuration(files) ?? book.durationSeconds
+        } else {
+            // The words are counted again, from the ebook it has now.
+            updated.wordCount = nil
+            wordCountPassedOver.remove(bookId)
+        }
         do {
             var change = LibraryChange()
             change.writes = [.init(book: updated, files: kept)]
@@ -75,7 +99,7 @@ extension LibraryService {
             return
         }
         for url in oldURLs where FileManager.default.fileExists(atPath: url.path) { try? trashItem(url) }
-        // Named as the one audiobook they now are, not as parts beside what is gone.
+        // Named as the files they now are, not as parts or copies beside what is gone.
         if let current = try? store.book(id: bookId) {
             forcedWrites = [bookId]
             defer { forcedWrites = [] }

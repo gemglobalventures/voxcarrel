@@ -65,6 +65,18 @@ public struct ImportReview: Equatable, Sendable {
         public var offersReplaceAudio: Bool {
             isAddedToExisting && matchHasAudio && !matchHasNoFiles && candidate.files.contains { $0.role == .audio }
         }
+        /// What ebook the matched book has, by its kinds; nil when it has none.
+        var matchEbookText: String?
+        /// The owner's word that this copy's ebook is to take the place of the ebook
+        /// the matched book has. Only meaningful while `offersReplaceEbook`.
+        public var replacesEbook = false
+
+        /// Whether the entry's ebook can take the place of the matched book's: it is
+        /// being added to that book, and both have an ebook. Without this the new
+        /// ebook would be kept beside the old.
+        public var offersReplaceEbook: Bool {
+            isAddedToExisting && matchEbookText != nil && !matchHasNoFiles && candidate.files.contains { $0.role == .ebook }
+        }
         /// IH2: what the owner set the switch to by hand, by the id of the library book
         /// it was offered for.
         var switchChoices: [Int64: Bool] = [:]
@@ -369,6 +381,7 @@ public struct ImportReview: Equatable, Sendable {
                 matchStrength: seed.matchStrength, matchHasAudio: seed.matchHasAudio,
                 matchHasPDFEbook: seed.matchHasPDFEbook, guessNotes: seed.candidate.guessNotes)
             entry.matchAudioText = seed.matchAudioText
+            entry.matchEbookText = seed.matchEbookText
             // IH3
             entry.applyRoleGuess()
             return entry
@@ -593,6 +606,7 @@ public struct ImportReview: Equatable, Sendable {
         entry.matchStrength = match?.strength ?? .sure
         entry.matchHasAudio = match?.hasAudio ?? false
         entry.matchAudioText = match?.audioText
+        entry.matchEbookText = match?.ebookText
         entry.matchHasPDFEbook = match?.hasPDFEbook ?? false
         if let now = match?.book.id {
             entry.addToExisting = entry.switchChoices[now] ?? Entry.startsAdded(entry.matchStrength)
@@ -686,7 +700,12 @@ public struct ImportReview: Equatable, Sendable {
         return entries.filter { $0.included && !isJoinedToEarlier($0.id) }.map { entry in
             var target = ImportTarget.newBook
             if entry.isAddedToExisting, let bookId = entry.existingMatch?.id {
-                target = entry.replacesAudio && entry.offersReplaceAudio ? .replacingAudio(of: bookId) : .existing(bookId: bookId)
+                switch (entry.replacesAudio && entry.offersReplaceAudio, entry.replacesEbook && entry.offersReplaceEbook) {
+                case (true, true): target = .replacingAudioAndEbook(of: bookId)
+                case (true, false): target = .replacingAudio(of: bookId)
+                case (false, true): target = .replacingEbook(of: bookId)
+                case (false, false): target = .existing(bookId: bookId)
+                }
             } else if entry.isImportedAsEdition, let bookId = entry.existingMatch?.id {
                 target = .edition(of: bookId)
             }

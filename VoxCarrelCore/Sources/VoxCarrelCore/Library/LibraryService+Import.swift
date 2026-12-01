@@ -22,7 +22,7 @@ extension LibraryService {
         }
         var seen = Set<String>()
         // For each book whose audio is being replaced in this call, the audio it had.
-        var retiring: [Int64: [BookFile]] = [:]
+        var retiring: [Int64: [(role: FileRole, old: [BookFile])]] = [:]
         // For each book that gains another edition in this call, the work the two are of.
         var editionKeys: [Int64: String] = [:]
         // Which book has which folder, kept up to date as this call files and moves
@@ -70,23 +70,30 @@ extension LibraryService {
                         kind: BookKind(of: item.candidate.files))
                 }
                 return result
-            case .replacingAudio(let bookId):
+            case .replacingAudio, .replacingEbook, .replacingAudioAndEbook:
+                guard let (bookId, roles) = item.target.replacement else { return .failed("The book was not saved") }
                 guard !targets.contains(bookId) else {
                     return .failed("Another item of this import already adds files to that book")
                 }
                 // What is to be retired is settled before anything is added.
-                switch audioToRetire(ofBook: bookId, for: item.candidate) {
-                case .failure(let refusal): return .failed(refusal.reason)
-                case .success(let old):
-                    let result = prepareExistingBook(
-                        item, bookId: bookId, options: options, pattern: pattern, owners: &folderOwners,
-                        into: &operation)
-                    if case .imported = result {
-                        targets.insert(bookId)
-                        retiring[bookId] = old
+                var old: [(role: FileRole, old: [BookFile])] = []
+                for role in roles {
+                    let answer = role == .audio
+                        ? audioToRetire(ofBook: bookId, for: item.candidate)
+                        : ebookToRetire(ofBook: bookId, for: item.candidate)
+                    switch answer {
+                    case .failure(let refusal): return .failed(refusal.reason)
+                    case .success(let files): old.append((role, files))
                     }
-                    return result
                 }
+                let result = prepareExistingBook(
+                    item, bookId: bookId, options: options, pattern: pattern, owners: &folderOwners,
+                    into: &operation)
+                if case .imported = result {
+                    targets.insert(bookId)
+                    retiring[bookId] = old
+                }
+                return result
             case .existing(let bookId):
                 guard !targets.contains(bookId) else {
                     return .failed("Another item of this import already adds files to that book")
@@ -114,7 +121,9 @@ extension LibraryService {
 
         let books = try commit(operation, label: count == 1 ? "Import 1 book" : "Import \(count) books")
         // The new audio is in: the audio it replaces is retired, book by book.
-        for (bookId, old) in retiring.sorted(by: { $0.key < $1.key }) { retireAudio(old, ofBook: bookId) }
+        for (bookId, kinds) in retiring.sorted(by: { $0.key < $1.key }) {
+            for kind in kinds { retire(kind.old, role: kind.role, ofBook: bookId) }
+        }
         // The books that gained an edition are tied to it, and where they share its
         // title their folders are named to tell them apart: an operation of its own,
         // undone by itself.

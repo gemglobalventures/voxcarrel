@@ -934,6 +934,7 @@ public actor LibraryWorker {
         let audio = files.filter { $0.role == .audio }
         found.audioText = AudioCopyText.text(
             formats: audio.map(\.format), urls: audio.map { store.url(for: $0) }, seconds: match.book.durationSeconds)
+        found.ebookText = EbookCopyText.text(formats: files.filter { $0.role == .ebook }.map(\.format))
         return found
     }
 

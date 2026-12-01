@@ -173,6 +173,29 @@ extension ImportReview {
         return lines.joined(separator: " ")
     }
 
+    /// The owner's choice to put an entry's ebook in place of the ebook its match has.
+    public mutating func setReplacesEbook(_ on: Bool, for id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[index].replacesEbook = on
+    }
+
+    public static let replaceEbookOffer = "Replace the ebook that book has with this copy"
+
+    /// What is said under that switch: the two copies side by side, and what happens
+    /// to the old one. Nil when the switch is not offered.
+    public func replaceEbookText(of id: UUID) -> String? {
+        guard let entry = entry(id), entry.offersReplaceEbook else { return nil }
+        let mine = EbookCopyText.text(formats: entry.candidate.files.filter { $0.role == .ebook }.compactMap { FileFormat(url: $0.url) })
+        var lines: [String] = []
+        if let has = entry.matchEbookText { lines.append("It has: \(has).") }
+        if let mine { lines.append("This copy: \(mine).") }
+        lines.append(
+            entry.replacesEbook
+                ? "The ebook it has goes to the Trash once this copy is in. Its highlights, series, tags and read status stay. This cannot be undone here."
+                : "Left off, this copy's ebook is kept in that book beside the ebook it has.")
+        return lines.joined(separator: " ")
+    }
+
     public static let editionOffer =
         "Keep it as another edition of that book (another language, another narrator, or a dramatisation)"
 

@@ -27,6 +27,23 @@ public enum ImportTarget: Equatable, Sendable {
     /// its highlights, series, tags and read status; its other files are untouched.
     /// The audio it had goes to the Trash once the new audio is safely in.
     case replacingAudio(of: Int64)
+    /// The same for the book's ebook: the candidate's ebook takes the place of the
+    /// ebook files that book has (an EPUB where there was a MOBI, or a better copy of
+    /// the same kind). Its audio and its other files are untouched.
+    case replacingEbook(of: Int64)
+    /// Both at once, for a copy that brings better audio and a better ebook.
+    case replacingAudioAndEbook(of: Int64)
+
+    /// The book whose files the candidate replaces and which kinds of them; nil for a
+    /// target that replaces nothing.
+    var replacement: (bookId: Int64, roles: [FileRole])? {
+        switch self {
+        case .replacingAudio(let id): (id, [.audio])
+        case .replacingEbook(let id): (id, [.ebook])
+        case .replacingAudioAndEbook(let id): (id, [.audio, .ebook])
+        case .newBook, .existing, .edition: nil
+        }
+    }
 }
 
 /// One reviewed candidate, ready to import.
