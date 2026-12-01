@@ -89,7 +89,14 @@ extension LibraryService {
             guard let series = bySeries[key], series.books.contains(where: { $0.readStatus == .finished }) else { continue }
             let completeness = try seriesCompleteness(forSeries: series.name)
             let missing = (completeness?.missing ?? []).filter { !$0.isHidden }.map { (entry: $0, place: $0.entry.sort) }
-            if let next = UpNextRules.next(among: series.books, missing: missing, link: completeness?.link) {
+            // A comic's collected volumes are a row of their own beside its issues. What
+            // the library lacks is known by plain numbers, so it belongs with the issues.
+            let volumes = series.books.filter(UpNextRules.isVolume)
+            let others = series.books.filter { !UpNextRules.isVolume($0) }
+            if let next = UpNextRules.next(among: others, missing: missing, link: completeness?.link) {
+                list.nextInSeries.append(next)
+            }
+            if let next = UpNextRules.next(among: volumes, missing: [], link: nil) {
                 list.nextInSeries.append(next)
             }
         }

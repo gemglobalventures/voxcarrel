@@ -135,6 +135,9 @@ import Testing
     @Test func SH6_aPlaceInASeriesIsItsNumber() {
         #expect(UpNextRules.place("3") == 3 && UpNextRules.place(" 2.5 ") == 2.5 && UpNextRules.place("1-3") == 1)
         #expect(UpNextRules.place(nil) == nil && UpNextRules.place("") == nil && UpNextRules.place("Prequel") == nil)
+        // A collected volume's number, kept as "v2", is its place among the volumes.
+        #expect(UpNextRules.place("v2") == 2 && UpNextRules.place("V10") == 10 && UpNextRules.place("v2.5") == 2.5)
+        #expect(UpNextRules.place("vol") == nil)
     }
 
     @Test func SH7_upNextIsWhatIsBeingReadThenTheNextOfEachSeriesBegunThenWhatWasPutThere() throws {
@@ -211,5 +214,28 @@ import Testing
         _ = try add(f, "Earlier", series: "Late Start", number: "1")
         _ = try add(f, "Later", series: "Late Start", number: "2", status: .finished)
         #expect(try f.service.upNext().nextInSeries.isEmpty)
+    }
+
+    @Test func SH10_aSeriesKeptAsVolumesHasItsNextVolumeAndItsIssuesAreARowOfTheirOwn() throws {
+        let f = try F()
+        // A manga kept as volumes, out of order in the library.
+        _ = try add(f, "Tide Vol. 10", series: "Tide", number: "v10")
+        _ = try add(f, "Tide Vol. 1", series: "Tide", number: "v1", status: .finished)
+        _ = try add(f, "Tide Vol. 2", series: "Tide", number: "v2")
+        var next = try f.service.upNext().nextInSeries
+        #expect(next.count == 1)
+        if case .book(let book)? = next.first { #expect(book.title == "Tide Vol. 2") } else { Issue.record("no next volume") }
+
+        // A comic with both: finishing volume 1 says nothing of the issues, and the other way about.
+        _ = try add(f, "Wake Vol. 1", series: "Wake", number: "v1", status: .finished)
+        _ = try add(f, "Wake Vol. 2", series: "Wake", number: "v2")
+        let issueOne = try add(f, "Wake #1", series: "Wake", number: "1")
+        _ = try add(f, "Wake #2", series: "Wake", number: "2")
+        next = try f.service.upNext().nextInSeries
+        let titles = { (items: [UpNextItem]) in items.compactMap { item -> String? in if case .book(let book) = item { return book.title } else { return nil } } }
+        #expect(titles(next) == ["Tide Vol. 2", "Wake Vol. 2"])
+        try f.service.setReadStatus(.finished, for: [issueOne])
+        next = try f.service.upNext().nextInSeries
+        #expect(titles(next) == ["Tide Vol. 2", "Wake #2", "Wake Vol. 2"])
     }
 }
