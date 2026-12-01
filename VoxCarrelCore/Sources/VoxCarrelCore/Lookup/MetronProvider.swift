@@ -34,7 +34,31 @@ public struct MetronProvider: LookupProvider {
         if found.isEmpty, comic.yearBegan != nil || comic.volume != nil {
             found = try await issues(matching: Array(items.prefix(comic.number?.nonBlank == nil ? 1 : 2)))
         }
-        return Self.namedFirst(found, series: comic.series).prefix(limit).compactMap(Self.candidate(fromListed:))
+        let ofTheKind = Self.kindFirst(found, collected: comic.isCollected)
+        return Self.namedFirst(ofTheKind, series: comic.series).prefix(limit).compactMap(Self.candidate(fromListed:))
+    }
+
+    /// Metron keeps a comic's single issues and its collected volumes as series of one
+    /// name, and tells them apart in what it calls each issue: "Saga (2012) #1" and
+    /// "Saga TPB (2012) #1". Those of the kind asked for are put first, each side
+    /// keeping Metron's order: a volume's lookup offers the trade before the issue of
+    /// the same number, and an issue's the issue.
+    static func kindFirst(_ items: [[String: Any]], collected: Bool) -> [[String: Any]] {
+        func isOfTheKind(_ item: [String: Any]) -> Bool { saysCollected(item) == collected }
+        return items.filter(isOfTheKind) + items.filter { !isOfTheKind($0) }
+    }
+
+    /// Whether what Metron calls an issue marks it as a collected volume: the words
+    /// between its series' name and the year, "TPB", "HC" and the like. The name is
+    /// left out of the reading, so that a series called "Trade Wars" is not one.
+    static func saysCollected(_ item: [String: Any]) -> Bool {
+        guard var label = (item["issue"] as? String)?.lowercased() else { return false }
+        if let name = ((item["series"] as? [String: Any])?["name"] as? String)?.lowercased(), label.hasPrefix(name) {
+            label.removeFirst(name.count)
+        }
+        var info = ComicInfo()
+        info.format = label.prefix { $0 != "(" && $0 != "#" }.trimmingCharacters(in: .whitespaces)
+        return info.isCollected
     }
 
     /// Metron answers with every series whose name has the words in it, in the order of

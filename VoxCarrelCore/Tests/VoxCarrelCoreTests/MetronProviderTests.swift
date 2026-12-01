@@ -199,4 +199,25 @@ import Testing
         // The rest stay in Metron's own order.
         #expect(found.dropFirst(2).map(\.id) == (1...10).map { "metron:\($0)" })
     }
+
+    // MT10: seen for real on 2026-12-01. Metron lists a comic's single issues and its
+    // trades as series of one name; only what it calls each issue tells them apart.
+    @Test func aVolumesLookupOffersTheTradeFirstAndAnIssuesTheIssue() async throws {
+        let list = """
+            {"count": 4, "results": [
+              {"id": 1, "series": {"id": 9, "name": "Doug Wildey's Rio: The Complete Saga", "volume": 1, "year_began": 2012}, "number": "1", "issue": "Doug Wildey's Rio: The Complete Saga HC (2012) #1", "cover_date": "2012-06-01"},
+              {"id": 7997, "series": {"id": 916, "name": "Saga", "volume": 1, "year_began": 2012}, "number": "1", "issue": "Saga (2012) #1", "cover_date": "2012-03-01"},
+              {"id": 52773, "series": {"id": 3892, "name": "Saga", "volume": 1, "year_began": 2012}, "number": "1", "issue": "Saga TPB (2012) #1", "cover_date": "2012-10-01"},
+              {"id": 4, "series": {"id": 5, "name": "Trade Wars", "volume": 1, "year_began": 2012}, "number": "1", "issue": "Trade Wars (2012) #1", "cover_date": "2012-01-01"}
+            ]}
+            """
+        let http = FakeHTTP(data: Data(list.utf8))
+        let volume = try await MetronProvider(http: http, token: "t").search(Self.query("Saga (2012)", "v1"))
+        #expect(volume.map(\.id) == ["metron:52773", "metron:7997", "metron:1", "metron:4"])
+        let issue = try await MetronProvider(http: http, token: "t").search(Self.query("Saga (2012)", "1"))
+        #expect(issue.map(\.id) == ["metron:7997", "metron:52773", "metron:4", "metron:1"])
+        // A series whose own name has such a word in it is not taken for a collected one.
+        let items = try #require((try JSONSerialization.jsonObject(with: Data(list.utf8)) as? [String: Any])?["results"] as? [[String: Any]])
+        #expect(items.map(MetronProvider.saysCollected) == [true, false, true, false])
+    }
 }
