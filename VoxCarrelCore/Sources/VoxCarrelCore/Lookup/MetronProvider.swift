@@ -34,7 +34,19 @@ public struct MetronProvider: LookupProvider {
         if found.isEmpty, comic.yearBegan != nil || comic.volume != nil {
             found = try await issues(matching: Array(items.prefix(comic.number?.nonBlank == nil ? 1 : 2)))
         }
-        return found.prefix(limit).compactMap(Self.candidate(fromListed:))
+        return Self.namedFirst(found, series: comic.series).prefix(limit).compactMap(Self.candidate(fromListed:))
+    }
+
+    /// Metron answers with every series whose name has the words in it, in the order of
+    /// their names: asked for "Saga", it lists the Clone Saga and twenty others before
+    /// Saga itself. So the series of that very name are put first, each side keeping
+    /// Metron's order, before the list is cut to its length.
+    static func namedFirst(_ items: [[String: Any]], series: String) -> [[String: Any]] {
+        let wanted = series.lookupTrimmed.lowercased()
+        func isNamed(_ item: [String: Any]) -> Bool {
+            ((item["series"] as? [String: Any])?["name"] as? String)?.lookupTrimmed.lowercased() == wanted
+        }
+        return items.filter(isNamed) + items.filter { !isNamed($0) }
     }
 
     public func details(for candidate: LookupCandidate) async throws -> LookupCandidate {

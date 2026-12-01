@@ -183,4 +183,20 @@ import Testing
         #expect(none.sources.isEmpty)
         #expect(LookupService.coverHosts.contains("static.metron.cloud"))
     }
+
+    // MT9: seen for real on 2026-12-01. Asked for "Saga" #1, Metron listed 34 issues in
+    // the order of their series' names, Saga itself 23rd and 24th: past the length kept.
+    @Test func theSeriesOfThatVeryNameComeFirstHoweverManyOthersHaveTheWordInTheirs() async throws {
+        func listed(_ id: Int, _ name: String, _ year: Int) -> String {
+            #"{"id": \#(id), "series": {"id": \#(id), "name": "\#(name)", "volume": 1, "year_began": \#(year)}, "number": "1", "issue": "\#(name) (\#(year)) #1", "cover_date": "\#(year)-03-01"}"#
+        }
+        let others = (1...20).map { listed($0, "Annihilation Saga \($0)", 2007) }
+        let all = others + [listed(500, "Saga", 2012), listed(501, "saga ", 2024), listed(600, "Saga of the Swamp Thing", 1982)]
+        let http = FakeHTTP(data: Data(#"{"count": 23, "results": [\#(all.joined(separator: ","))]}"#.utf8))
+        let found = try await MetronProvider(http: http, token: "t", limit: 12).search(Self.query("Saga", "1"))
+        #expect(found.count == 12)
+        #expect(found.prefix(2).map(\.id) == ["metron:500", "metron:501"])
+        // The rest stay in Metron's own order.
+        #expect(found.dropFirst(2).map(\.id) == (1...10).map { "metron:\($0)" })
+    }
 }
