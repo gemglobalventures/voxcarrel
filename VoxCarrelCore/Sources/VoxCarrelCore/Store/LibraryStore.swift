@@ -1394,6 +1394,14 @@ extension LibraryStore {
         }
     }
 
+    /// The series that have a list stored, by what says which series each is, in the
+    /// order of their names.
+    func seriesListKeys() throws -> [String] {
+        try dbQueue.read { db in
+            try String.fetchAll(db, sql: "SELECT seriesKey FROM seriesLink ORDER BY seriesKey COLLATE NOCASE, id")
+        }
+    }
+
     /// Stores a series' link and entries in place of any it had, in one transaction.
     /// An entry is stored hidden when `staysHidden` says so of it and an entry that was
     /// hidden before, given the link that entry was stored under. Links no book uses

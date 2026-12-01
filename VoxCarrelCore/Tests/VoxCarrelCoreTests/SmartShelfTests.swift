@@ -238,4 +238,36 @@ import Testing
         next = try f.service.upNext().nextInSeries
         #expect(titles(next) == ["Tide Vol. 2", "Wake #2", "Wake Vol. 2"])
     }
+
+    @Test func SH11_theBooksCheckedSeriesLackAreOneListSeriesBySeriesWithoutTheHiddenOnes() throws {
+        let f = try F()
+        // Nothing has been checked: nothing is known to be missing.
+        _ = try add(f, "Loose", series: "Unchecked", number: "1")
+        #expect(try f.service.missingFromSeries().isEmpty)
+
+        _ = try add(f, "The Hunt for Red October", series: "Jack Ryan", number: "1") { $0.asin = "B000000001" }
+        _ = try add(f, "Clear and Present Danger", series: "Jack Ryan", number: "4") { $0.asin = "B000000004" }
+        try f.service.saveSeriesList(SeriesStoreTests.list(SeriesStoreTests.four), forSeries: "Jack Ryan", now: now)
+        let hidden = try add(f, "First Light", series: "Aurora", number: "1") { $0.asin = "B0AURORA01" }
+        try f.service.saveSeriesList(
+            SeriesStoreTests.list(
+                [SeriesStoreTests.edition("B0AURORA01", "First Light", "1"), SeriesStoreTests.edition("B0AURORA02", "Second Dawn", "2")],
+                id: "B0SERIES02", title: "Aurora"),
+            forSeries: "Aurora", now: now)
+
+        // Series by name, each in its own order.
+        var missing = try f.service.missingFromSeries()
+        #expect(missing.map(\.entry.entry.preferred.title) == ["Second Dawn", "Patriot Games", "The Cardinal of the Kremlin"])
+        #expect(missing.map(\.link.seriesName) == ["Aurora", "Jack Ryan", "Jack Ryan"])
+
+        // One the owner has hidden is left out.
+        try f.service.setMissingEntry(id: try #require(missing.last).entry.id, hidden: true)
+        missing = try f.service.missingFromSeries()
+        #expect(missing.map(\.entry.entry.preferred.title) == ["Second Dawn", "Patriot Games"])
+
+        // A series whose every book is hidden is not named to someone who sees no hidden books.
+        try f.store.setHidden(true, bookIds: [hidden])
+        let seen = try BookScope.visible { try f.service.missingFromSeries() }
+        #expect(seen.map(\.link.seriesName) == ["Jack Ryan"])
+    }
 }

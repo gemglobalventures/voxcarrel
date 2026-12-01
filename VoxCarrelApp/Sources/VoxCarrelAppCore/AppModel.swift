@@ -955,7 +955,7 @@ public final class AppModel {
             guard newValue != storedShowsHiddenMissing else { return }
             storedShowsHiddenMissing = newValue
             // Up Next never has a hidden book, and its missing rows are not a series' own.
-            guard shown.item != .upNext else { return }
+            guard shown.item != .upNext, shown.item != .missingFromSeries else { return }
             let books = ShownBooks(rows: rows.filter { !$0.isMissing }, series: shownSeries)
             let all = withMissingRows(books, search: shown.search)
             rows = storedSort.sorted(all, showing: shown.item)

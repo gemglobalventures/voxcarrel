@@ -30,6 +30,10 @@ public enum SidebarItem: Hashable, Sendable {
     /// Always in the sidebar, and not one of `fixed`: its lines are in an order of
     /// their own, and some stand for books the library does not have.
     case upNext
+    /// The books the library lacks of every series that has been checked, in one
+    /// list. Shown only while there is one (`AppModel.showsMissingFromSeries`), and
+    /// not one of `fixed`: none of its lines is a book of the library.
+    case missingFromSeries
     /// The books a smart shelf holds now, by the shelf's id.
     case shelf(Int64)
     /// The books that have arrived in the watch folders and wait to be reviewed. Shown
@@ -280,6 +284,8 @@ public struct SidebarData: Equatable, Sendable {
     public var shelfCounts: [Int64: Int] = [:]
     /// How many lines Up Next has, those for books the library does not have included.
     public var upNextCount = 0
+    /// How many books the checked series' lists say the library lacks, hidden ones left out.
+    public var missingFromSeriesCount = 0
     /// The books that were put on Up Next by hand.
     public var upNextQueued: Set<Int64> = []
     /// Every tag a book has, sorted ignoring case.

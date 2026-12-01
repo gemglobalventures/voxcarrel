@@ -45,6 +45,29 @@ private let seriesName = "Tidewater Chronicles"
         return h
     }
 
+    /// The books a checked series lacks are one list in the sidebar, there only while
+    /// there is one, each line a missing row that can be hidden as in its series.
+    @Test func SH13_theBooksSeriesLackAreAListOfTheirOwn() async throws {
+        let plain = try await Harness.demo()
+        #expect(!plain.model.showsMissingFromSeries && plain.model.missingFromSeriesCount == 0)
+
+        let h = try await withMissingNext()
+        #expect(h.model.showsMissingFromSeries && h.model.missingFromSeriesCount == 2)
+        await show(.missingFromSeries, h)
+        #expect(h.titles == ["The Glass Tide", "Lantern Reef"])
+        #expect(h.model.rows.map(\.isMissing) == [true, true])
+        #expect(h.model.title(of: .missingFromSeries) == "Missing from Series")
+        let reef = try missingRow(h, "Lantern Reef")
+        #expect(reef.seriesText == "Tidewater Chronicles #5")
+        // Searched by a word of the series' name or of a title.
+        h.model.searchText = "lantern"
+        await h.model.settle()
+        #expect(h.titles == ["Lantern Reef"])
+        h.model.searchText = ""
+        await h.model.settle()
+        #expect(strays(h).isEmpty)
+    }
+
     private func show(_ item: SidebarItem, _ h: Harness) async {
         h.model.sidebarSelection = item
         await h.model.settle()

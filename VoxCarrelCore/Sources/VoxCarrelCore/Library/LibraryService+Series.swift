@@ -176,6 +176,22 @@ extension LibraryService {
     /// An entry whose title is the title of an entry the library has (an edition with
     /// no number, listed beside the numbered one) is the same book again: it is not
     /// missing, and is not counted.
+    /// The books the library lacks of every series that has been checked, in one list:
+    /// series by name, each series' books in its own order, those the owner has hidden
+    /// left out. Only what a list says is missing is here: a series that was never
+    /// checked has nothing known to be missing. A series none of whose books is to be
+    /// seen (all of them hidden) is left out, so that its name is not given away.
+    public func missingFromSeries() throws -> [(entry: MissingEntry, link: SeriesLink)] {
+        var all: [(entry: MissingEntry, link: SeriesLink)] = []
+        for key in try store.seriesListKeys() {
+            guard !(try librarySeriesBooks(named: key)).isEmpty,
+                  let completeness = try seriesCompleteness(forSeries: key)
+            else { continue }
+            for entry in completeness.missing where !entry.isHidden { all.append((entry, completeness.link)) }
+        }
+        return all
+    }
+
     public func seriesCompleteness(forSeries name: String) throws -> SeriesCompleteness? {
         guard let stored = try store.seriesList(key: name),
               let audibleStore = AudibleStore(rawValue: stored.link.store)

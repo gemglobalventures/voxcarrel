@@ -24,6 +24,11 @@ extension AppModel {
         sidebar.upNextCount
     }
 
+    /// How many books the checked series lack, and whether the list of them is shown
+    /// in the sidebar: only while there is one.
+    public var missingFromSeriesCount: Int { sidebar.missingFromSeriesCount }
+    public var showsMissingFromSeries: Bool { missingFromSeriesCount > 0 || sidebarSelection == .missingFromSeries }
+
     // MARK: Adding to Up Next by hand
 
     public var addToUpNextTitle: String { "Add to Up Next" }

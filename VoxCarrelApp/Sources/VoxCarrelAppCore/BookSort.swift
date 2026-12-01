@@ -69,6 +69,8 @@ public struct BookSort: Equatable, Sendable {
     public func sorted(_ rows: [BookRow], showing item: SidebarItem? = nil) -> [BookRow] {
         // Up Next has an order of its own, whatever the sort.
         if case .upNext? = item { return rows }
+        // The books series lack are listed series by series, each in its own order.
+        if case .missingFromSeries? = item { return rows }
         if key == .title, fieldKey == nil, case .browse(.series, _)? = item {
             var inSeriesOrder = self
             inSeriesOrder.bySeriesNumber = true

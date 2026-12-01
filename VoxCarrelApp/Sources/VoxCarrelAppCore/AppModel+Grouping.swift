@@ -35,7 +35,7 @@ extension AppModel {
         switch item {
         // Up Next is a list in its own order: a group would take its books out of it.
         // A check of the library's tidiness lists books one by one: each is a finding.
-        case .browse(.series, _), .inbox, .upNext, .tidy: false
+        case .browse(.series, _), .inbox, .upNext, .missingFromSeries, .tidy: false
         default: search.trimmed.isEmpty
         }
     }

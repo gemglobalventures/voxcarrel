@@ -34,6 +34,13 @@ struct SidebarView: View {
                             .badge(model.upNextCount)
                             .tag(SidebarItem.upNext)
                             .accessibilityIdentifier("sidebar.upNext")
+                        // Only while a checked series lacks a book.
+                        if model.showsMissingFromSeries {
+                            Label(model.title(of: .missingFromSeries), systemImage: SidebarItem.missingFromSeries.symbol)
+                                .badge(Text("\(model.missingFromSeriesCount)"))
+                                .tag(SidebarItem.missingFromSeries)
+                                .accessibilityIdentifier("sidebar.missingFromSeries")
+                        }
                         // Under it, only while some book has a highlight.
                         if model.showsHighlights {
                             Label(model.title(of: .highlights), systemImage: SidebarItem.highlights.symbol)

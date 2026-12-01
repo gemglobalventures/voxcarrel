@@ -185,6 +185,7 @@ public actor LibraryWorker {
 
     private func readRows(for item: SidebarItem, search: String) throws -> [BookRow] {
         if item == .upNext { return try upNextRows(search: search).rows }
+        if item == .missingFromSeries { return try missingFromSeriesRows(search: search).rows }
         let isSearching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         var books: [Book]
         if isSearching, item == .allBooks {
@@ -245,6 +246,10 @@ public actor LibraryWorker {
             shown.highlightCounts = try store.highlightCounts()
             return shown
         }
+        if item == .missingFromSeries {
+            let missing = try missingFromSeriesRows(search: search)
+            return ShownBooks(rows: missing.rows, series: nil, missingLinks: missing.links)
+        }
         let rows = try readRows(for: item, search: search)
         var shown = ShownBooks(rows: rows, series: nil)
         // In the Hidden list, the counts of its own books and of no others.
@@ -257,6 +262,23 @@ public actor LibraryWorker {
             name: name, completeness: try service.seriesCompleteness(forSeries: name),
             bookIds: Set(books.map(\.id)))
         return shown
+    }
+
+    /// The books the checked series lack, each as a missing row with the series it is
+    /// missing from, narrowed to those whose title, author or series contains `search`
+    /// when it is not blank.
+    private func missingFromSeriesRows(search: String) throws -> (rows: [BookRow], links: [Int64: SeriesLink]) {
+        let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        var rows: [BookRow] = []
+        var links: [Int64: SeriesLink] = [:]
+        for (entry, link) in try service.missingFromSeries() {
+            let row = SeriesRows.row(for: entry, link: link)
+            let words = [row.book.title, link.seriesName] + row.book.authors
+            guard text.isEmpty || words.contains(where: { $0.localizedCaseInsensitiveContains(text) }) else { continue }
+            rows.append(row)
+            links[row.id] = link
+        }
+        return (rows, links)
     }
 
     /// The lines of Up Next in the list's own order, narrowed to those that match
@@ -341,6 +363,7 @@ public actor LibraryWorker {
         data.shelves = try service.smartShelves()
         data.shelfCounts = try service.bookCounts(on: data.shelves)
         data.upNextCount = try service.upNext().items.count
+        data.missingFromSeriesCount = try service.missingFromSeries().count
         data.upNextQueued = Set(try store.upNextIds())
         data.tags = Set(try store.allTags().compactMap(\.trimmedOrNil))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -738,6 +761,8 @@ public actor LibraryWorker {
                 if case .book(let book) = item { return book }
                 return nil
             }
+        // None of its lines is a book of the library.
+        case .missingFromSeries: []
         // A shelf that is gone holds nothing.
         case .shelf(let id):
             try service.smartShelves().first { $0.id == id }.map { try service.books(on: $0) } ?? []
