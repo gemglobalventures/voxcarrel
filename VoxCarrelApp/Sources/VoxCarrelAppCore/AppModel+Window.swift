@@ -67,7 +67,7 @@ extension AppModel {
         case .inbox: "Inbox"
         case .hidden: "Hidden"
         case .upNext: "Up Next"
-        case .missingFromSeries: "Missing from Series"
+        case .missingFromSeries: "Missing Books"
         case .shelf(let id): sidebar.shelves.first { $0.id == id }?.name ?? "Shelf"
         case .tidy(let check): check.title
         }
@@ -81,6 +81,10 @@ extension AppModel {
     /// How many books are shown: "128 books".
     public var windowSubtitle: String {
         if sidebarSelection == .inbox { return inboxSubtitle }
+        // None of these lines is a book of the library: they are counted as what they are.
+        if sidebarSelection == .missingFromSeries {
+            return rows.count == 1 ? "1 book your series lack" : "\(rows.count) books your series lack"
+        }
         // SV6: the books of the library; not the rows for books it does not have.
         let count = rows.filter { !$0.isMissing }.count
         switch count {

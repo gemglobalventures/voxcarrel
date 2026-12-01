@@ -56,7 +56,8 @@ private let seriesName = "Tidewater Chronicles"
         await show(.missingFromSeries, h)
         #expect(h.titles == ["The Glass Tide", "Lantern Reef"])
         #expect(h.model.rows.map(\.isMissing) == [true, true])
-        #expect(h.model.title(of: .missingFromSeries) == "Missing from Series")
+        #expect(h.model.title(of: .missingFromSeries) == "Missing Books")
+        #expect(h.model.windowSubtitle == "2 books your series lack")
         let reef = try missingRow(h, "Lantern Reef")
         #expect(reef.seriesText == "Tidewater Chronicles #5")
         // Searched by a word of the series' name or of a title.
