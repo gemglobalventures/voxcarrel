@@ -4,7 +4,7 @@ A native Mac app for managing a personal library of audiobooks and ebooks: a mod
 
 VoxCarrel files your books into a tidy folder layout, writes details and covers into the files themselves, and looks books up online. It manages files you already own; it is not a store or a downloader.
 
-**Status:** public beta. It does everything described below today, and test releases come out often: the downloaded app updates itself. It is checked by about 3,500 automated tests and has been timed on a library of 10,000 books. It is new, so start with the demo library, and import your own books by copy, with undo, until you trust it with them.
+**Status:** public beta. It does everything described below today, and new versions come out often: the downloaded app updates itself. It is checked by about 3,500 automated tests and has been timed on a library of 10,000 books. It is new, so start with the demo library, and import your own books by copy, with undo, until you trust it with them.
 
 ![The library as a cover grid, with one book open in the inspector and a series shown as a stack of covers](Screenshots/library-grid.png)
 
@@ -21,7 +21,7 @@ The books in these pictures are generated samples from the demo library.
 
 ## Download
 
-Test releases are on the [releases page](https://github.com/gemglobalventures/voxcarrel/releases). They need macOS 15 or later. The website, [voxcarrel.com](https://voxcarrel.com), has the same steps with more about what to try first, and the roadmap.
+Beta releases are on the [releases page](https://github.com/gemglobalventures/voxcarrel/releases). They need macOS 15 or later. The website, [voxcarrel.com](https://voxcarrel.com), has the same steps with more about what to try first, and the roadmap.
 
 1. Download the newest `VoxCarrel-x.y.z.zip`, open it, and move VoxCarrel to your Applications folder.
 2. Open it. From version 0.1.20 the app is signed with an Apple Developer ID and notarised by Apple, so macOS asks once whether you meant to open an app downloaded from the internet, and opens it.
@@ -32,7 +32,7 @@ With [Homebrew](https://brew.sh), one line does the same:
 brew install --cask gemglobalventures/tap/voxcarrel
 ```
 
-Earlier test releases were not signed, and needed **Open Anyway** in System Settings under Privacy & Security. An installed copy of one updates itself to the signed version, and keeps the accounts you linked.
+Earlier releases were not signed, and needed **Open Anyway** in System Settings under Privacy & Security. An installed copy of one updates itself to the signed version, and keeps the accounts you linked.
 
 To look round without touching your own books, choose **Try a Demo Library** on the welcome screen.
 
@@ -165,7 +165,7 @@ Ideas and reports from real libraries are welcome in the issues.
 
 ## Requirements
 
-macOS 15 or later, on a Mac with Apple silicon or Intel (the test releases are built for both from version 0.1.21; the Intel half has been run only on an Apple silicon Mac, under Rosetta). Building needs the Swift 6 toolchain (Xcode 16 or later). There is no Xcode project; Xcode can open either `Package.swift` directly.
+macOS 15 or later, on a Mac with Apple silicon or Intel (the releases are built for both from version 0.1.21; the Intel half has been run only on an Apple silicon Mac, under Rosetta). Building needs the Swift 6 toolchain (Xcode 16 or later). There is no Xcode project; Xcode can open either `Package.swift` directly.
 
 ## Layout
 
