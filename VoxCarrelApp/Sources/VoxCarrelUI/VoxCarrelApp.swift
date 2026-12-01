@@ -31,6 +31,7 @@ struct VoxCarrelApp: App {
         _model = State(initialValue: model)
         // The delegate is made by the system; this is how it is given the model.
         AppDelegate.model = model
+        model.extensions.showWindow = { MainWindow.show() }
     }
 
     var body: some Scene {
@@ -300,8 +301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// With unsaved changes the app stays open when its window is closed, so that they
-    /// are still there when the window is opened again.
+    /// are still there when the window is opened again. It stays open too while
+    /// something added to the app asks it to, for work that goes on with no window.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !(Self.model?.hasUnsavedChanges ?? false)
+        guard let model = Self.model else { return true }
+        return !model.hasUnsavedChanges && !model.extensions.keepsRunningWithNoWindow
     }
 }

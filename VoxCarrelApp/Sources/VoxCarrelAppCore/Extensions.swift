@@ -189,6 +189,18 @@ public final class AppExtensions {
     public var appCommands: [ExtensionAppCommand] = []
     /// Called once the model exists, so an extension can keep a reference or set itself up.
     public var onStart: [@MainActor (AppModel) -> Void] = []
+    /// Asked when the app's last window is closed. True from any of them keeps the app
+    /// running with no window, for something of it that is still at work; with none, or
+    /// all false, the app quits as it does by itself.
+    public var staysOpenWithNoWindow: [@MainActor () -> Bool] = []
+    /// Opens the app's window, or brings it forward when it is open. Set by the app when
+    /// it starts: what keeps the app running with no window uses it to bring one back.
+    public var showWindow: (@MainActor () -> Void)?
+
+    /// Whether anything asks that the app stay running with no window.
+    @MainActor public var keepsRunningWithNoWindow: Bool {
+        staysOpenWithNoWindow.contains { $0() }
+    }
 
     /// The view for this sheet: the first a factory answers with; nil when none does.
     public func sheetView(for sheet: any ExtensionSheet) -> AnyView? {
