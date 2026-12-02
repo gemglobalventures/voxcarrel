@@ -518,6 +518,18 @@ public struct BookScanner {
         // A file that is not here is not read: its name has to do until it is fetched.
         var metadata = (isOnThisMac(primary) ? try? reader?.readMetadata(at: primary) : nil) ?? BookMetadata()
         Self.settingAsideWhatAProgramLeft(in: &metadata, primary: primary, folder: group.folder)
+        // An ebook of the same book says what the audio's tags leave unsaid, before any
+        // name is read: recordings often carry no tags at all, and an ebook nearly always
+        // names its title and author.
+        if metadata.title.isEmpty || metadata.authors.isEmpty,
+           let ebook = group.files.first(where: {
+               $0.role == .ebook && $0.url != primary && $0.url.pathExtension.lowercased() != "pdf"
+           })?.url,
+           isOnThisMac(ebook), var beside = try? reader?.readMetadata(at: ebook) {
+            Self.settingAsideWhatAProgramLeft(in: &beside, primary: ebook, folder: nil)
+            if metadata.authors.isEmpty { metadata.authors = beside.authors }
+            if metadata.title.isEmpty { metadata.title = beside.title }
+        }
         // Tags always win: only what they leave empty is taken from names.
         let needsTitle = metadata.title.isEmpty
         let needsAuthor = metadata.authors.isEmpty

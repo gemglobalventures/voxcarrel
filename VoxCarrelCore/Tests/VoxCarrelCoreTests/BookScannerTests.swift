@@ -109,6 +109,46 @@ extension CandidateBook {
             == ["phm.m4b:audio", "Project Hail Mary.epub:ebook", "Star Map.pdf:extra"])
     }
 
+    // Recordings with no tags, in a folder with the ebook of the same book: the ebook
+    // says who wrote it, and gives the title its own spelling.
+    @Test func anEbookBesideUntaggedAudioGivesItsAuthorAndTitle() throws {
+        let root = try makeTempDir()
+        let book = root.appendingPathComponent("The Thirty-Nine Steps", isDirectory: true)
+        try touch(book.appendingPathComponent("thirtyninesteps_01_buchan_64kb.mp3"))
+        try touch(book.appendingPathComponent("thirtyninesteps_02_buchan_64kb.mp3"))
+        try touch(book.appendingPathComponent("the thirty nine steps.epub"))
+        var ebook = BookMetadata()
+        ebook.title = "The Thirty-Nine Steps"
+        ebook.authors = ["John Buchan"]
+        let reader = StubReader(byFileName: ["the thirty nine steps.epub": ebook])
+
+        let result = BookScanner(reader: reader).scan([book])
+
+        #expect(result.candidates.count == 1)
+        let c = try #require(result.candidates.first)
+        #expect(c.hasAudio && c.files.contains { $0.role == .ebook })
+        #expect(c.metadata.title == "The Thirty-Nine Steps" && c.metadata.authors == ["John Buchan"])
+        #expect(!c.guessNotes.contains(.fromFileName))
+    }
+
+    // What the audio's own tags say is kept: the ebook fills only what they leave empty.
+    @Test func anEbookBesideTaggedAudioDoesNotReplaceItsTags() throws {
+        let root = try makeTempDir()
+        let book = root.appendingPathComponent("Greenmantle", isDirectory: true)
+        try touch(book.appendingPathComponent("01.mp3"))
+        try touch(book.appendingPathComponent("greenmantle.epub"))
+        var audio = BookMetadata()
+        audio.title = "Greenmantle (Unabridged)"
+        var ebook = BookMetadata()
+        ebook.title = "Greenmantle"
+        ebook.authors = ["John Buchan"]
+        let reader = StubReader(byFileName: ["01.mp3": audio, "greenmantle.epub": ebook])
+
+        let c = try #require(BookScanner(reader: reader).scan([book]).candidates.first)
+
+        #expect(c.metadata.title == "Greenmantle (Unabridged)" && c.metadata.authors == ["John Buchan"])
+    }
+
     @Test func multiPartAudiobookFolderKeepsItsEbookAndExtras() throws {
         let root = try makeTempDir()
         let book = root.appendingPathComponent("Frank Herbert/Dune", isDirectory: true)
