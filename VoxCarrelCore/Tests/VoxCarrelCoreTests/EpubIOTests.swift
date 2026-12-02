@@ -525,6 +525,20 @@ import VoxCarrelFixtures
         }
     }
 
+    /// An author given two roles, the other first, is still the author: Standard Ebooks
+    /// writes an author who also annotated as "ann" and then "aut".
+    @Test func anAuthorWithAnotherRoleFirstIsStillRead() throws {
+        let opf = MediaFixtures.opf3.replacingOccurrences(
+            of: "<meta refines=\"#a1\" property=\"role\" scheme=\"marc:relators\">aut</meta>",
+            with: "<meta refines=\"#a1\" property=\"role\" scheme=\"marc:relators\">ann</meta>\n"
+                + "        <meta refines=\"#a1\" property=\"role\" scheme=\"marc:relators\">aut</meta>")
+        try #require(opf != MediaFixtures.opf3)
+        let url = try epub("two-roles.epub", opf: opf, cover: nil, in: makeTempDir())
+
+        // The editor, whose one role is not an author's, is still left out.
+        #expect(try EpubIO.read(url).metadata.authors == ["First Author"])
+    }
+
     // MARK: Namespaces
 
     @Test func epub2WithoutAnOPFPrefixDeclarationGetsOne() throws {

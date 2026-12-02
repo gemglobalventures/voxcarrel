@@ -330,12 +330,20 @@ enum EpubIO {
             metas.filter { $0.attr("refines") == "#" + id && $0.attr("property") == property }
         }
 
-        func role(of creator: XMLElement) -> String? {
-            if let role = creator.attribute(forLocalName: "role", uri: EpubIO.opf)?.stringValue { return role }
-            if let id = creator.attr("id") { return refinements(of: id, property: "role").first?.stringValue }
-            return nil
+        /// Every role a creator is given: EPUB 3 may give several, each a line of its own
+        /// (an author who also wrote the notes is "ann" and "aut").
+        func roles(of creator: XMLElement) -> [String] {
+            if let role = creator.attribute(forLocalName: "role", uri: EpubIO.opf)?.stringValue { return [role] }
+            guard let id = creator.attr("id") else { return [] }
+            return refinements(of: id, property: "role").compactMap { $0.stringValue?.trimmed.nilIfEmpty }
         }
-        var authorElements: [XMLElement] { dcElements("creator").filter { (role(of: $0) ?? "aut") == "aut" } }
+        /// A creator with no role is an author, and so is one any of whose roles is "aut".
+        var authorElements: [XMLElement] {
+            dcElements("creator").filter { creator in
+                let roles = roles(of: creator)
+                return roles.isEmpty || roles.contains("aut")
+            }
+        }
 
         func isISBN(_ e: XMLElement) -> Bool {
             let scheme = e.attribute(forLocalName: "scheme", uri: EpubIO.opf)?.stringValue?.lowercased()
