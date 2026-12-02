@@ -8,6 +8,14 @@ import VoxCarrelCore
 struct SettingsView: View {
     /// Every tab is this wide; the window takes its height from the tab that is shown.
     static let width: CGFloat = 560
+    /// How many tabs that width shows before the last are folded into a menu.
+    static let tabsThatFit = 8
+    /// The width that shows this many tabs: every tab is to be seen, none in a menu.
+    static func width(showing tabs: Int) -> CGFloat {
+        width + CGFloat(max(0, tabs - tabsThatFit)) * 72
+    }
+    /// The app's own tabs, before any that are added to it.
+    static let ownTabs = 6
 
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -53,6 +61,7 @@ struct SettingsView: View {
                     }
             }
         }
+        .frame(minWidth: Self.width(showing: Self.ownTabs + model.extensions.settingsPanes.count))
         // A question, a message or the preview of a change of folder layout is shown by
         // the main window: it comes in front of this one.
         .onChange(of: model.wantsToBeSeen) { _, wanted in
