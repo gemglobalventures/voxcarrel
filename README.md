@@ -184,7 +184,7 @@ This produces `VoxCarrelApp/build/VoxCarrel.app`, a release build signed for thi
 
 Nothing here touches real books. The demo tool generates sample audiobooks and ebooks. Run these from `VoxCarrelApp/`:
 
-The quickest way is in the app: **Help > Open Demo Library** (or **Try a Demo Library** on the welcome screen) makes a library of made-up books in a temporary folder and shows it. Your own library is not touched, and opens again the next time you start VoxCarrel.
+The quickest way is in the app: **Help > Open Demo Library** (or **Try a Demo Library** on the welcome screen) makes a library in a temporary folder and shows it. Its books are twelve real ones in the public domain, in [Standard Ebooks](https://standardebooks.org)' editions, fetched as one file of about 8 MB; with no connection, the library is made of made-up books instead. Your own library is not touched, and opens again the next time you start VoxCarrel.
 
 From the command line, for a demo you keep, or a large one:
 
@@ -220,6 +220,8 @@ VoxCarrelApp/Scripts/smoke-launch.sh
 ## Online lookup and privacy
 
 Nothing is sent anywhere until you press Look Up (or Check Edition, Check Series, or search in Add Audible Book). Then the title, author, narrator, ISBN or Audible ID you search for is sent to the sources that are switched on, and cover images are downloaded from Open Library and Audible.
+
+Open Demo Library downloads its sample books as one file from this project's releases on GitHub. Nothing about you or your library is sent with the request, and the file is used only if it is exactly the one this version of the app expects.
 
 Check Series sends the Audible IDs, or the titles and authors, of a few books of that series to the Audible stores that are switched on, and then asks for the series' list. When Audible has no list for the series, or is switched off, or when you choose Check on Wikidata, the series' name (or failing that the title of one of its books) is sent to Wikidata, the open data project, which is asked what books the series holds. Wikidata can be switched off in Settings > Lookup, and is then never contacted.
 

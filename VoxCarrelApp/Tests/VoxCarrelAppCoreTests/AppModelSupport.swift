@@ -322,6 +322,8 @@ final class Harness {
         sendTemp = try makeTempDir()
         model.network = network
         model.sendTempRoot = sendTemp
+        // The demo's pack of real books is never fetched: a test that wants one hands it over.
+        model.samplePack = { nil }
         audibleLinkFile = try makeTempDir().appendingPathComponent("audible.json")
         readwiseTokenFile = try makeTempDir().appendingPathComponent("readwise-token")
         giveAudibleSeams(to: model)
@@ -414,6 +416,8 @@ final class Harness {
             ebookConverter: converter, kindleSender: kindleSender)
         model.network = network
         model.sendTempRoot = sendTemp
+        // The demo's pack of real books is never fetched: a test that wants one hands it over.
+        model.samplePack = { nil }
         giveAudibleSeams(to: model)
         return model
     }

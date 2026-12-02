@@ -902,6 +902,9 @@ public final class AppModel {
     @ObservationIgnored var demoRoot = FileManager.default.temporaryDirectory
     /// How a demo library is made in an empty place. A test seam.
     @ObservationIgnored var demoMaker: @Sendable (URL) throws -> Void = { try DemoContent.makeLibrary(at: $0) }
+    /// Fetches the pack of real books for the demo and gives the file, or nil when it
+    /// could not be had. A test seam.
+    @ObservationIgnored var samplePack: @Sendable () async -> URL? = { await SamplePackFetch.fetch() }
 
     // MARK: Export Diagnostics
 

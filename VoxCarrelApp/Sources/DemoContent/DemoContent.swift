@@ -403,7 +403,7 @@ public enum DemoContent {
     // MARK: Folders
 
     /// Creates the folder if it is not there; throws if it holds anything.
-    private static func prepareEmptyFolder(_ folder: URL) throws {
+    static func prepareEmptyFolder(_ folder: URL) throws {
         let fm = FileManager.default
         if fm.fileExists(atPath: folder.path) {
             // Throws for something that is not a folder, too.

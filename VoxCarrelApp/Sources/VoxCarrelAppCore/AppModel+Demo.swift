@@ -8,6 +8,7 @@ public enum DemoLibraryText {
     /// The same on the welcome screen, where there is no library yet.
     public static let welcomeTitle = "Try a Demo Library"
     public static let busy = "Making the demo library…"
+    public static let fetching = "Fetching the sample books…"
     /// Said before the library's totals in the status bar while the demo is shown.
     public static let mark = "Demo library"
     static let finishFirst = "Finish what is open in the VoxCarrel window first, then open the demo library again."
@@ -20,6 +21,12 @@ public enum DemoLibraryText {
         "This is a demo library of made-up books, kept in a temporary folder. Try anything: nothing here touches "
         + "your own books. When you are ready for a library of your own, choose its folder in Settings ▸ General, "
         + "or quit and open VoxCarrel again."
+
+    /// The two above, when the books are the real ones that were fetched.
+    static let whatItIsWithRealBooks = whatItIs.replacingOccurrences(of: madeUp, with: real)
+    static let whatItIsAtFirstWithRealBooks = whatItIsAtFirst.replacingOccurrences(of: madeUp, with: real)
+    private static let madeUp = "a demo library of made-up books"
+    private static let real = "a demo library of real books, all in the public domain, in Standard Ebooks' editions"
 
     static func failed(_ reason: String) -> String {
         "The demo library could not be made. \(reason)"
@@ -35,8 +42,10 @@ extension AppModel {
 
     /// Makes a library of sample books in a temporary folder and shows it, in one
     /// step. The library that is remembered is not changed: it opens again at the next
-    /// launch, or when it is chosen in Settings. Nothing is asked of the network, and
-    /// no account is involved.
+    /// launch, or when it is chosen in Settings. The books are real ones in the public
+    /// domain, fetched as one pack; when the pack cannot be had, or is not what it should
+    /// be, the books are made-up ones and nothing more is asked of the network. No
+    /// account is involved.
     public func openDemoLibrary() async {
         guard canOpenDemoLibrary else { return }
         guard storedPrompt == nil, layoutPreview == nil, mergeSession == nil, sendSession == nil, !hasUnsavedChanges
@@ -45,29 +54,82 @@ extension AppModel {
             return
         }
         // A new folder each time, so that nothing is ever cleared away to make room.
-        let folder = demoRoot
-            .appendingPathComponent("VoxCarrel Demo \(UUID().uuidString.prefix(8))", isDirectory: true)
-            .appendingPathComponent("Demo Library", isDirectory: true)
+        let place = demoRoot.appendingPathComponent("VoxCarrel Demo \(UUID().uuidString.prefix(8))", isDirectory: true)
+        let folder = place.appendingPathComponent("Demo Library", isDirectory: true)
         let make = demoMaker
+        busyLabel = DemoLibraryText.fetching
+        let pack = await samplePack()
         busyLabel = DemoLibraryText.busy
-        let failure: String? = await Task.detached {
+        let made: Result<Bool, DemoFailure> = await Task.detached {
+            let fm = FileManager.default
+            defer { if let pack { try? fm.removeItem(at: pack) } }
             do {
-                try FileManager.default.createDirectory(
-                    at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.createDirectory(at: place, withIntermediateDirectories: true)
+                if let pack {
+                    do {
+                        try SampleBooks.makeLibrary(fromPack: pack, at: folder)
+                        return .success(true)
+                    } catch {
+                        // What a pack that fell short left behind makes way for the made-up books.
+                        try? fm.removeItem(at: folder)
+                    }
+                }
                 try make(folder)
-                return nil
+                return .success(false)
             } catch {
-                return "\(error)"
+                return .failure(DemoFailure(reason: "\(error)"))
             }
         }.value
         busyLabel = nil
-        if let failure {
-            alert = DemoLibraryText.failed(failure)
+        let real: Bool
+        switch made {
+        case .success(let withRealBooks): real = withRealBooks
+        case .failure(let failure):
+            alert = DemoLibraryText.failed(failure.reason)
             return
         }
         await showForNow(folder)
         if openFailure == nil {
-            alert = location.hasRemembered ? DemoLibraryText.whatItIs : DemoLibraryText.whatItIsAtFirst
+            alert =
+                switch (real, location.hasRemembered) {
+                case (false, true): DemoLibraryText.whatItIs
+                case (false, false): DemoLibraryText.whatItIsAtFirst
+                case (true, true): DemoLibraryText.whatItIsWithRealBooks
+                case (true, false): DemoLibraryText.whatItIsAtFirstWithRealBooks
+                }
         }
+    }
+}
+
+private struct DemoFailure: Error { let reason: String }
+
+/// Fetching the pack of real books the demo library is made of.
+enum SamplePackFetch {
+    /// The pack as a file in the temporary folder, or nil: when there is no answer in
+    /// time, when the answer is not the pack, or when its sum is not the one expected.
+    static func fetch(
+        from url: URL = SampleBooks.packURL, sum: String = SampleBooks.packSum,
+        session: URLSession = SamplePackFetch.session
+    ) async -> URL? {
+        guard let (file, response) = try? await session.download(from: url) else { return nil }
+        let fm = FileManager.default
+        guard (response as? HTTPURLResponse).map({ $0.statusCode == 200 }) ?? url.isFileURL,
+            (try? SampleBooks.sum(of: file)) == sum
+        else {
+            try? fm.removeItem(at: file)
+            return nil
+        }
+        return file
+    }
+
+    /// Nothing kept, nothing sent but the request, and no long wait: the made-up books
+    /// are there to fall back on.
+    static var session: URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 45
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
     }
 }

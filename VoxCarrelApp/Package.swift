@@ -14,6 +14,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../VoxCarrelCore"),
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.20"),
     ],
     targets: [
         .target(
@@ -36,6 +37,7 @@ let package = Package(
             dependencies: [
                 .product(name: "VoxCarrelCore", package: "VoxCarrelCore"),
                 .product(name: "VoxCarrelFixtures", package: "VoxCarrelCore"),
+                .product(name: "ZIPFoundation", package: "ZIPFoundation"),
             ]
         ),
         .executableTarget(name: "voxcarrel-demo", dependencies: ["DemoContent"]),

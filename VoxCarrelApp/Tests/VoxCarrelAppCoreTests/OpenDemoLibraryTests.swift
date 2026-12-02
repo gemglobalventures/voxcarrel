@@ -75,4 +75,44 @@ import Testing
         await h.model.openDemoLibrary()
         #expect(h.model.alert == DemoLibraryText.finishFirst && !h.model.isShowingDemoLibrary)
     }
+
+    // DL5: with the pack of real books in hand, the demo is made of those, says so, and
+    // the pack is cleared away.
+    @Test func DL5_theDemoIsMadeOfTheRealBooksWhenThePackIsHad() async throws {
+        let h = try await Harness.demo()
+        let demos = h.root.deletingLastPathComponent().appendingPathComponent("demos-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: demos) }
+        h.model.demoRoot = demos
+        h.model.demoMaker = { _ in Issue.record("the made-up books were made") }
+        let pack = try SamplePack.make()
+        h.model.samplePack = { pack }
+
+        await h.model.openDemoLibrary()
+
+        #expect(h.model.isShowingDemoLibrary && h.model.busyLabel == nil)
+        #expect(Set(h.model.rows.filter(\.hasFiles).map(\.book.title)) == ["Original Title", "Calibre Book"])
+        #expect(h.model.alert == DemoLibraryText.whatItIsWithRealBooks)
+        #expect(h.model.alert?.contains("real books, all in the public domain") == true)
+        #expect(!FileManager.default.fileExists(atPath: pack.path))
+    }
+
+    // DL6: a pack that is not what it should be gives way to the made-up books, in the
+    // same folder, and nothing is said of it.
+    @Test func DL6_aPackThatFallsShortGivesWayToTheMadeUpBooks() async throws {
+        let h = try await Harness.demo()
+        let demos = h.root.deletingLastPathComponent().appendingPathComponent("demos-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: demos) }
+        h.model.demoRoot = demos
+        h.model.demoMaker = { try DemoContent.makeLibrary(at: $0, audible: false) }
+        // A pack whose list names a book that is not in it.
+        let pack = try SamplePack.make(
+            list: SampleBooks.List(books: [.init(file: "book3.epub"), .init(file: "gone.epub")]))
+        h.model.samplePack = { pack }
+
+        await h.model.openDemoLibrary()
+
+        #expect(h.model.isShowingDemoLibrary && h.model.rows.filter(\.hasFiles).count == 12)
+        #expect(h.model.alert == DemoLibraryText.whatItIs)
+        #expect(!FileManager.default.fileExists(atPath: pack.path))
+    }
 }
