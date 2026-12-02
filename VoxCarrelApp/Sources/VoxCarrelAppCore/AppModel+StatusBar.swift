@@ -18,10 +18,15 @@ extension AppModel {
         // SV6: the books of the library; not the rows for books it does not have.
         let listed = rows.filter { !$0.isMissing }
         let chosen = listed.filter { selection.contains($0.id) }
-        return StatusBar(
-            shown: StatusBarText.shown(
+        // The list of what series lack holds no book of the library: its lines are counted
+        // as what they are, as the window's subtitle counts them.
+        let shown = sidebarSelection == .missingFromSeries
+            ? StatusBarText.missing(count: rows.count, selected: rows.filter { selection.contains($0.id) }.count)
+            : StatusBarText.shown(
                 count: listed.count, seconds: StatusBarText.seconds(of: listed),
-                selected: chosen.count, selectedSeconds: StatusBarText.seconds(of: chosen)),
+                selected: chosen.count, selectedSeconds: StatusBarText.seconds(of: chosen))
+        return StatusBar(
+            shown: shown,
             // While the library is checked behind its list, that is said before its totals.
             library: (libraryIsAway ? "\(CatalogueText.awayMark) · " : "")
                 + (heldEditCount > 0 ? "\(CatalogueText.waiting(heldEditCount)) · " : "")
@@ -50,6 +55,12 @@ enum StatusBarText {
         }
         guard count > 0 else { return "No books" }
         return seconds >= 60 ? "\(books(count)) · \(length(seconds))" : books(count)
+    }
+
+    /// SB5: the list of the books series lack: "2 missing books", "1 of 2 missing books selected".
+    static func missing(count: Int, selected: Int) -> String {
+        let all = count == 1 ? "1 missing book" : "\(number(count)) missing books"
+        return selected > 0 ? "\(number(selected)) of \(all) selected" : all
     }
 
     /// SB3

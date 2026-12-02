@@ -58,7 +58,12 @@ private let seriesName = "Tidewater Chronicles"
         #expect(h.model.rows.map(\.isMissing) == [true, true])
         #expect(h.model.title(of: .missingFromSeries) == "Missing Books")
         #expect(h.model.windowSubtitle == "2 books your series lack")
+        // The status bar counts them too, where it said there were no books.
+        #expect(h.model.statusBar?.shown == "2 missing books")
         let reef = try missingRow(h, "Lantern Reef")
+        h.model.selection = [reef.id]
+        #expect(h.model.statusBar?.shown == "1 of 2 missing books selected")
+        h.model.selection = []
         #expect(reef.seriesText == "Tidewater Chronicles #5")
         // Searched by a word of the series' name or of a title.
         h.model.searchText = "lantern"
