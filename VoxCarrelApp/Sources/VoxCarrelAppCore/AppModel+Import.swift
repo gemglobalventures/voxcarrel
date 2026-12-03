@@ -141,35 +141,84 @@ extension AppModel {
     /// files for what those lack.
     private func fillDestinations() async {
         guard let worker else { return }
-        for id in review?.entriesNeedingMatch ?? [] {
-            guard let entry = review?.entries.first(where: { $0.id == id }) else { continue }
+        // Answers are put into the review many at a time: the review is one value, and
+        // changing it once for every book of a large import took longer than the import.
+        let batch = 200
+        func entriesById(_ ids: [UUID]) -> [UUID: ImportReview.Entry] {
+            let wanted = Set(ids)
+            var found: [UUID: ImportReview.Entry] = [:]
+            for entry in review?.entries ?? [] where wanted.contains(entry.id) { found[entry.id] = entry }
+            return found
+        }
+
+        var matches: [(id: UUID, match: ImportMatch?, metadata: BookMetadata)] = []
+        func putMatches() {
+            guard !matches.isEmpty, var changed = review else { return }
+            for answer in matches { changed.setMatch(answer.match, for: answer.id, matchingMetadata: answer.metadata) }
+            matches = []
+            review = changed
+        }
+        var ids = review?.entriesNeedingMatch ?? []
+        var entries = entriesById(ids)
+        for id in ids {
+            guard let entry = entries[id] else { continue }
             let metadata = entry.candidate.metadata
             // IH2: a possible match is offered too, and the review decides where the
             // switch stands. Ignored by the review if the entry's details have changed
             // again meanwhile.
             // A comic is never a form of a book the library has, whatever it is called.
             let match = entry.kind == .comic ? nil : try? await worker.importMatch(for: metadata)
-            review?.setMatch(match, for: id, matchingMetadata: metadata)
+            matches.append((id, match, metadata))
+            if matches.count >= batch { putMatches() }
         }
-        for id in review?.entriesNeedingDestination ?? [] {
-            guard let entry = review?.entries.first(where: { $0.id == id }) else { continue }
+        putMatches()
+
+        var folders: [(id: UUID, folder: String?, metadata: BookMetadata, kind: BookKind, refusal: String?)] = []
+        func putFolders() {
+            guard !folders.isEmpty, var changed = review else { return }
+            for answer in folders {
+                // Ignored by the review if the entry's details or files have changed again meanwhile.
+                changed.setDestination(
+                    answer.folder, for: answer.id, matchingMetadata: answer.metadata, kind: answer.kind,
+                    refusal: answer.refusal)
+            }
+            folders = []
+            review = changed
+        }
+        ids = review?.entriesNeedingDestination ?? []
+        entries = entriesById(ids)
+        for id in ids {
+            guard let entry = entries[id] else { continue }
             let metadata = entry.candidate.metadata
             let kind = entry.kind
             // FP41: a folder that is another book's is not named: the import would refuse it.
             let planned = await worker.plannedNewFiling(for: metadata, kind: kind)
-            // Ignored by the review if the entry's details or files have changed again meanwhile.
-            review?.setDestination(
-                planned.folder, for: id, matchingMetadata: metadata, kind: kind, refusal: planned.refusal)
+            folders.append((id, planned.folder, metadata, kind, planned.refusal))
+            if folders.count >= batch { putFolders() }
         }
-        for id in review?.entriesNeedingMatchDestination ?? [] {
-            guard let entry = review?.entries.first(where: { $0.id == id }), let match = entry.existingMatch
-            else { continue }
+        putFolders()
+
+        var matchFolders: [(id: UUID, folder: String?, book: Book, refusal: String?)] = []
+        func putMatchFolders() {
+            guard !matchFolders.isEmpty, var changed = review else { return }
+            for answer in matchFolders {
+                // Ignored by the review if the entry has another match by now.
+                changed.setMatchDestination(answer.folder, for: answer.id, matchedBook: answer.book, refusal: answer.refusal)
+            }
+            matchFolders = []
+            review = changed
+        }
+        ids = review?.entriesNeedingMatchDestination ?? []
+        entries = entriesById(ids)
+        for id in ids {
+            guard let entry = entries[id], let match = entry.existingMatch else { continue }
             // What the book lacks (an author, a series) it takes from these files.
             // FL14: a folder that is another book's is not named: the import would refuse it.
             let planned = await worker.plannedFirstFiling(for: match, firstFiles: entry.candidate.files)
-            // Ignored by the review if the entry has another match by now.
-            review?.setMatchDestination(planned.folder, for: id, matchedBook: match, refusal: planned.refusal)
+            matchFolders.append((id, planned.folder, match, planned.refusal))
+            if matchFolders.count >= batch { putMatchFolders() }
         }
+        putMatchFolders()
     }
 
     /// A21: imports the review's included books. Does nothing unless `review.canImport`.

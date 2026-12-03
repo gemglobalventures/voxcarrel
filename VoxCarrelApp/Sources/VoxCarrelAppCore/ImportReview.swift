@@ -690,14 +690,32 @@ public struct ImportReview: Equatable, Sendable {
         entries[index].joinsEarlier = joins
     }
 
+    /// Every entry that will go into an item above it (`isJoinedToEarlier`), with that
+    /// item, worked out in one pass: asking entry by entry looks through the review
+    /// once for each, which a review of thousands of books cannot afford.
+    private func joinedEarlier() -> [UUID: Entry] {
+        var first: [String: Entry] = [:]
+        var joins: [UUID: Entry] = [:]
+        for entry in entries where isNewBook(entry) {
+            guard let folder = entry.computedDestination?.lowercased(), !folder.isEmpty else { continue }
+            if let earlier = first[folder] {
+                if entry.joinsEarlier, completes(entry, earlier) { joins[entry.id] = earlier }
+            } else {
+                first[folder] = entry
+            }
+        }
+        return joins
+    }
+
     public func items() -> [ImportItem] {
         // What joins an item above it goes into that item: one book, as the scan would
         // have made it had the two agreed from the start.
+        let joins = joinedEarlier()
         var joined: [UUID: [Entry]] = [:]
-        for entry in entries where entry.included && isJoinedToEarlier(entry.id) {
-            if let earlier = joinableEarlier(of: entry.id) { joined[earlier.id, default: []].append(entry) }
+        for entry in entries where entry.included {
+            if let earlier = joins[entry.id] { joined[earlier.id, default: []].append(entry) }
         }
-        return entries.filter { $0.included && !isJoinedToEarlier($0.id) }.map { entry in
+        return entries.filter { $0.included && joins[$0.id] == nil }.map { entry in
             var target = ImportTarget.newBook
             if entry.isAddedToExisting, let bookId = entry.existingMatch?.id {
                 switch (entry.replacesAudio && entry.offersReplaceAudio, entry.replacesEbook && entry.offersReplaceEbook) {
