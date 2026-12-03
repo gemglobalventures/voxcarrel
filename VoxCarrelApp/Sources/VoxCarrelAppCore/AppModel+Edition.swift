@@ -1,4 +1,5 @@
 import Foundation
+import os
 import VoxCarrelCore
 
 // Abridged, unabridged or dramatised (plan 7, Task 5b). K8–K10.
@@ -201,12 +202,17 @@ extension AppModel {
     /// What the progress sheet's button that stops the work says; nil while the work
     /// shown cannot be stopped, which is all of it but the lookups of Check Edition.
     public var progressCancelTitle: String? {
-        isCheckingEdition && progressSheetLabel != nil ? "Cancel" : nil
+        if isCheckingFiles, progressSheetLabel != nil { return FileCheckText.stop }
+        return isCheckingEdition && progressSheetLabel != nil ? "Cancel" : nil
     }
 
     /// Stops the work the progress sheet shows, when it can be stopped.
     public func cancelProgress() {
         guard progressCancelTitle != nil else { return }
+        if isCheckingFiles {
+            fileCheckStop?.withLock { $0 = true }
+            return
+        }
         cancelEditionCheck()
     }
 

@@ -1,0 +1,73 @@
+import Foundation
+import Testing
+@testable import VoxCarrelAppCore
+import VoxCarrelCore
+
+/// Check Files in the app: what it says, where its findings show, and that it can be stopped.
+@MainActor
+@Suite struct FileCheckAppTests {
+    /// A book of the demo library with audio, and where that audio is.
+    func audiobook(_ h: Harness) throws -> (id: Int64, url: URL) {
+        for row in h.model.rows {
+            if let url = try h.fileURLs(row.id).first(where: { ["m4b", "mp3"].contains($0.pathExtension.lowercased()) }) {
+                return (row.id, url)
+            }
+        }
+        throw CocoaError(.fileNoSuchFile)
+    }
+
+    // FA1
+    @Test func FA1_theCheckSaysWhatItCameToAndListsWhatItFinds() async throws {
+        let h = try await Harness.demo()
+        #expect(h.model.canCheckFiles)
+        await h.model.checkFiles()
+        let first = try #require(h.model.alert)
+        #expect(first.contains("checked.") && first.hasSuffix("Nothing wrong was found."))
+        #expect(!h.model.isCheckingFiles && h.model.busyLabel == nil)
+        #expect(!h.model.sidebar.tidy.contains { $0.check == .filesWillNotOpen })
+
+        // Nothing has changed: nothing is read again, and that is said.
+        h.model.alert = nil
+        await h.model.checkFiles()
+        #expect(h.model.alert?.contains("None has changed since it was last checked.") == true)
+
+        // A file loses its second half.
+        let book = try audiobook(h)
+        let whole = try Data(contentsOf: book.url)
+        try whole.prefix(max(16, whole.count / 2)).write(to: book.url)
+        h.model.alert = nil
+        await h.model.checkFiles()
+        let said = try #require(h.model.alert)
+        #expect(said.contains("Something is wrong with a file of one book."))
+        #expect(h.model.sidebar.tidy.first { $0.check == .filesWillNotOpen }?.count == 1)
+        let title = try h.book(book.id).title
+        _ = try await h.select(title)
+        let file = try #require(h.detail?.files.first { $0.url == book.url })
+        #expect(file.checkFindingTexts.count == 1 && !file.checkFindingTexts[0].isEmpty)
+    }
+
+    // FA2
+    @Test func FA2_everyFaultHasASentence() {
+        for fault in FileFault.allCases {
+            let bare = FileCheckText.sentence(FileFinding(fault))
+            let detailed = FileCheckText.sentence(FileFinding(fault, "It has no contents list."))
+            #expect(bare.count > 20 && bare.hasSuffix(".") && !bare.contains(".."), "\(fault): \(bare)")
+            #expect(detailed.hasSuffix(".") && !detailed.contains(".."), "\(fault): \(detailed)")
+        }
+    }
+
+    // FA3
+    @Test func FA3_theOutcomeCountsWhatWasReadPassedOverAndStopped() {
+        var report = FileCheckReport()
+        report.read = 3
+        report.unchanged = 197
+        #expect(FileCheckText.outcome(report) == "200 files checked: 3 read now, and 197 not changed since last time. Nothing wrong was found.")
+        report.away = 2
+        report.booksWithFaults = [4, 9]
+        #expect(FileCheckText.outcome(report).contains("2 files could not be reached"))
+        #expect(FileCheckText.outcome(report).contains("files of 2 books"))
+        report.stopped = true
+        #expect(FileCheckText.outcome(report).hasPrefix("Stopped. 200 files checked so far"))
+        #expect(FileCheckText.progress(0, of: 5) == "Checking files: 1 of 5…")
+    }
+}

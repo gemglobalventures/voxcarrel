@@ -82,6 +82,9 @@ struct AppCommands: Commands {
             Button(AppModel.checkNowTitle) { Task { await model.checkLibraryNow() } }
                 .disabled(!model.canCheckLibraryNow)
                 .accessibilityIdentifier("menu.library.checkNow")
+            Button(FileCheckText.menuTitle) { Task { await model.checkFiles() } }
+                .disabled(!model.canCheckFiles)
+                .accessibilityIdentifier("menu.library.checkFiles")
         }
         CommandGroup(after: .help) {
             Button(DemoLibraryText.commandTitle) { Task { await model.openDemoLibrary() } }

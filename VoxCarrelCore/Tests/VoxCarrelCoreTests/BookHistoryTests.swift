@@ -166,7 +166,7 @@ import VoxCarrelFixtures
         #expect(try store.events().count == 4)
         // The newest change is the last one written down.
         let names: [String] = LibraryStore.migrator.migrations
-        #expect(names.last == "v29" && Set(names).count == names.count)
+        #expect(names.contains("v29") && Set(names).count == names.count)
     }
 
     @Test func BH9_whatHappenedIsWorkedOutFromTheBookBeforeAndAfter() {

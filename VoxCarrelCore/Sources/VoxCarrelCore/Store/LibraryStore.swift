@@ -578,6 +578,15 @@ public final class LibraryStore: Sendable {
                     """)
             }
         }
+        migrator.registerMigration("v30") { db in
+            // What reading a file through found wrong with it (a file that will not
+            // open, an audiobook with no chapters, an EPUB put together wrongly), as
+            // JSON, with the size and date the file had then: so that a file is read
+            // through once and again only when it changes. Empty for a file not yet read.
+            try db.alter(table: "bookFile") { t in
+                t.add(column: "checked", .text)
+            }
+        }
         return migrator
     }
 

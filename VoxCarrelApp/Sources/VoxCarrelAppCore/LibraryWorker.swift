@@ -1238,6 +1238,16 @@ public actor LibraryWorker {
         try service.reconcile()
     }
 
+    /// Check Files: every audio file and EPUB opened and read, and what is wrong with
+    /// each recorded. Hidden books are read too: a file going bad is worth knowing of
+    /// wherever it is.
+    public func checkFiles(
+        of bookIds: Set<Int64>? = nil, again: Bool,
+        progress: @Sendable (Int, Int, String) -> Void, isCancelled: @Sendable () -> Bool
+    ) throws -> FileCheckReport {
+        try service.checkFiles(of: bookIds, again: again, progress: progress, isCancelled: isCancelled)
+    }
+
     // MARK: Series
 
     // The series is named exactly as the sidebar names it. None of these is undone by

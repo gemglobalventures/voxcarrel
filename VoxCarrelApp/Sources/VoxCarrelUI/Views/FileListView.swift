@@ -103,6 +103,14 @@ private struct FileItem: View {
                     .textSelection(.enabled)
                     .accessibilityIdentifier("inspector.file.\(file.id).lengthProblem")
             }
+            ForEach(Array(file.checkFindingTexts.enumerated()), id: \.offset) { index, finding in
+                Label(finding, systemImage: "stethoscope")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("inspector.file.\(file.id).checkFinding.\(index)")
+            }
             if let note = file.lengthUnmeasuredText {
                 Label(note, systemImage: "questionmark.circle")
                     .font(.caption)

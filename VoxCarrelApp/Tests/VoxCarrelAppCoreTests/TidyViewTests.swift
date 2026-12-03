@@ -121,6 +121,7 @@ import VoxCarrelFixtures
             .outsideLibrary: [.bringInCopy, .bringInMove],
             .oldFormat: [.convert],
             .nameSpellings: [], .titleExtras: [], .manyAudioFiles: [],
+            .filesWillNotOpen: [], .filesChanged: [], .ebookFaults: [], .audioNoChapters: [],
         ]
         // Every check is in this table: a new one has to say what it offers.
         #expect(Set(expected.keys) == Set(TidyCheck.allCases))

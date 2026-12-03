@@ -603,6 +603,9 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
     /// stays the same whatever the app writes into the file. Nil until it has been
     /// worked out; empty for a file it cannot be worked out for.
     public var contentPrint: String? = nil
+    /// What reading the file through last found wrong with it, with the size and date
+    /// it had then (`FileChecked`). Nil for a file that has not been read through.
+    public var checked: FileChecked? = nil
 
     public init(path: String, format: FileFormat, role: FileRole, position: Int) {
         self.id = nil
@@ -632,6 +635,7 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
         lengthMeasured = (try? c.decodeIfPresent(MeasuredLength.self, forKey: .lengthMeasured)) ?? nil
         arrivedPrint = (try? c.decodeIfPresent(String.self, forKey: .arrivedPrint)) ?? nil
         contentPrint = (try? c.decodeIfPresent(String.self, forKey: .contentPrint)) ?? nil
+        checked = (try? c.decodeIfPresent(FileChecked.self, forKey: .checked)) ?? nil
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {

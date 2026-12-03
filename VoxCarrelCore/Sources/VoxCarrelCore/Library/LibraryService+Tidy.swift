@@ -3,6 +3,9 @@ import ImageIO
 
 /// One thing that can be untidy about a library, looked for across all of it.
 public enum TidyCheck: String, CaseIterable, Sendable {
+    /// From reading the files through (`LibraryService.checkFiles`): nothing is listed
+    /// under these until that has been done. The gravest is listed first.
+    case filesWillNotOpen
     case noAuthor, noYear, noDescription, noCover, smallCover
     case seriesNoNumber, seriesSameNumber, seriesGap
     case nameSpellings, titleExtras
@@ -13,6 +16,8 @@ public enum TidyCheck: String, CaseIterable, Sendable {
     /// Not untidy either: audiobooks kept as several audio files. Listed only where
     /// something can make one file of them (`isShownOnlyWhereActedOn`).
     case manyAudioFiles
+    /// From reading the files through too.
+    case filesChanged, ebookFaults, audioNoChapters
 
     /// True for a check that names no fault, only a state of things that some would
     /// rather change: it is listed only where something offers to change it, and
@@ -41,6 +46,10 @@ public enum TidyCheck: String, CaseIterable, Sendable {
         case .oldFormat: "Older Ebook Formats"
         case .outsideLibrary: "Outside the Library Folder"
         case .manyAudioFiles: "Audio in Parts"
+        case .filesWillNotOpen: "Files That May Not Open"
+        case .audioNoChapters: "Audiobooks With No Chapters"
+        case .filesChanged: "Changed Since They Came In"
+        case .ebookFaults: "Ebooks Put Together Wrongly"
         }
     }
 
@@ -62,6 +71,10 @@ public enum TidyCheck: String, CaseIterable, Sendable {
         case .editionsNotLinked: "Each of these has the same title and author as another entry but is another edition: another language, narrator or kind. Select both and choose Link as Editions of One Book."
         case .outsideLibrary: "These books were added where their files are, and are kept there: nothing of theirs has been moved or changed, and their details are kept in the catalogue alone. Select them and choose Book > Bring into the Library to copy or move them in."
         case .manyAudioFiles: "Each of these audiobooks is kept as several audio files. They can be left as they are; one file with a chapter for each part is easier to move, send and resume."
+        case .filesWillNotOpen: "Check Files found a file of each of these books that is empty, cut short, damaged, or not the kind of file its name says. It may not play or open. The book's details say which file and why; a fresh copy of the file is the remedy."
+        case .audioNoChapters: "Each of these audiobooks is one long file with no chapters in it, so a player can only move through it by time."
+        case .filesChanged: "The sound or text of a file of each of these books is not what it was when the book came into the library. Editing a book's details never does that. If you replaced or edited the file yourself, let the book off this check; if you did not, the file may be going bad where it is kept."
+        case .ebookFaults: "Check Files found something about how each of these EPUBs is put together that some readers and shops trip over: a cover or contents list declared wrongly, files missing from its own list, details every EPUB must state. They may open here and fail elsewhere. The book's details say what was found."
         case .oldFormat: "These books have an ebook in an older format (MOBI, AZW3 and the like) and no EPUB. Convert to EPUB adds one beside it."
         }
     }
@@ -90,15 +103,29 @@ extension LibraryService {
         var roles: [Int64: Set<FileRole>] = [:]
         var formats: [Int64: Set<FileFormat>] = [:]
         var audioFiles: [Int64: Int] = [:]
+        var fileFaults: [TidyCheck: Set<Int64>] = [:]
         for file in try store.allFiles() {
             guard let id = file.bookId else { continue }
             roles[id, default: []].insert(file.role)
             if file.role == .ebook { formats[id, default: []].insert(file.format) }
             if file.role == .audio { audioFiles[id, default: 0] += 1 }
+            for finding in file.checked?.findings ?? [] {
+                let fault = finding.fault
+                if fault.isGrave { fileFaults[.filesWillNotOpen, default: []].insert(id) }
+                if fault == .noChapters { fileFaults[.audioNoChapters, default: []].insert(id) }
+                if fault == .changed { fileFaults[.filesChanged, default: []].insert(id) }
+                if fault.isEbookFault { fileFaults[.ebookFaults, default: []].insert(id) }
+            }
         }
         let allCovers = covers.all()
         let withCover = Set(allCovers.keys)
         var found: [TidyCheck: Set<Int64>] = [:]
+        // Only of books that are looked at here: hidden ones are in neither list.
+        let looked = Set(books.compactMap(\.id))
+        for (check, ids) in fileFaults {
+            let seen = ids.intersection(looked)
+            if !seen.isEmpty { found[check] = seen }
+        }
         func blank(_ text: String?) -> Bool { (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
         // Details.

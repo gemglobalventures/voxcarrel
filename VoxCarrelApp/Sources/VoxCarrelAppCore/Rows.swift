@@ -153,6 +153,12 @@ public struct FileRow: Identifiable, Equatable, Sendable {
         file.lengthProblem.map(LengthText.problem)
     }
 
+    /// What Check Files found wrong with the file, a sentence a finding; empty when it
+    /// found nothing or has not read the file.
+    public var checkFindingTexts: [String] {
+        (file.checked?.findings ?? []).map(FileCheckText.sentence)
+    }
+
     /// Said when the file's length could not be measured, so nothing is known to be
     /// wrong with its header and there is nothing to repair; nil otherwise.
     public var lengthUnmeasuredText: String? {
