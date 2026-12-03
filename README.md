@@ -34,7 +34,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 
 Earlier releases were not signed, and needed **Open Anyway** in System Settings under Privacy & Security. An installed copy of one updates itself to the signed version, and keeps the accounts you linked.
 
-To look round without touching your own books, choose **Try a Demo Library** on the welcome screen.
+To look round without touching your own books, choose **Try a Demo Library** on the welcome screen. A line above its books says it is the demo, and its button takes you back to your own library, or starts one.
 
 To hear when a new version is out: on this repository's page choose **Watch**, then **Custom**, then **Releases**; or follow the [releases feed](https://github.com/gemglobalventures/voxcarrel/releases.atom) in a feed reader. An installed copy also offers each new version by itself.
 
@@ -47,7 +47,7 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 - **One entry per book.** The audiobook, the ebook, a companion PDF, and "I own this on Audible" or "on Kindle" are one book, not four.
 - **Your files, kept tidy.** Books are filed into folders arranged the way you choose, with details and covers written into the files themselves.
 - **Nothing moves until you have reviewed it.** Every import goes through a review sheet, and the last twenty operations can be undone.
-- **Everything you own, in one list.** Your files, your Audible library and your Kindle library, side by side.
+- **Everything you own, in one list.** Your files, your Audible library and your Kindle library, side by side, with what you bought from Libro.fm or hold on Libby, Kobo and other places.
 - **Your highlights, on the books.** From Readwise, from a Kindle's own clippings file, from a Kobo, from marks made while listening on Audible, and your own.
 - **What to read next.** Up Next, smart shelves, and series that show what is missing.
 - **Local and private.** The library is a folder and a database on your Mac. Nothing is sent anywhere until you ask.
@@ -63,6 +63,8 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 - **calibre's custom columns come too.** The review lists the columns you made in calibre, and for each you choose: a field of its own here, one of the fields you already have, your tags, the book's rating, finished for a yes-or-no column, or left out. Columns calibre works out from others (composite columns) keep no values and are not brought across.
 - **Watch folders**, such as Downloads: books that arrive wait in an Inbox, and are filed only when you review them.
 - **Books you own elsewhere.** Link your Audible account to list every book you own there, and your Kindle library with the same link. They appear as entries marked "on Audible" or "on Kindle"; books you already have are marked, not added twice.
+- **Books you hold in other places.** A book can be marked as held on Apple Books, Google Play Books, Kobo, Nook, Libro.fm, Chirp, Everand or Spotify, in a library app such as Libby, Hoopla, BorrowBox or cloudLibrary, or in a place you name: bought, had with a subscription, borrowed until a day, or saved, as audio or as an ebook. Also Held On…, in the inspector, is where you say so. The book says where it is held, with or without files of its own. This is yours to say: VoxCarrel signs in to none of these places.
+- **Libro.fm.** Library ▸ Books from a Libro.fm File… reads the list saved from your Library page there: books you already have are marked as bought on Libro.fm, each with its ISBN, and the rest are added as entries with no files, after you have been shown how many of each. Audio downloaded from Libro.fm has no protection and is imported like any other; it says in its tags where it was bought, and the book is marked so.
 
 <details>
 <summary>More about importing</summary>
@@ -87,7 +89,7 @@ Found a problem? Open an [issue](https://github.com/gemglobalventures/voxcarrel/
 - **Hide books** you choose: they leave every list, count and search, and come back into view only after Touch ID or your Mac's password.
 - **An author's or a narrator's own page:** choosing one under Browse says how many of their books you have, how long they are together, how much you have finished and what is only on Audible. Rename… writes their name another way on every book that names them, which also makes two spellings one person.
 - **Tidy:** the sidebar lists what is untidy across the whole library, each kind with its count: books with no author, year, description or cover, or with a small cover; a series with a gap, a missing number, or one number on two books; a name spelled two ways; titles carrying "(Unabridged)" or the series; the same book twice, an audiobook and its ebook filed apart, and editions not yet linked. Choosing one lists its books, where every command applies to them, and a book that is fine as it is can be let off, and listed again later.
-- **A better copy swapped in:** when audio arrives for a book that already has audio, the import review sets the two copies side by side (kind, number of files, about how many kbps) and offers to put the new one in place of the old. The book keeps its entry, so its highlights, series, tags and read status stay; the old audio goes to the Trash once the new is in. A copy much shorter than what you have is refused.
+- **A better copy swapped in:** when audio arrives for a book that already has audio, the import review sets the two copies side by side (kind, number of files, about how many kbps) and offers to put the new one in place of the old. The book keeps its entry, so its highlights, series, tags and read status stay; the old audio goes to the Trash once the new is in. A copy much shorter than what you have is refused. An ebook is swapped the same way: where an EPUB arrives for a book you had as a MOBI, the review offers to put it in place of the old, with a switch that is off until you turn it on.
 - **Add now, consolidate later:** at import you can leave the files where they are. The book is added to the catalogue and nothing is moved, copied or written; its details are kept in VoxCarrel alone. A calibre library can be tried this way with nothing of calibre's touched. Tidy lists what is outside the library folder, and Book ▸ Bring into the Library copies or moves those books in, filed and tagged like any other, as one step that Undo takes back.
 - **Books on a NAS or an external drive:** Settings ▸ Catalogue can keep a library's catalogue and covers on your Mac, apart from the books. The library then opens and can be looked through while the drive is away; nothing is reported missing, and edits you make are kept and written into the files when the drive is back. Imports, merges and anything else that moves files wait for the drive. The move is yours to make and to take back, and a backup is made first.
 - **Backups of the catalogue:** a dated copy of every book's details, series, shelves, highlights and history is kept on your Mac each day the library is opened and before a change of folder layout, a merge or a large import, with the last fourteen kept. Settings ▸ Catalogue restores one, keeping the catalogue it replaces. The books' own files are not in a backup.
@@ -158,7 +160,6 @@ What is planned, roughly in order. This is a direction, not a promise: things mo
 
 - Your own fields as rules of a smart shelf, and in search.
 - Import from an Audiobookshelf server, with its progress and bookmarks.
-- A better copy of an ebook you already have (an EPUB where you had a MOBI) offered as a replacement at import, as audio is now.
 - Finding books scattered across the Mac and network drives.
 
 Ideas and reports from real libraries are welcome in the issues.
