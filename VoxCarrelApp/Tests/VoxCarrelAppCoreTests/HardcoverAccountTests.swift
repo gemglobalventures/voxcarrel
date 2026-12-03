@@ -394,8 +394,20 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         // It is the library's own: ticked again, it is there when the app is started again.
         await h.model.setTrackedOnHardcover(true, for: [salt])
         let again = h.relaunched()
+        let keys = InMemoryHardcoverKeyStore()
+        try keys.save(HardcoverSession(accessToken: "hc_at_one", refreshToken: "hc_rt_one", expiresAt: nil))
+        again.hardcoverBuiltInClientId = "client-of-a-test"
+        again.useHardcoverKeys(keys)
+        let before = h.audible.asked.count
         await again.start()
         #expect(again.isTrackedOnHardcover([salt]))
+        // Starting asks Hardcover nothing, connected or not: it is read when the owner asks.
+        for _ in 0..<50 { await Task.yield() }
+        await again.settle()
+        #expect(again.isHardcoverConnected && h.audible.asked.count == before && again.hardcoverByBook.isEmpty)
+        #expect(again.hardcoverReadLines == [HardcoverText.notReadYet])
+        await again.readHardcover()
+        #expect(h.audible.asked.count > before && again.hardcoverLastRead != nil)
         // Which books are kept in step is the owner's to say: only those ticked, and added privately, until they say otherwise.
         #expect(h.model.hardcoverScope == .ticked && h.model.hardcoverAddsPrivately)
         h.model.hardcoverScope = .all

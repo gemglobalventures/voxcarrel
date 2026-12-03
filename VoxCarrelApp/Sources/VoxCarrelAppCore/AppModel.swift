@@ -204,9 +204,9 @@ public final class AppModel {
         await openLibrary()
         // PH26: on its own, once the library has been asked for. Nothing waits for it.
         startSendCleanup()
-        // What Hardcover has is read once the books are here to match it to. Nothing waits for it.
+        // Which books are ticked for Hardcover is the catalogue's own. Hardcover itself is not asked
+        // here: it is read when the owner asks.
         await readHardcoverTracked()
-        if isHardcoverConnected { Task { await readHardcover() } }
     }
 
     /// As `start()` the first time it is called, and nothing after that: for the window,
