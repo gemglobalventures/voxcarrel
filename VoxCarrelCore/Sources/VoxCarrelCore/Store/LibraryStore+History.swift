@@ -89,7 +89,17 @@ extension BookEvent {
             BookEvent(bookId: id, title: book.title, authors: book.authors, kind: kind, at: when, detail: detail)
         }
         func place(_ copy: ExternalCopy) -> [String: String] {
-            ["place": copy.kind.rawValue, "form": copy.form.rawValue]
+            var detail = ["place": copy.kind.rawValue, "form": copy.form.rawValue]
+            if copy.kind == .other { detail["name"] = copy.placeTitle }
+            if let holding = copy.holding { detail["holding"] = holding.rawValue }
+            if let until = copy.until { detail["until"] = String(Int(until.timeIntervalSince1970)) }
+            return detail
+        }
+        /// When the place says when it was bought or borrowed, that is when it happened.
+        func held(_ copy: ExternalCopy) -> BookEvent {
+            var line = event(.held, at: copy.since ?? at, place(copy))
+            if copy.since != nil { line.basis = .source }
+            return line
         }
         guard let after else { return [event(.removed)] }
         var events: [BookEvent] = []
@@ -97,7 +107,7 @@ extension BookEvent {
         guard let before else {
             let forms = (formsAfter ?? []).sorted()
             events.append(event(.added, forms.isEmpty ? [:] : ["formats": forms.joined(separator: ",")]))
-            events += after.externalCopies.map { event(.held, place($0)) }
+            events += after.externalCopies.map(held)
             switch after.readStatus {
             case .unread: break
             case .inProgress: events.append(event(.started, at: after.dateStarted ?? at))
@@ -110,10 +120,13 @@ extension BookEvent {
             events += formsAfter.subtracting(formsBefore).sorted().map { event(.formatAdded, ["format": $0]) }
             events += formsBefore.subtracting(formsAfter).sorted().map { event(.formatRemoved, ["format": $0]) }
         }
-        func key(_ copy: ExternalCopy) -> String { "\(copy.kind.rawValue)/\(copy.form.rawValue)" }
-        let had = Set(before.externalCopies.map(key)), has = Set(after.externalCopies.map(key))
-        events += after.externalCopies.filter { !had.contains(key($0)) }.map { event(.held, place($0)) }
-        events += before.externalCopies.filter { !has.contains(key($0)) }.map { event(.noLongerHeld, place($0)) }
+        // A copy is new when the place and form are, or when it is held there another way
+        // than before (bought after being borrowed).
+        var had: [String: Holding?] = [:]
+        for copy in before.externalCopies { had[copy.identity] = copy.holding }
+        let has = Set(after.externalCopies.map(\.identity))
+        events += after.externalCopies.filter { copy in had[copy.identity].map { $0 != copy.holding } ?? true }.map(held)
+        events += before.externalCopies.filter { !has.contains($0.identity) }.map { event(.noLongerHeld, place($0)) }
         if before.readStatus != after.readStatus {
             switch after.readStatus {
             case .unread: events.append(event(.markedUnread))

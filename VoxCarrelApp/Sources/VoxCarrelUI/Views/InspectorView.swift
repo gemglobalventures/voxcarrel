@@ -709,6 +709,129 @@ private struct ReadingControls: View {
         .disabled(!model.canMarkOnAudible(for: [id]))
         .help("You own this book on Audible. Changes nothing in the book’s files.")
         .accessibilityIdentifier("inspector.onAudible")
+
+        HeldElsewhere(bookId: id)
+    }
+}
+
+/// Where the book is held other than as files, a line each, and the way to add a place.
+private struct HeldElsewhere: View {
+    @Environment(AppModel.self) private var model
+    let bookId: Int64
+    @State private var adding = false
+
+    var body: some View {
+        let lines = model.inspectorHeldLines
+        VStack(alignment: .leading, spacing: 6) {
+            if !lines.isEmpty {
+                Text(HeldText.heading)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(lines) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: line.kind.symbol)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(line.place): \(line.status)")
+                            .font(.callout)
+                            .foregroundStyle(line.hasEnded ? .secondary : .primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let dates = line.dates {
+                            Text(dates)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("inspector.held.\(line.id)")
+                .contextMenu {
+                    Button(HeldText.remove) {
+                        Task { await model.release(line, ofBook: bookId) }
+                    }
+                }
+            }
+            Button(HeldText.add) { adding = true }
+                .controlSize(.small)
+                .disabled(!model.canMarkOnAudible(for: [bookId]))
+                .help(HeldText.help)
+                .accessibilityIdentifier("inspector.held.add")
+                .popover(isPresented: $adding, arrowEdge: .leading) {
+                    HeldForm { copy in
+                        adding = false
+                        Task { await model.hold(copy, for: [bookId]) }
+                    }
+                }
+        }
+    }
+}
+
+/// The few questions of holding a book somewhere: where, as what, how, and for a loan until when.
+private struct HeldForm: View {
+    var done: (ExternalCopy) -> Void
+
+    @State private var kind = ExternalKind.kobo
+    @State private var name = ""
+    @State private var form = ExternalKind.kobo.usualForm
+    @State private var holding = ExternalKind.kobo.usualHolding
+    @State private var ends = false
+    @State private var until = Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
+
+    private var copy: ExternalCopy {
+        ExternalCopy(
+            kind: kind, form: form, placeName: kind == .other ? name : nil, holding: holding,
+            until: holding == .borrowed && ends ? until : nil)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(HeldText.sheetTitle).font(.headline)
+            Form {
+                Picker(HeldText.place, selection: $kind) {
+                    ForEach(ExternalKind.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("held.place")
+                if kind == .other {
+                    TextField(HeldText.placeName, text: $name)
+                        .accessibilityIdentifier("held.name")
+                }
+                Picker(HeldText.form, selection: $form) {
+                    ForEach([FileRole.audio, .ebook], id: \.self) { Text(HeldText.formTitle($0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("held.form")
+                Picker(HeldText.holding, selection: $holding) {
+                    ForEach(Holding.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("held.holding")
+                if holding == .borrowed {
+                    Toggle(HeldText.ends, isOn: $ends)
+                        .accessibilityIdentifier("held.ends")
+                    if ends {
+                        DatePicker(HeldText.ends, selection: $until, displayedComponents: .date)
+                            .labelsHidden()
+                            .accessibilityIdentifier("held.until")
+                    }
+                }
+            }
+            HStack {
+                Text(HeldText.help).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(HeldText.confirm) { done(copy) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(kind == .other && name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("held.add")
+            }
+        }
+        .padding(16)
+        .frame(width: 320)
+        .onChange(of: kind) { _, new in
+            form = new == .kindle ? .ebook : new.usualForm
+            holding = new.usualHolding
+            ends = new.lends
+        }
     }
 }
 

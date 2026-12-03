@@ -1179,6 +1179,34 @@ public actor LibraryWorker {
         return refused
     }
 
+    /// Says that these books are held in a place, as the copy describes.
+    public func hold(_ copy: ExternalCopy, for bookIds: [Int64]) throws {
+        try service.hold(copy, for: self.bookIds(bookIds))
+    }
+
+    /// Reads a list of books held somewhere from a file. Nothing is changed.
+    public func heldList(inFile file: URL) throws -> [HeldListItem] {
+        try HeldListFile.items(in: try Data(contentsOf: file))
+    }
+
+    /// Brings such a list into the library, or says what doing so would do.
+    public func bringInHeldList(
+        _ items: [HeldListItem], on kind: ExternalKind, form: FileRole, holding: Holding?, apply: Bool
+    ) throws -> HeldListReport {
+        try service.bringInHeldList(items, on: kind, form: form, holding: holding, apply: apply)
+    }
+
+    /// Says that a book is no longer held in a place. False when that would leave a
+    /// book with no files held nowhere: it is then left as it is.
+    public func release(copyWithIdentity identity: String, ofBook bookId: Int64) throws -> Bool {
+        do {
+            try service.release(copyWithIdentity: identity, ofBook: bookId)
+            return true
+        } catch LibraryError.wouldLeaveNothing {
+            return false
+        }
+    }
+
     /// Removes each in turn; returns the ids that could not be removed, with why.
     public func removeBooks(ids: [Int64], moveFilesToTrash: Bool) -> [(id: Int64, reason: String)] {
         var failures: [(id: Int64, reason: String)] = []

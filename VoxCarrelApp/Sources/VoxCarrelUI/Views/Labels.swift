@@ -39,6 +39,8 @@ extension ExternalKind {
         switch self {
         case .audible: "cloud"
         case .kindle: "book.pages"
+        case .other: "mappin"
+        default: lends ? "building.columns" : "bag"
         }
     }
 }

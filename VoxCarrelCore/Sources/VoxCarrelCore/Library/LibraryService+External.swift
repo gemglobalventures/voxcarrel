@@ -95,6 +95,59 @@ extension LibraryService {
         }
     }
 
+    /// Says that these books are held in a place, as the copy describes: how, since
+    /// when, and until when for a loan. A book that already has a copy of that place and
+    /// form has it replaced by this one, keeping the item ID and store it had when this
+    /// one names none. The copy is marked as known now unless it says when it was known.
+    ///
+    /// Only the catalogue changes: no file is opened, moved or written. Not an undoable
+    /// operation; `release` is the way back. Ids that are not in the library are passed over.
+    ///
+    /// - Throws: `LibraryError.invalidDetails` when the copy's form is not audio or
+    ///   ebook, when a place of the kind `.other` has no name, or when a loan ends
+    ///   before it began. Nothing has changed then.
+    public func hold(_ copy: ExternalCopy, for bookIds: [Int64], now: Date = Date()) throws {
+        var copy = try Self.checked(copy)
+        copy.placeName = copy.kind == .other ? copy.placeName?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        guard copy.kind != .other || !(copy.placeName ?? "").isEmpty else {
+            throw LibraryError.invalidDetails("Say where the book is held")
+        }
+        if let since = copy.since, let until = copy.until, until < since {
+            throw LibraryError.invalidDetails("A loan cannot end before it began")
+        }
+        copy.asOf = copy.asOf ?? now
+        for id in bookIds {
+            guard try store.book(id: id) != nil else { continue }
+            try store.modifyBook(id: id) { book, fileCount in
+                var copies = book.externalCopies
+                var mine = copy
+                if let index = copies.firstIndex(where: { $0.identity == copy.identity }) {
+                    mine.itemId = mine.itemId ?? copies[index].itemId
+                    mine.store = mine.store ?? copies[index].store
+                    copies[index] = mine
+                } else {
+                    copies.append(mine)
+                }
+                book.externalCopies = copies
+                Self.fillASIN(of: &book, hasFiles: fileCount > 0)
+            }
+        }
+    }
+
+    /// Says that a book is no longer held in a place: the copy with that `identity` goes.
+    ///
+    /// - Throws: `LibraryError.bookNotFound` for an unknown id;
+    ///   `LibraryError.wouldLeaveNothing` when the book has no files and that was the
+    ///   only place it is held. Nothing has changed then.
+    public func release(copyWithIdentity identity: String, ofBook bookId: Int64) throws {
+        try store.modifyBook(id: bookId) { book, fileCount in
+            let left = book.externalCopies.filter { $0.identity != identity }
+            guard left.count != book.externalCopies.count else { return }
+            guard !left.isEmpty || fileCount > 0 else { throw LibraryError.wouldLeaveNothing }
+            book.externalCopies = left
+        }
+    }
+
     /// The library book a set of details most likely is, and how sure that is.
     ///
     /// - `.audibleID`: a book with the same Audible ID. The ID is the details' ASIN,
@@ -189,7 +242,7 @@ extension LibraryService {
     @discardableResult
     static func give(_ copy: ExternalCopy, to book: inout Book) -> Bool {
         var copies = book.externalCopies
-        guard let index = copies.firstIndex(where: { $0.kind == copy.kind && $0.form == copy.form }) else {
+        guard let index = copies.firstIndex(where: { $0.identity == copy.identity }) else {
             book.externalCopies.append(copy)
             return false
         }

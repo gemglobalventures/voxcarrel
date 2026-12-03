@@ -160,7 +160,7 @@ extension BookDetail {
     public var ownershipText: String? {
         let places = row.ownedKinds.compactMap { kind -> String? in
             guard let copy = row.book.externalCopies.first(where: { $0.kind == kind }) else { return nil }
-            guard let store = copy.store.flatMap(AudibleStore.init(rawValue:)) else { return kind.title }
+            guard let store = copy.store.flatMap(AudibleStore.init(rawValue:)) else { return copy.placeTitle }
             return "\(kind.title) (\(store.title))"
         }
         guard !places.isEmpty else { return nil }
@@ -320,5 +320,202 @@ extension AppModel {
         guard rows.contains(where: { $0.id == id }) else { return }
         applySelection([id], anchor: id)
         await latestInspectorRefresh?.value
+    }
+}
+
+// MARK: Held elsewhere, by hand
+
+/// One place a book is held, as the details pane says it.
+public struct HeldLine: Equatable, Identifiable, Sendable {
+    /// The copy's identity: its place and form.
+    public var id: String
+    public var kind: ExternalKind
+    /// "Libby · audiobook"
+    public var place: String
+    /// "Borrowed, 12 days left"
+    public var status: String
+    /// "Since 3 Dec 2026 · as known 3 Dec 2026", or nil when neither is known.
+    public var dates: String?
+    /// True for a loan that has ended.
+    public var hasEnded: Bool
+}
+
+/// Every sentence of holding a book somewhere by hand.
+public enum HeldText {
+    public static let heading = "Held elsewhere"
+    public static let add = "Also Held On…"
+    public static let sheetTitle = "Where else do you have this book?"
+    public static let place = "Place"
+    public static let placeName = "Its name"
+    public static let form = "As"
+    public static let holding = "How"
+    public static let ends = "Ends on"
+    public static let since = "Since"
+    public static let confirm = "Add"
+    public static let remove = "No longer held here"
+    public static let help = "Changes nothing in the book’s files."
+
+    public static func formTitle(_ form: FileRole) -> String {
+        form == .audio ? "Audiobook" : "Ebook"
+    }
+
+    static func wouldVanish(_ title: String?) -> String {
+        let book = title.map { "“\($0)”" } ?? "This book"
+        return "\(book) has no files and is held nowhere else, so it would vanish from the library. Remove it instead."
+    }
+}
+
+extension ExternalKind {
+    /// What a book there most likely is, to begin the form with.
+    public var usualForm: FileRole {
+        switch self {
+        case .audible, .libroFm, .chirp, .spotify: .audio
+        default: .ebook
+        }
+    }
+
+    /// How a book there is most likely held, to begin the form with.
+    public var usualHolding: Holding {
+        switch self {
+        case .everand, .spotify: .included
+        default: lends ? .borrowed : .purchased
+        }
+    }
+}
+
+extension BookDetail {
+    /// Where the book is held other than as files, a line each, in the order recorded.
+    public func heldLines(now: Date = Date()) -> [HeldLine] {
+        row.book.externalCopies.map { copy in
+            func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated).year()) }
+            var dates: [String] = []
+            if let since = copy.since { dates.append("Since \(day(since))") }
+            // When it was last known matters for what can change by itself: a loan.
+            if copy.holding == .borrowed, let asOf = copy.asOf { dates.append("as known \(day(asOf))") }
+            return HeldLine(
+                id: copy.identity, kind: copy.kind,
+                place: "\(copy.placeTitle) · \(HeldText.formTitle(copy.form).lowercased())",
+                status: copy.status(now: now), dates: dates.isEmpty ? nil : dates.joined(separator: " · "),
+                hasEnded: copy.hasEnded(by: now))
+        }
+    }
+}
+
+extension AppModel {
+    /// Where the one inspected book is held other than as files; empty when one book
+    /// is not what is inspected.
+    public var inspectorHeldLines: [HeldLine] {
+        guard case .one(let detail, _) = inspecting else { return [] }
+        return detail.heldLines()
+    }
+
+    /// Says that these books are held in a place. Applied at once, with no Save, and
+    /// unsaved edits are kept (as for read status).
+    public func hold(_ copy: ExternalCopy, for ids: Set<Int64>) async {
+        guard canMarkOnAudible(for: ids) else { return }
+        let ids = ordered(ids)
+        await perform("Updating…") { worker in
+            try await worker.hold(copy, for: ids)
+        }
+    }
+
+    /// Says that a book is no longer held in the place of one of its lines.
+    public func release(_ line: HeldLine, ofBook id: Int64) async {
+        guard canMarkOnAudible(for: [id]) else { return }
+        var released = true
+        await perform("Updating…") { worker in
+            released = try await worker.release(copyWithIdentity: line.id, ofBook: id)
+        }
+        if !released { alert = HeldText.wouldVanish(rows.first { $0.id == id }?.book.title.trimmedOrNil) }
+    }
+}
+
+// MARK: A list of books held somewhere, from a file
+
+/// A list read from a file, with what bringing it in would do.
+public struct HeldListOffer: Equatable, Sendable {
+    public var kind: ExternalKind
+    public var form: FileRole
+    public var holding: Holding?
+    public var items: [HeldListItem]
+    public var report: HeldListReport
+
+    /// "Bring in 42 books from Libro.fm?"
+    public var title: String {
+        let count = report.added.count + report.marked.count
+        return "Bring in \(count == 1 ? "1 book" : "\(count) books") from \(kind.title)?"
+    }
+
+    /// What will happen, a sentence for each kind of book.
+    public var message: String {
+        func books(_ count: Int) -> String { count == 1 ? "1 book" : "\(count) books" }
+        var said: [String] = []
+        if !report.marked.isEmpty {
+            said.append("\(books(report.marked.count)) you already have will be marked as on \(kind.title).")
+        }
+        if !report.added.isEmpty {
+            said.append("\(books(report.added.count)) will be added as held there, with no files on this Mac.")
+        }
+        if report.alreadyThere > 0 { said.append("\(books(report.alreadyThere)) in the file \(report.alreadyThere == 1 ? "is" : "are") marked already.") }
+        said.append("No file is changed.")
+        return said.joined(separator: " ")
+    }
+}
+
+extension HeldText {
+    public static let libroFmMenuTitle = "Books from a Libro.fm File…"
+    public static let confirmList = "Bring In"
+    static let notAList = "That file is not a list of books: it has no column of titles. "
+        + "On Libro.fm, the file is saved from your Library page."
+    static func nothingNew(_ count: Int, _ place: String) -> String {
+        count == 0 ? "That file lists no books." : "Every book in that file is already marked as on \(place)."
+    }
+}
+
+extension AppModel {
+    /// Whether a list of books held somewhere can be brought in now.
+    public var canBringInHeldList: Bool {
+        isLibraryOpen && busyLabel == nil && storedPrompt == nil && heldListOffer == nil && review == nil
+            && layoutPreview == nil
+    }
+
+    /// Reads a list of books held in a place from a file and asks before anything is
+    /// changed: the question says what would happen. A file that is no list, or that
+    /// holds nothing new, is said and nothing is asked.
+    public func beginHeldList(
+        fromFile file: URL, on kind: ExternalKind = .libroFm, form: FileRole? = nil, holding: Holding? = nil
+    ) async {
+        guard canBringInHeldList else { return }
+        let form = form ?? kind.usualForm, holding = holding ?? kind.usualHolding
+        var offer: HeldListOffer?
+        var problem: String?
+        await perform("Reading the list…") { worker in
+            do {
+                let items = try await worker.heldList(inFile: file)
+                let report = try await worker.bringInHeldList(items, on: kind, form: form, holding: holding, apply: false)
+                if report.changesNothing {
+                    problem = HeldText.nothingNew(items.count, kind.title)
+                } else {
+                    offer = HeldListOffer(kind: kind, form: form, holding: holding, items: items, report: report)
+                }
+            } catch HeldListFile.Problem.notAList {
+                problem = HeldText.notAList
+            }
+        }
+        if let problem { alert = problem }
+        heldListOffer = offer
+    }
+
+    /// Brings in the list that is waiting.
+    public func confirmHeldList() async {
+        guard let offer = heldListOffer else { return }
+        heldListOffer = nil
+        await perform("Bringing in the list…") { worker in
+            _ = try await worker.bringInHeldList(offer.items, on: offer.kind, form: offer.form, holding: offer.holding, apply: true)
+        }
+    }
+
+    public func cancelHeldList() {
+        heldListOffer = nil
     }
 }

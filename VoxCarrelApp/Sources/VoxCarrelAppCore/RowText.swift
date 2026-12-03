@@ -282,7 +282,11 @@ extension BookRow {
 
     private func whereaboutsText(of kinds: [ExternalKind]) -> String? {
         guard !kinds.isEmpty else { return nil }
-        let places = kinds.map(\.title).joined(separator: " and ")
+        // A place the owner named is called by that name.
+        var seen = Set<String>()
+        let titles = kinds.flatMap { kind in book.externalCopies.filter { $0.kind == kind } }
+            .map(\.placeTitle).filter { seen.insert($0).inserted }
+        let places = titles.joined(separator: " and ")
         return hasFiles ? "Also on \(places)" : "On \(places), not on this Mac"
     }
 

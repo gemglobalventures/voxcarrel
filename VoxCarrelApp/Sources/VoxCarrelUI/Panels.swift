@@ -104,6 +104,21 @@ enum Panels {
         Task { await model.beginHighlightsImport(fromFile: url) }
     }
 
+    /// Asks for the file Libro.fm saves of a library, and offers to bring in what it lists.
+    static func bringInHeldList(into model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("panel.heldList")
+        panel.title = "Books from a Libro.fm File"
+        panel.message = "Choose the file saved from your Library page on Libro.fm. It is only read."
+        panel.prompt = "Choose"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await model.beginHeldList(fromFile: url) }
+    }
+
     /// Asks where to save a diagnostics report, and whether it may name books, then
     /// saves it and shows it in the Finder. Nothing is sent anywhere.
     static func exportDiagnostics(for model: AppModel) {

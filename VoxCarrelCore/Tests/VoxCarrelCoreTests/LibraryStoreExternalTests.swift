@@ -39,7 +39,7 @@ import VoxCarrelFixtures
     // MARK: The model
 
     @Test func kindsHaveTitles() {
-        #expect(ExternalKind.allCases == [.audible, .kindle])
+        #expect(ExternalKind.allCases.prefix(2) == [.audible, .kindle] && Set(ExternalKind.allCases.map(\.title)).count == ExternalKind.allCases.count)
         #expect(ExternalKind.kindle.title == "Kindle" && ExternalKind.kindle.rawValue == "kindle")
         #expect(ExternalKind.audible.title == "Audible")
         #expect(ExternalKind.audible.rawValue == "audible")
@@ -205,7 +205,7 @@ import VoxCarrelFixtures
         let store = try makeStore()
         let id = try #require(try store.insert(book("Mixed"), files: []).id)
         let text = """
-            [{"kind":"kobo","form":"ebook","store":"uk","itemId":"K1"},\
+            [{"kind":"holodeck","form":"ebook","store":"uk","itemId":"K1"},\
             {"kind":"audible","form":"audio","store":"uk","itemId":"B08G9PRS1K"},\
             {"kind":"audible","form":"hologram"},\
             "not a copy at all",\
@@ -231,7 +231,7 @@ import VoxCarrelFixtures
     @Test func M2_aBookWithOnlyUnknownCopiesReadsAsHavingNone() throws {
         let store = try makeStore()
         let id = try #require(try store.insert(book("Future"), files: []).id)
-        let text = #"[{"kind":"kobo","form":"audio","itemId":"K1"}]"#
+        let text = #"[{"kind":"holodeck","form":"audio","itemId":"K1"}]"#
         try store.dbQueue.write { db in
             try db.execute(sql: "UPDATE book SET externalCopies = ? WHERE id = ?", arguments: [text, id])
         }
@@ -244,7 +244,7 @@ import VoxCarrelFixtures
 
         // Saving the book writes back what this version could not read.
         try store.update(fetched)
-        #expect(try storedKinds(id, in: store) == ["kobo"])
+        #expect(try storedKinds(id, in: store) == ["holodeck"])
         #expect(try store.book(id: id) == fetched)
     }
 
@@ -256,7 +256,7 @@ import VoxCarrelFixtures
     }
 
     static let fromTheFuture = """
-        [{"kind":"kobo","form":"ebook","store":"uk","itemId":"K1","shelf":{"n":2,"tags":["a",null,true]}},\
+        [{"kind":"holodeck","form":"ebook","store":"uk","itemId":"K1","shelf":{"n":2,"tags":["a",null,true]}},\
         {"kind":"audible","form":"audio","store":"uk","itemId":"B08G9PRS1K"},\
         {"kind":"audible","form":"hologram"}]
         """
@@ -301,18 +301,18 @@ import VoxCarrelFixtures
         _ = try f.service.save([edit])
         #expect(try unread(id, in: f.store) == kept)
         // The snapshot carries them too, but undo keeps the ones the book has now.
-        let later = #"[{"kind":"kobo","form":"ebook"},{"kind":"audible","form":"audio","store":"uk","itemId":"B08G9PRS1K"}]"#
+        let later = #"[{"kind":"holodeck","form":"ebook"},{"kind":"audible","form":"audio","store":"uk","itemId":"B08G9PRS1K"}]"#
         try f.store.dbQueue.write { db in
             try db.execute(sql: "UPDATE book SET externalCopies = ? WHERE id = ?", arguments: [later, id])
         }
         try f.service.undoLast()
         #expect(try f.store.book(id: id)?.title == "Future Book")
-        #expect(try storedKinds(id, in: f.store) == ["audible", "kobo"])
+        #expect(try storedKinds(id, in: f.store) == ["audible", "holodeck"])
         #expect(try f.store.book(id: id)?.externalCopies == [audible])
 
         // Rewriting tags and removing a collection membership aside, nothing else writes a book.
         _ = try f.service.rewriteTags(for: [id])
-        #expect(try storedKinds(id, in: f.store) == ["audible", "kobo"])
+        #expect(try storedKinds(id, in: f.store) == ["audible", "holodeck"])
     }
 
     // M2: a book read from a snapshot keeps them as well.

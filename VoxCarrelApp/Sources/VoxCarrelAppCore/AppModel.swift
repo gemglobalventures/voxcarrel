@@ -1320,6 +1320,10 @@ public final class AppModel {
 
     // MARK: Import
 
+    /// A list of books held somewhere, read from a file and waiting for a yes; not nil
+    /// shows the question. Nothing has changed while it waits.
+    public internal(set) var heldListOffer: HeldListOffer?
+
     /// The import being reviewed; not nil shows the sheet. Changed through
     /// `updateReview`, closed by `confirmImport` or `cancelImport`.
     public internal(set) var review: ImportReview? {

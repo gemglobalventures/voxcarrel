@@ -276,6 +276,20 @@ private struct Questions: ViewModifier {
             } message: {
                 Text(model.prompt?.message ?? "")
             }
+            .confirmationDialog(
+                model.heldListOffer?.title ?? "", isPresented: isAsking(model.heldListOffer != nil), titleVisibility: .visible
+            ) {
+                Button(HeldText.confirmList) {
+                    Task { await model.confirmHeldList() }
+                }
+                .accessibilityIdentifier("prompt.heldList.confirm")
+                Button("Cancel", role: .cancel) {
+                    model.cancelHeldList()
+                }
+                .accessibilityIdentifier("prompt.heldList.cancel")
+            } message: {
+                Text(model.heldListOffer?.message ?? "")
+            }
     }
 
     private var unlinkAudible: Bool {

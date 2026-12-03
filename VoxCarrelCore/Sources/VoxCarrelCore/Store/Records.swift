@@ -8,21 +8,68 @@ public enum ReadStatus: String, Codable, Sendable, CaseIterable {
     case finished
 }
 
-/// A place other than the library's own files where a book can be owned.
+/// A place other than the library's own files where a book can be held.
 public enum ExternalKind: String, Codable, Sendable, CaseIterable {
     case audible
     /// Owned as a Kindle book: always an ebook.
     case kindle
+    case appleBooks, googlePlay, kobo, nook, libroFm, chirp, everand, spotify
+    /// Lending libraries.
+    case libby, hoopla, borrowBox, cloudLibrary
+    /// Anywhere else: the copy says where in its `placeName`.
+    case other
 
     public var title: String {
         switch self {
         case .audible: "Audible"
         case .kindle: "Kindle"
+        case .appleBooks: "Apple Books"
+        case .googlePlay: "Google Play Books"
+        case .kobo: "Kobo"
+        case .nook: "Nook"
+        case .libroFm: "Libro.fm"
+        case .chirp: "Chirp"
+        case .everand: "Everand"
+        case .spotify: "Spotify"
+        case .libby: "Libby"
+        case .hoopla: "Hoopla"
+        case .borrowBox: "BorrowBox"
+        case .cloudLibrary: "cloudLibrary"
+        case .other: "Somewhere else"
+        }
+    }
+
+    /// True for a place that lends: what is held there is borrowed unless said otherwise.
+    public var lends: Bool {
+        switch self {
+        case .libby, .hoopla, .borrowBox, .cloudLibrary: true
+        default: false
         }
     }
 }
 
-/// One place a book is owned other than as files in the library.
+/// How a book is held in a place that is not the library's own files.
+public enum Holding: String, Codable, Sendable, CaseIterable {
+    /// Bought: the owner's to keep.
+    case purchased
+    /// There while a subscription lasts.
+    case included
+    /// On loan, perhaps until a date.
+    case borrowed
+    /// On a list there; whether it is owned is not known.
+    case saved
+
+    public var title: String {
+        switch self {
+        case .purchased: "Purchased"
+        case .included: "Included"
+        case .borrowed: "Borrowed"
+        case .saved: "Saved"
+        }
+    }
+}
+
+/// One place a book is held other than as files in the library.
 public struct ExternalCopy: Codable, Equatable, Hashable, Sendable {
     public var kind: ExternalKind
     /// What it is there: `.audio` or `.ebook`. Never `.extra`.
@@ -31,18 +78,108 @@ public struct ExternalCopy: Codable, Equatable, Hashable, Sendable {
     public var store: String?
     /// The item's ID there: an ASIN for Audible.
     public var itemId: String?
+    /// The place's name, for a kind of `.other`.
+    public var placeName: String?
+    /// How it is held; nil when nobody has said, which reads as owned.
+    public var holding: Holding?
+    /// When it was bought or borrowed, when that is known.
+    public var since: Date?
+    /// When a loan ends, when that is known.
+    public var until: Date?
+    /// When the place was last asked, or the owner last said: a loan read a month ago
+    /// is a month old.
+    public var asOf: Date?
 
-    public init(kind: ExternalKind, form: FileRole, store: String? = nil, itemId: String? = nil) {
+    public init(
+        kind: ExternalKind, form: FileRole, store: String? = nil, itemId: String? = nil, placeName: String? = nil,
+        holding: Holding? = nil, since: Date? = nil, until: Date? = nil, asOf: Date? = nil
+    ) {
         self.kind = kind
         self.form = form
         self.store = store
         self.itemId = itemId
+        self.placeName = placeName
+        self.holding = holding
+        self.since = since
+        self.until = until
+        self.asOf = asOf
     }
 
-    /// The list without repeats: the first of each copy stays where it is.
+    private enum CodingKeys: String, CodingKey {
+        case kind, form, store, itemId, placeName, holding, since, until, asOf
+    }
+
+    /// The place and the form must be ones this code knows: a copy that is not is left
+    /// for `StoredCopies` to keep unread. The rest is taken when it can be read, and a
+    /// value written by a newer version (another way of holding) reads as not said.
+    /// Dates are seconds since 1970, whatever the coder around them would have chosen.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(ExternalKind.self, forKey: .kind)
+        form = try c.decode(FileRole.self, forKey: .form)
+        store = (try? c.decodeIfPresent(String.self, forKey: .store)) ?? nil
+        itemId = (try? c.decodeIfPresent(String.self, forKey: .itemId)) ?? nil
+        placeName = (try? c.decodeIfPresent(String.self, forKey: .placeName)) ?? nil
+        holding = (try? c.decodeIfPresent(Holding.self, forKey: .holding)) ?? nil
+        func date(_ key: CodingKeys) -> Date? {
+            ((try? c.decodeIfPresent(Double.self, forKey: key)) ?? nil).map(Date.init(timeIntervalSince1970:))
+        }
+        since = date(.since)
+        until = date(.until)
+        asOf = date(.asOf)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(form, forKey: .form)
+        try c.encodeIfPresent(store, forKey: .store)
+        try c.encodeIfPresent(itemId, forKey: .itemId)
+        try c.encodeIfPresent(placeName, forKey: .placeName)
+        try c.encodeIfPresent(holding, forKey: .holding)
+        try c.encodeIfPresent(since?.timeIntervalSince1970, forKey: .since)
+        try c.encodeIfPresent(until?.timeIntervalSince1970, forKey: .until)
+        try c.encodeIfPresent(asOf?.timeIntervalSince1970, forKey: .asOf)
+    }
+
+    /// What the place is called: its own name, or the one the owner gave it.
+    public var placeTitle: String {
+        kind == .other ? (placeName?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? kind.title : kind.title
+    }
+
+    /// What makes two copies the same copy: the place and the form. A book has one of each.
+    public var identity: String {
+        let name = kind == .other ? placeTitle.lowercased() : ""
+        return "\(kind.rawValue)/\(name)/\(form.rawValue)"
+    }
+
+    /// True for a loan whose end has passed.
+    public func hasEnded(by now: Date = Date()) -> Bool {
+        holding == .borrowed && until.map { $0 < now } == true
+    }
+
+    /// How it is held, in a few words: "Purchased", "Borrowed, 12 days left", "Borrowed,
+    /// ended 3 Dec 2026", "Owned" when nobody has said.
+    public func status(now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard let holding else { return "Owned" }
+        guard holding == .borrowed, let until else { return holding.title }
+        if until < now {
+            let day = until.formatted(.dateTime.day().month(.abbreviated).year())
+            return "Borrowed, ended \(day)"
+        }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: until)).day ?? 0
+        switch days {
+        case ..<1: return "Borrowed, ends today"
+        case 1: return "Borrowed, 1 day left"
+        default: return "Borrowed, \(days) days left"
+        }
+    }
+
+    /// The list without repeats: the first of each stays where it is. The same place and
+    /// form under another shop's country, or another of the shop's numbers, is another copy.
     static func withoutDuplicates(_ copies: [ExternalCopy]) -> [ExternalCopy] {
-        var seen = Set<ExternalCopy>()
-        return copies.filter { seen.insert($0).inserted }
+        var seen = Set<String>()
+        return copies.filter { seen.insert("\($0.identity)/\($0.store ?? "")/\($0.itemId ?? "")").inserted }
     }
 }
 
