@@ -93,6 +93,37 @@ import VoxCarrelFixtures
         #expect(held.at == bought && held.basis == .source && held.detail["place"] == "libroFm")
     }
 
+    // HF7: Libro.fm's own export, by its real headings and the way it writes a day.
+    @Test func HF7_libroFmsOwnExportIsReadWithItsNumberAndItsDays() throws {
+        let export = """
+            Title,Type,Author(s),Narrator(s),ISBN,Publication Date,Date Purchased,URL
+            A Made-Up Book,Audiobook,Ann Author,Nell Reader,9780000000002,"August 12, 2025","December 3, 2026",https://libro.fm/audiobooks/9780000000002-a-made-up-book
+            Another One,Audiobook,"Bob Writer, Cy Scribe",Nell Reader,9780000000019,"May 1, 2019","May 30, 2024",https://libro.fm/audiobooks/9780000000019-another-one
+
+            """
+        let items = try HeldListFile.items(in: Data(export.utf8))
+        #expect(items.map(\.title) == ["A Made-Up Book", "Another One"])
+        #expect(items[0].authors == ["Ann Author"] && items[0].narrators == ["Nell Reader"])
+        #expect(items[0].isbn == "9780000000002" && items[0].form == .audio && items[0].year == 2025)
+        #expect(items[1].authors == ["Bob Writer", "Cy Scribe"] && items[1].year == 2019)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let bought = try #require(items[0].since)
+        #expect(utc.dateComponents([.year, .month, .day], from: bought) == DateComponents(year: 2026, month: 12, day: 3))
+        #expect(items[1].since.map { utc.component(.month, from: $0) } == 5)
+        #expect(HeldListFile.isbn("978-0-00-000000-2") == "9780000000002" && HeldListFile.isbn("B00ABCDEFG") == nil)
+        #expect(HeldListFile.form("eBook") == .ebook && HeldListFile.form("Bundle") == nil)
+
+        // Brought in: the copy carries the number, and a new book takes it as its own.
+        let f = try F()
+        _ = try f.service.bringInHeldList(items, on: .libroFm, form: .ebook, holding: .purchased, apply: true)
+        let book = try #require(try f.store.books().first { $0.title == "A Made-Up Book" })
+        #expect(book.isbn == "9780000000002" && book.narrators == ["Nell Reader"])
+        let copy = try #require(book.externalCopies.first)
+        #expect(copy.kind == .libroFm && copy.form == .audio && copy.itemId == "9780000000002" && copy.holding == .purchased)
+        #expect(copy.since == bought)
+    }
+
     @Test func HF6_namesInOneCellArePartedWhereTheyAreSeveral() {
         #expect(HeldListFile.names("A B; C D") == ["A B", "C D"])
         #expect(HeldListFile.names("A B and C D") == ["A B", "C D"])

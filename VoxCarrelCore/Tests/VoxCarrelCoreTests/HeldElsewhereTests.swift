@@ -1,3 +1,4 @@
+import CTagBridge
 import Foundation
 import Testing
 @testable import VoxCarrelCore
@@ -136,5 +137,43 @@ import VoxCarrelFixtures
         #expect(read.known[0].holding == nil && read.known[0].until == Date(timeIntervalSince1970: 1_800_000_000))
         let back = try JSONDecoder().decode(StoredCopies.self, from: try JSONEncoder().encode(read))
         #expect(back == read)
+    }
+
+    // HE9: audio that says in its comment which shop it was bought from is a book held
+    // there, bought; and the shop's mark is not taken for the book's description.
+    @Test func HE9_audioThatSaysItWasBoughtFromLibroFmIsHeldThereAndTheMarkIsNoDescription() throws {
+        #expect(AudioTagIO.shopMark(inComment: "Ann Author Purchased from Libro.fm.") == .libroFm)
+        #expect(AudioTagIO.shopMark(inComment: "purchased from LIBRO.FM") == .libroFm)
+        #expect(AudioTagIO.shopMark(inComment: "A novel of the sea.") == nil && AudioTagIO.shopMark(inComment: nil) == nil)
+
+        let f = try F()
+        let tags = F.meta("Bought", "Ann Author")
+        func marked(_ url: URL, _ key: String) throws -> URL {
+            let changes = CTBChanges()
+            changes.setItems = [key: ["Ann Author Purchased from Libro.fm."]]
+            if url.pathExtension == "mp3" {
+                try CTBTagFile.writeMP3(atPath: url.path, changes: changes)
+            } else {
+                try CTBTagFile.writeMP4(atPath: url.path, changes: changes)
+            }
+            return url
+        }
+        let m4b = try marked(try f.makeM4B("bought.m4b", tags: tags), "©cmt")
+        #expect(try AudioTagIO.read(m4b).metadata.summary == nil && AudioTagIO.shopMark(of: m4b) == .libroFm)
+        let mp3 = try marked(try f.makeMP3("bought.mp3", tags: F.meta("Other", "Ann Author")), "COMM")
+        #expect(try AudioTagIO.read(mp3).metadata.summary == nil && AudioTagIO.shopMark(of: mp3) == .libroFm)
+
+        let id = try f.importNew([m4b], tags)
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.externalCopies == [ExternalCopy(kind: .libroFm, form: .audio, holding: .purchased)])
+        #expect(book.summary == nil)
+        #expect(try f.store.events(forBook: id).map(\.kind) == [.added, .held])
+        // The file still says where it came from.
+        let filed = try #require(try f.store.files(bookId: id).first)
+        #expect(AudioTagIO.shopMark(of: f.store.url(for: filed)) == .libroFm)
+
+        // An ordinary book is held nowhere else.
+        let plain = try f.importNew([try f.makeM4B("plain.m4b", tags: F.meta("Plain", "Ann Author"))], F.meta("Plain", "Ann Author"))
+        #expect(try f.store.book(id: plain)?.externalCopies.isEmpty == true)
     }
 }

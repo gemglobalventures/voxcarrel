@@ -78,6 +78,20 @@ enum AudioTagIO {
 
     // MARK: Read
 
+    /// The shop a file's comment says it was bought from: Libro.fm writes the author's
+    /// name and "Purchased from Libro.fm." into every file it sells. Such a comment is
+    /// the shop's mark, not a description of the book, and is not read as one.
+    public static func shopMark(inComment text: String?) -> ExternalKind? {
+        guard let text else { return nil }
+        return text.range(of: "purchased from libro.fm", options: .caseInsensitive) != nil ? .libroFm : nil
+    }
+
+    /// The same, asked of a file. Nil when the file cannot be read or says nothing of it.
+    public static func shopMark(of url: URL) -> ExternalKind? {
+        guard let raw = try? RawTags(url) else { return nil }
+        return shopMark(inComment: raw.first(raw.commentKey))
+    }
+
     /// - Throws: `MetadataIOError.unreadable` when the file cannot be parsed or has no audio
     ///   with a duration, so a mis-named or non-audio file is never reported as an empty book.
     ///
@@ -101,7 +115,7 @@ enum AudioTagIO {
             t.genreSource = NameList.join(raw.values("©gen"))
             t.year = raw.first("©day").flatMap(leadingYear)
             t.publisher = raw.first("©pub", free + "PUBLISHER")
-            t.summary = raw.first("ldes", "desc", "©cmt")
+            t.summary = raw.first("ldes", "desc") ?? raw.first("©cmt").flatMap { shopMark(inComment: $0) == nil ? $0 : nil }
             t.language = raw.first(free + "LANGUAGE")
             t.isbn = raw.first(free + "ISBN")
             t.asin = raw.first(free + "ASIN")
@@ -116,7 +130,8 @@ enum AudioTagIO {
             t.genreSource = NameList.join(raw.values("TCON"))
             t.year = raw.first("TDRC", "TYER").flatMap(leadingYear)
             t.publisher = raw.first("TPUB")
-            t.summary = raw.first("TXXX:DESCRIPTION", "COMM")
+            t.summary =
+                raw.first("TXXX:DESCRIPTION") ?? raw.first("COMM").flatMap { shopMark(inComment: $0) == nil ? $0 : nil }
             t.language = raw.first("TLAN")
             t.isbn = raw.first("TXXX:ISBN")
             t.asin = raw.first("TXXX:ASIN")

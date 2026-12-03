@@ -8,20 +8,32 @@ public struct HeldListItem: Equatable, Sendable {
     /// When it was bought or borrowed, when the list says.
     public var since: Date?
     public var year: Int?
+    /// The number the place knows this edition by, when the list gives one: its ISBN.
+    public var isbn: String?
+    /// Audio or ebook, when the list says which; nil when it does not.
+    public var form: FileRole?
 
-    public init(title: String, authors: [String] = [], narrators: [String] = [], since: Date? = nil, year: Int? = nil) {
+    public init(
+        title: String, authors: [String] = [], narrators: [String] = [], since: Date? = nil, year: Int? = nil,
+        isbn: String? = nil, form: FileRole? = nil
+    ) {
         self.title = title
         self.authors = authors
         self.narrators = narrators
         self.since = since
         self.year = year
+        self.isbn = isbn
+        self.form = form
     }
 }
 
 /// Reads such a list from a spreadsheet saved as comma-separated text. The columns are
 /// found by what their headings say, whatever their order: one that says "title", and
 /// where there are any, ones that say "author", "narrator", "purchase" or "bought", and
-/// "publi" or "release". Anything else in the file is passed over.
+/// "publi" or "release", "isbn", and "type" or "format". Anything else in the file is
+/// passed over. Libro.fm's own export has the headings Title, Type, Author(s),
+/// Narrator(s), ISBN, Publication Date, Date Purchased, URL, with days written
+/// "August 12, 2025".
 public enum HeldListFile {
     public enum Problem: Error, Equatable {
         /// Not text, or no row of headings with a title among them.
@@ -43,6 +55,8 @@ public enum HeldListFile {
         let author = column("author"), narrator = column("narrator")
         let bought = column("purchase", "bought", "order date", "date added", "acquired")
         let published = column("publi", "release")
+        let isbn = column("isbn")
+        let type = headings.firstIndex(of: "type") ?? headings.firstIndex(of: "format")
 
         return rows.compactMap { row in
             func cell(_ index: Int?) -> String? {
@@ -53,8 +67,27 @@ public enum HeldListFile {
             guard let name = cell(title) else { return nil }
             return HeldListItem(
                 title: name, authors: names(cell(author)), narrators: names(cell(narrator)),
-                since: cell(bought).flatMap(date), year: cell(published).flatMap(date).map { Calendar(identifier: .gregorian).component(.year, from: $0) })
+                since: cell(bought).flatMap(date),
+                year: cell(published).flatMap(date).map { Calendar(identifier: .gregorian).component(.year, from: $0) },
+                isbn: cell(isbn).flatMap(Self.isbn), form: cell(type).flatMap(Self.form))
         }
+    }
+
+    /// An ISBN as a list writes it: ten or thirteen digits (the last of ten may be X),
+    /// with or without hyphens and spaces. Nil for anything else.
+    static func isbn(_ text: String) -> String? {
+        let digits = text.uppercased().filter { $0.isNumber || $0 == "X" }
+        let rest = text.filter { !$0.isNumber && $0 != "-" && $0 != " " && $0 != "x" && $0 != "X" }
+        guard rest.isEmpty, digits.count == 13 || digits.count == 10 else { return nil }
+        return digits
+    }
+
+    /// What kind of book a row says it is: "Audiobook", "Audio", "Ebook", "eBook".
+    static func form(_ text: String) -> FileRole? {
+        let word = text.lowercased().filter(\.isLetter)
+        if word.hasPrefix("audio") { return .audio }
+        if word.hasPrefix("ebook") { return .ebook }
+        return nil
     }
 
     /// Several people in one cell: parted by a semicolon, an ampersand or " and ", and by
@@ -177,10 +210,14 @@ extension LibraryService {
         var report = HeldListReport()
         var handled = Set<Int64>()
         for item in items {
-            var copy = ExternalCopy(kind: kind, form: form, holding: holding, since: item.since, asOf: now)
+            // The row's own word for what it is, where it has one; its ISBN is the place's
+            // number for the edition, and the book's own only when the book is new here.
+            var copy = ExternalCopy(
+                kind: kind, form: item.form ?? form, itemId: item.isbn, holding: holding, since: item.since, asOf: now)
             var metadata = BookMetadata(title: item.title, authors: item.authors)
             metadata.narrators = item.narrators
             metadata.year = item.year
+            metadata.isbn = item.isbn
             if let match = try existingMatch(for: metadata), let id = match.id {
                 if match.externalCopies.contains(where: { $0.identity == copy.identity }) || handled.contains(id) {
                     report.alreadyThere += 1

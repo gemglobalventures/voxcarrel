@@ -326,6 +326,10 @@ extension LibraryService {
         }
 
         var book = Book(metadata: metadata, folderPath: store.storedPath(for: plan.folder))
+        // Audio that says which shop it was bought from: the book is held there too, bought.
+        if let audio = files.first(where: { $0.role == .audio }), let shop = AudioTagIO.shopMark(of: audio.url) {
+            book.externalCopies = [ExternalCopy(kind: shop, form: .audio, holding: .purchased)]
+        }
         book.workKey = edition?.workKey
         book.editionSuffix = edition?.suffix
         book.editionKind = Self.statedEditionKind(of: candidate)
