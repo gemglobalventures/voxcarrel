@@ -262,6 +262,7 @@ extension AppModel {
             hardcoverByBook = found
             hardcoverLastRead = (theirs.count, now)
             hardcoverProblem = nil
+            keepHardcoverReading()
         } catch {
             hardcoverProblem = HardcoverText.problem(error)
         }
@@ -284,6 +285,7 @@ extension AppModel {
         // What was read of the account is not kept once it is disconnected.
         hardcoverByBook = [:]
         hardcoverLastRead = nil
+        forgetHardcoverReadings()
         hardcoverKeys.remove()
         defaults.removeObject(forKey: "hardcoverAccountName")
         if let clientId = hardcoverClientId {
@@ -307,6 +309,7 @@ extension AppModel {
             hardcoverAccountName = nil
             hardcoverByBook = [:]
             hardcoverLastRead = nil
+            forgetHardcoverReadings()
             hardcoverKeys.remove()
             throw HardcoverError.signedOut
         }

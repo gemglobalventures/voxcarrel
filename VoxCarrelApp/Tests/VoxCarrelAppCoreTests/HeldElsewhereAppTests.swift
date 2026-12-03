@@ -21,7 +21,8 @@ import VoxCarrelFixtures
         let book = try await one(h)
         #expect(h.model.inspectorHeldLines.isEmpty)
 
-        let ends = Date().addingTimeInterval(12 * 86_400 + 3_600)
+        // Noon, twelve days on: days are counted by the calendar, so an hour past now would be thirteen late in the evening.
+        let ends = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 86_400 + 43_200)
         await h.model.hold(ExternalCopy(kind: .libby, form: .audio, holding: .borrowed, until: ends), for: [book.id])
         await h.model.hold(ExternalCopy(kind: .kobo, form: .ebook, holding: .purchased), for: [book.id])
         let lines = h.model.inspectorHeldLines

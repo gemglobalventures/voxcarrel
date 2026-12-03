@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import VoxCarrelCore
+import VoxCarrelFixtures
 
 @testable import VoxCarrelAppCore
 
@@ -265,10 +266,36 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
             entry(4, title: "A Book Not Here", author: "Nobody Known", status: 1),
         ]]])
         let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let kept = try makeTempDir().appendingPathComponent("Hardcover", isDirectory: true)
+        h.model.hardcoverReadFolder = kept
         await h.model.readHardcover(now: now)
         #expect(h.model.hardcoverProblem == nil && !h.model.hardcoverIsReading)
         #expect(Set(h.model.hardcoverByBook.keys) == [salt.id, rivers.id])
         let lines = h.model.hardcoverReadLines
+        // The reading is kept on this Mac: started again, the app shows it as it was, and asks Hardcover nothing.
+        func startedAgain() async throws -> AppModel {
+            let again = h.relaunched()
+            let keys = InMemoryHardcoverKeyStore()
+            try keys.save(HardcoverSession(accessToken: "hc_at_one", refreshToken: "hc_rt_one", expiresAt: nil))
+            again.hardcoverBuiltInClientId = "client-of-a-test"
+            again.useHardcoverKeys(keys)
+            again.hardcoverReadFolder = kept
+            await again.start()
+            return again
+        }
+        let askedBefore = h.audible.asked.count
+        let again = try await startedAgain()
+        #expect(again.hardcoverByBook == h.model.hardcoverByBook && again.hardcoverReadLines == lines)
+        #expect(h.audible.asked.count == askedBefore)
+        // It is the owner's alone, and names no folder in its own name.
+        let files = try FileManager.default.contentsOfDirectory(at: kept, includingPropertiesForKeys: nil)
+        let mode = try FileManager.default.attributesOfItem(atPath: try #require(files.first).path)[.posixPermissions] as? Int
+        #expect(files.count == 1 && mode == 0o600)
+        // Without an account connected, what was kept is not shown.
+        let unconnected = h.relaunched()
+        unconnected.hardcoverReadFolder = kept
+        await unconnected.start()
+        #expect(unconnected.hardcoverByBook.isEmpty && unconnected.hardcoverReadLines.isEmpty)
         #expect(lines.first == "4 books in your Hardcover library; 2 are matched to books here." && lines.count == 2)
         #expect(lines.last?.hasPrefix("Read ") == true && lines.last?.hasSuffix("Nothing is changed on Hardcover.") == true)
         // On the book itself: its status, the rating and how far.
@@ -312,6 +339,10 @@ final class FakeHardcoverReturn: HardcoverReturning, @unchecked Sendable {
         h.audible.fails = false
         await h.model.disconnectHardcover()
         #expect(h.model.hardcoverByBook.isEmpty && h.model.hardcoverReadLines.isEmpty && !h.model.canReadHardcover)
+        // Nor is anything of it left on this Mac: started again and connected, there is nothing to show.
+        #expect(!FileManager.default.fileExists(atPath: kept.path))
+        let after = try await startedAgain()
+        #expect(after.hardcoverByBook.isEmpty && after.hardcoverReadLines == [HardcoverText.notReadYet])
         _ = try await h.select("Salt Road")
         #expect(h.model.inspectorHardcoverText == nil)
         // Not connected, a reading asks nothing.

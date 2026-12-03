@@ -6,7 +6,7 @@ public enum HardcoverStatus: Int, Codable, Sendable, CaseIterable {
 }
 
 /// An edition of a book as Hardcover has it: what progress is measured against.
-public struct HardcoverEdition: Equatable, Sendable {
+public struct HardcoverEdition: Equatable, Sendable, Codable {
     public var id: Int
     public var isbn13: String?
     public var isbn10: String?
@@ -33,7 +33,7 @@ public struct HardcoverEdition: Equatable, Sendable {
 }
 
 /// The read of a book that is begun and not finished.
-public struct HardcoverRead: Equatable, Sendable {
+public struct HardcoverRead: Equatable, Sendable, Codable {
     public var id: Int
     public var pages: Int?
     public var seconds: Int?
@@ -57,7 +57,7 @@ public struct HardcoverRead: Equatable, Sendable {
 }
 
 /// The latest read of a book, begun or finished, with the days Hardcover has for it.
-public struct HardcoverReadDays: Equatable, Sendable {
+public struct HardcoverReadDays: Equatable, Sendable, Codable {
     public var id: Int
     /// "2026-11-25"; nil when Hardcover has none.
     public var started: String?
@@ -71,7 +71,7 @@ public struct HardcoverReadDays: Equatable, Sendable {
 }
 
 /// A book of the owner's library on Hardcover.
-public struct HardcoverOwnedBook: Equatable, Sendable, Identifiable {
+public struct HardcoverOwnedBook: Equatable, Sendable, Identifiable, Codable {
     /// The library entry's own number, which changes are made by.
     public var id: Int
     public var bookId: Int

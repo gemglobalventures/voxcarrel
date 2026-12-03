@@ -371,6 +371,9 @@ public final class AppModel {
         // EX3: an extension's sheet was about the library shown before.
         closeExtensionSheet()
         highlightCounts = [:]
+        // What Hardcover had was matched to the books of the library shown before.
+        hardcoverByBook = [:]
+        hardcoverLastRead = nil
         // Hidden books are out of sight again in every library that is opened.
         showsHiddenBooks = false
         if storedSidebarSelection == .hidden { storedSidebarSelection = .allBooks }
@@ -436,6 +439,7 @@ public final class AppModel {
             return
         }
         await reloadAll()
+        restoreHardcoverReading()
         // The day's backup of the catalogue, before anything is asked of the library.
         await backUpIfDue()
 
@@ -1729,6 +1733,8 @@ public final class AppModel {
     public internal(set) var hardcoverLastRead: (books: Int, at: Date)?
     /// True while the Hardcover library is being read.
     public internal(set) var hardcoverIsReading = false
+    /// Where the last reading of Hardcover is kept on this Mac, a file for each library.
+    @ObservationIgnored var hardcoverReadFolder = HardcoverKept.standardFolder
     /// The sheet that keeps books in step with Hardcover, while it is up.
     public internal(set) var hardcoverSync: HardcoverSyncSession?
     /// The books the owner has ticked to be kept in step, as the catalogue has them.
