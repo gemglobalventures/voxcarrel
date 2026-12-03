@@ -89,7 +89,7 @@ extension AppModel {
             // files it finds to state the wrong length.
             if reloads,
                report.recoveredMerge || !report.booksWithMissingFiles.isEmpty || !report.booksRecovered.isEmpty
-                || report.correctedLengths > 0 || report.filesWithWrongLength > 0 {
+                || report.correctedLengths > 0 || report.filesWithWrongLength > 0 || report.shopNotesCleared > 0 {
                 await reloadAll()
             }
             // A2

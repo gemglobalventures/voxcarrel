@@ -233,6 +233,10 @@ public struct ReconcileReport: Equatable, Sendable {
     /// Books whose audio was not looked at because a file of it is kept elsewhere (in
     /// iCloud, say) and not on this Mac. They are not missing, and nothing was fetched.
     public var booksKeptElsewhere = 0
+    /// Books whose description was only a shop's mark ("… Purchased from Libro.fm."),
+    /// taken from their files by an earlier version: the description has been cleared
+    /// and the book marked as bought there.
+    public var shopNotesCleared = 0
 
     public init(
         booksWithMissingFiles: [Int64] = [], booksRecovered: [Int64] = [], untrackedFiles: [URL] = [],

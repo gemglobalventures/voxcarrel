@@ -81,15 +81,33 @@ enum AudioTagIO {
     /// The shop a file's comment says it was bought from: Libro.fm writes the author's
     /// name and "Purchased from Libro.fm." into every file it sells. Such a comment is
     /// the shop's mark, not a description of the book, and is not read as one.
+    ///
+    /// Only a text that is nothing but the mark counts: one line, short, ending with
+    /// those words. A description of the book that happens to say where it was bought
+    /// is a description still.
     public static func shopMark(inComment text: String?) -> ExternalKind? {
         guard let text else { return nil }
-        return text.range(of: "purchased from libro.fm", options: .caseInsensitive) != nil ? .libroFm : nil
+        var line = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while line.hasSuffix(".") { line.removeLast() }
+        guard line.count <= shopMarkLength, !line.contains(where: \.isNewline) else { return nil }
+        return line.hasSuffix("purchased from libro.fm") ? .libroFm : nil
     }
 
+    /// The longest text taken for a shop's mark: room for several authors' names.
+    static let shopMarkLength = 200
+
     /// The same, asked of a file. Nil when the file cannot be read or says nothing of it.
+    /// The description is asked as well as the comment: a file whose comment was once
+    /// taken for its description may carry the mark in both.
     public static func shopMark(of url: URL) -> ExternalKind? {
         guard let raw = try? RawTags(url) else { return nil }
-        return shopMark(inComment: raw.first(raw.commentKey))
+        return shopMark(inComment: raw.first(raw.commentKey)) ?? shopMark(inComment: raw.description)
+    }
+
+    /// What a file says the book is about: its description, or failing that its comment,
+    /// passing over either when it is only a shop's mark.
+    private static func summary(of raw: RawTags) -> String? {
+        [raw.description, raw.first(raw.commentKey)].compactMap { $0 }.first { shopMark(inComment: $0) == nil }
     }
 
     /// - Throws: `MetadataIOError.unreadable` when the file cannot be parsed or has no audio
@@ -115,7 +133,7 @@ enum AudioTagIO {
             t.genreSource = NameList.join(raw.values("©gen"))
             t.year = raw.first("©day").flatMap(leadingYear)
             t.publisher = raw.first("©pub", free + "PUBLISHER")
-            t.summary = raw.first("ldes", "desc") ?? raw.first("©cmt").flatMap { shopMark(inComment: $0) == nil ? $0 : nil }
+            t.summary = summary(of: raw)
             t.language = raw.first(free + "LANGUAGE")
             t.isbn = raw.first(free + "ISBN")
             t.asin = raw.first(free + "ASIN")
@@ -130,8 +148,7 @@ enum AudioTagIO {
             t.genreSource = NameList.join(raw.values("TCON"))
             t.year = raw.first("TDRC", "TYER").flatMap(leadingYear)
             t.publisher = raw.first("TPUB")
-            t.summary =
-                raw.first("TXXX:DESCRIPTION") ?? raw.first("COMM").flatMap { shopMark(inComment: $0) == nil ? $0 : nil }
+            t.summary = summary(of: raw)
             t.language = raw.first("TLAN")
             t.isbn = raw.first("TXXX:ISBN")
             t.asin = raw.first("TXXX:ASIN")
@@ -304,9 +321,12 @@ enum AudioTagIO {
             put(existing.dateKey, nil)
         }
         // The comment mirrors the description for apps that read only the comment. A comment
-        // that already says something else is the user's own note.
+        // that already says something else is the user's own note, and a shop's mark is the
+        // shop's: neither is written over.
         let comment = existing.first(existing.commentKey)
-        if comment == nil || comment == existing.description { put(existing.commentKey, metadata.summary) }
+        if comment == nil || (comment == existing.description && shopMark(inComment: comment) == nil) {
+            put(existing.commentKey, metadata.summary)
+        }
 
         changes.setItems = set
         switch cover {

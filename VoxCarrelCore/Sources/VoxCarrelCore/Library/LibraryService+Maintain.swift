@@ -326,6 +326,30 @@ extension LibraryService {
 
     // MARK: The launch check
 
+    /// Puts right books whose description is only a shop's mark. An earlier version read
+    /// the comment Libro.fm writes into its files ("<author> Purchased from Libro.fm.")
+    /// as the book's description. Such a description is cleared, and a book with audio
+    /// is marked as bought from that shop unless it already says so.
+    ///
+    /// Only the catalogue changes, and each change is in the book's history. The files
+    /// keep the shop's comment; a description tag holding the same words is passed over
+    /// when the file is read, and goes the next time the book's details are written.
+    /// A book put right is not found again, so a second call changes nothing.
+    /// - Returns: How many books were changed.
+    func clearShopNotes(in books: inout [Book], files: [Int64?: [BookFile]]) throws -> Int {
+        var cleared = 0
+        for index in books.indices {
+            guard let id = books[index].id, let shop = AudioTagIO.shopMark(inComment: books[index].summary) else { continue }
+            let hasAudio = (files[id] ?? []).contains { $0.role == .audio }
+            books[index] = try store.modifyBook(id: id) { book, _ in
+                book.summary = nil
+                if hasAudio { Self.give(ExternalCopy(kind: shop, form: .audio, holding: .purchased), to: &book) }
+            }
+            cleared += 1
+        }
+        return cleared
+    }
+
     /// Checks the library folder against the database. Run at launch.
     ///
     /// First of all a change of folder layout that was cut short is put right
@@ -373,8 +397,10 @@ extension LibraryService {
 
         // R1, R2
         let pattern = try folderPattern()
-        let books = try store.books()
+        var books = try store.books()
         let rowsByBook = Dictionary(grouping: try store.allFiles(), by: \.bookId)
+        // A shop's mark once taken for a description. Only the catalogue is changed.
+        report.shopNotesCleared = try clearShopNotes(in: &books, files: rowsByBook)
         var tracked = Set<String>()
         // Every file of the library is compared by its path, and following links for
         // each one asks the file system a question a file. Inside the library the

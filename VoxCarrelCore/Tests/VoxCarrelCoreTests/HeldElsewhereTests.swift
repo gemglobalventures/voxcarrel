@@ -176,4 +176,78 @@ import VoxCarrelFixtures
         let plain = try f.importNew([try f.makeM4B("plain.m4b", tags: F.meta("Plain", "Ann Author"))], F.meta("Plain", "Ann Author"))
         #expect(try f.store.book(id: plain)?.externalCopies.isEmpty == true)
     }
+
+    // HE10: a book an earlier version imported with the shop's mark as its description is
+    // put right by the library check: no description, held at the shop, and only once.
+    @Test func HE10_aShopsMarkOnceTakenForADescriptionIsClearedByTheLibraryCheck() throws {
+        let mark = "Ann Author Purchased from Libro.fm."
+        // Only the mark itself counts, not a description that says where the book was bought.
+        let blurb = "A novel of the sea, long out of print.\nThis edition was purchased from Libro.fm."
+        #expect(AudioTagIO.shopMark(inComment: blurb) == nil)
+        #expect(AudioTagIO.shopMark(inComment: "A long story of the sea. " + mark) == .libroFm)
+        #expect(AudioTagIO.shopMark(inComment: String(repeating: "word ", count: 60) + mark) == nil)
+
+        let f = try F()
+        func tag(_ url: URL, _ items: [String: [String]]) throws {
+            let changes = CTBChanges()
+            changes.setItems = items
+            if url.pathExtension == "mp3" {
+                try CTBTagFile.writeMP3(atPath: url.path, changes: changes)
+            } else {
+                try CTBTagFile.writeMP4(atPath: url.path, changes: changes)
+            }
+        }
+        /// A book as the earlier version left it: the mark as its description, in the
+        /// catalogue and in the file's description as well as its comment, and held nowhere.
+        func asLeft(_ title: String, mp3: Bool = false) throws -> Int64 {
+            let tags = F.meta(title, "Ann Author")
+            let id = try f.importNew([mp3 ? try f.makeMP3("\(title).mp3", tags: tags) : try f.makeM4B("\(title).m4b", tags: tags)], tags)
+            let url = f.store.url(for: try #require(try f.store.files(bookId: id).first))
+            try tag(url, mp3 ? ["COMM": [mark], "TXXX:DESCRIPTION": [mark]] : ["©cmt": [mark], "desc": [mark], "ldes": [mark]])
+            try f.store.modifyBook(id: id) { book, _ in book.summary = mark }
+            return id
+        }
+        let m4b = try asLeft("Bought")
+        let mp3 = try asLeft("Bought Too", mp3: true)
+        // An ebook with the same words has them cleared, and is not said to be audio held there.
+        let ebook = try imported(f, "Read")
+        try f.store.modifyBook(id: ebook) { book, _ in book.summary = mark }
+        // A description proper, and a book already held there under its number, are kept.
+        let described = try imported(f, "Described")
+        try f.store.modifyBook(id: described) { book, _ in book.summary = blurb }
+        let known = try asLeft("Known")
+        try f.service.hold(ExternalCopy(kind: .libroFm, form: .audio, itemId: "9781250000000", holding: .purchased), for: [known])
+
+        let report = try f.service.reconcile()
+        #expect(report.shopNotesCleared == 4)
+        let held = [ExternalCopy(kind: .libroFm, form: .audio, holding: .purchased)]
+        for id in [m4b, mp3] {
+            let book = try #require(try f.store.book(id: id))
+            #expect(book.summary == nil && book.externalCopies == held)
+            #expect(try f.store.events(forBook: id).last?.kind == .held)
+            // The file is read without the mark for a description, and still says where it came from.
+            let url = f.store.url(for: try #require(try f.store.files(bookId: id).first))
+            #expect(try AudioTagIO.read(url).metadata.summary == nil && AudioTagIO.shopMark(of: url) == .libroFm)
+        }
+        let read = try #require(try f.store.book(id: ebook))
+        #expect(read.summary == nil && read.externalCopies.isEmpty)
+        #expect(try f.store.book(id: described)?.summary == blurb)
+        let kept = try #require(try f.store.book(id: known))
+        #expect(kept.summary == nil && kept.externalCopies.map(\.itemId) == ["9781250000000"])
+
+        // Done twice it changes nothing.
+        let events = try f.store.events().count
+        #expect(try f.service.reconcile().shopNotesCleared == 0)
+        #expect(try f.store.events().count == events)
+
+        // Written again, the file loses the description that was the mark and keeps the
+        // shop's comment; a description of the book's own goes beside it.
+        let url = f.store.url(for: try #require(try f.store.files(bookId: m4b).first))
+        var details = try AudioTagIO.read(url).metadata
+        try AudioTagIO.write(details, cover: .keep, part: nil, to: url)
+        #expect(try AudioTagIO.read(url).metadata.summary == nil && AudioTagIO.shopMark(of: url) == .libroFm)
+        details.summary = "A novel of the sea."
+        try AudioTagIO.write(details, cover: .keep, part: nil, to: url)
+        #expect(try AudioTagIO.read(url).metadata.summary == "A novel of the sea." && AudioTagIO.shopMark(of: url) == .libroFm)
+    }
 }
