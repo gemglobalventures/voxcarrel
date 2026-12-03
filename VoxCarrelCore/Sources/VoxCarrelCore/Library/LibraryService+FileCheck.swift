@@ -111,3 +111,67 @@ extension LibraryService {
         }
     }
 }
+
+/// What mending an ebook came to.
+public struct EbookRepairReport: Equatable, Sendable {
+    public var mended: [FileFinding]
+    public var remaining: [FileFinding]
+    /// Where the file as it was is kept when it could not be sent to the Trash; nil
+    /// when it is in the Trash.
+    public var keptAt: URL?
+
+    public init(mended: [FileFinding], remaining: [FileFinding], keptAt: URL?) {
+        self.mended = mended
+        self.remaining = remaining
+        self.keptAt = keptAt
+    }
+}
+
+extension LibraryService {
+    /// Whether a file is an EPUB with something found that can be mended safely, and
+    /// in a book whose files are the library's to change.
+    public func canRepairEbook(_ file: BookFile) -> Bool {
+        file.format == .epub && file.role == .ebook && EpubRepair.canMend(file.checked?.findings ?? [])
+    }
+
+    /// Mends what can be mended safely in one EPUB (`EpubRepair`): nothing a reader
+    /// sees is changed. The file as it was goes to the Trash, so it can be had back.
+    /// What is found afterwards is recorded in place of what was found before.
+    ///
+    /// Not undone by Undo. A book kept where its files are is not touched.
+    public func repairEbook(fileId: Int64) throws -> EbookRepairReport {
+        try refuseWhileLayoutChangeIsInterrupted()
+        guard let file = try store.file(id: fileId), let bookId = file.bookId else { throw LibraryError.fileNotFound(fileId) }
+        guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
+        guard file.format == .epub, !book.keptOutside else { throw EpubRepair.Failure.leftAlone }
+        let url = store.url(for: file)
+
+        // The file as it is, kept aside under its own name until the mending is done.
+        let aside = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voxcarrel-before-repair-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
+        let kept = aside.appendingPathComponent(url.lastPathComponent)
+        try FileManager.default.copyItem(at: url, to: kept)
+
+        let outcome: EpubRepair.Outcome
+        do {
+            outcome = try EpubRepair.repair(url)
+        } catch {
+            try? FileManager.default.removeItem(at: aside)
+            throw error
+        }
+        var report = EbookRepairReport(mended: outcome.mended, remaining: outcome.remaining, keptAt: nil)
+        do {
+            try trashItem(kept)
+            try? FileManager.default.removeItem(at: aside)
+        } catch {
+            report.keptAt = kept
+        }
+        // The Finder's files, when they were dropped, were counted in the print.
+        if let print = file.contentPrint, !print.isEmpty, let now = ContentPrint.of(url), now != print {
+            try store.setContentPrint(now, forFile: fileId)
+        }
+        try store.setChecked([fileId: FileChecked(fileAt: url, findings: outcome.remaining)])
+        return report
+    }
+}

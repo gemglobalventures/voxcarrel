@@ -1238,6 +1238,11 @@ public actor LibraryWorker {
         try service.reconcile()
     }
 
+    /// Mends what can be mended safely in one EPUB; the file as it was goes to the Trash.
+    public func repairEbook(fileId: Int64) throws -> EbookRepairReport {
+        try service.repairEbook(fileId: fileId)
+    }
+
     /// Check Files: every audio file and EPUB opened and read, and what is wrong with
     /// each recorded. Hidden books are read too: a file going bad is worth knowing of
     /// wherever it is.

@@ -111,6 +111,13 @@ private struct FileItem: View {
                     .textSelection(.enabled)
                     .accessibilityIdentifier("inspector.file.\(file.id).checkFinding.\(index)")
             }
+            if file.canBeRepaired {
+                Button(FileCheckText.repairTitle) { Task { await model.repairEbook(fileId: file.id) } }
+                    .controlSize(.small)
+                    .disabled(!model.canRepairEbooks)
+                    .help(FileCheckText.repairHelp)
+                    .accessibilityIdentifier("inspector.file.\(file.id).repair")
+            }
             if let note = file.lengthUnmeasuredText {
                 Label(note, systemImage: "questionmark.circle")
                     .font(.caption)

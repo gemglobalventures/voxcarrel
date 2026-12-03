@@ -159,6 +159,12 @@ public struct FileRow: Identifiable, Equatable, Sendable {
         (file.checked?.findings ?? []).map(FileCheckText.sentence)
     }
 
+    /// Whether Check Files found something in this EPUB that can be mended without
+    /// changing anything a reader sees.
+    public var canBeRepaired: Bool {
+        file.format == .epub && file.role == .ebook && !isMissing && EpubRepair.canMend(file.checked?.findings ?? [])
+    }
+
     /// Said when the file's length could not be measured, so nothing is known to be
     /// wrong with its header and there is nothing to repair; nil otherwise.
     public var lengthUnmeasuredText: String? {

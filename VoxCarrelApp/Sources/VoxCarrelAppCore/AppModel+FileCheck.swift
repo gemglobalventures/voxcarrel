@@ -18,6 +18,53 @@ public enum FileCheckText {
 
     static let startingLabel = "Checking files…"
 
+    public static let repairTitle = "Repair"
+    public static let repairHelp = "Mends what can be mended without changing anything a reader sees. The file as it is now goes to the Trash."
+    static let repairingLabel = "Repairing the ebook…"
+
+    /// What is said when one ebook has been mended.
+    static func repaired(_ report: EbookRepairReport) -> String {
+        var parts: [String] = []
+        if report.mended.isEmpty {
+            parts.append("Nothing in this ebook could be mended safely.")
+        } else {
+            parts.append("Mended: " + report.mended.map { mendedName($0.fault) }.joined(separator: ", ") + ". No page, picture or style was changed.")
+        }
+        if !report.remaining.isEmpty {
+            parts.append(report.remaining.count == 1
+                ? "One thing found is left as it was, because mending it could change what a reader sees or is yours to decide."
+                : "\(report.remaining.count) things found are left as they were, because mending them could change what a reader sees or is yours to decide.")
+        }
+        if let kept = report.keptAt {
+            parts.append("The file as it was could not be sent to the Trash, and is at \(kept.path).")
+        } else {
+            parts.append("The file as it was is in the Trash.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// What was mended, as part of a list.
+    static func mendedName(_ fault: FileFault) -> String {
+        switch fault {
+        case .packaging: "how it is packed"
+        case .unlistedFiles: "files missing from its list"
+        case .missingFiles: "files its list named that were not there"
+        case .details: "details every EPUB must state"
+        case .fileTypes: "the kinds its files are declared as"
+        case .contents: "its contents list"
+        default: fault.rawValue
+        }
+    }
+
+    /// Why an ebook was not mended.
+    static func notRepaired(_ failure: EpubRepair.Failure) -> String {
+        switch failure {
+        case .nothingToMend: "Nothing in this ebook can be mended safely. The file is as it was."
+        case .leftAlone: "This ebook is damaged, protected, or kept outside the library folder, and is left as it is."
+        case .notAsExpected(let why): "The mended copy was not right (\(why)), so it was thrown away. The file is as it was."
+        }
+    }
+
     /// What is said when the check ends.
     static func outcome(_ report: FileCheckReport) -> String {
         var parts: [String] = []
@@ -84,6 +131,27 @@ extension AppModel {
     /// Whether the files can be checked: as for the library's own check.
     public var canCheckFiles: Bool {
         canCheckLibraryNow && !libraryIsAway
+    }
+
+    /// Whether an ebook can be mended now: nothing else is running.
+    public var canRepairEbooks: Bool {
+        isLibraryOpen && busyLabel == nil && review == nil && !hasUnsavedChanges && !libraryIsAway
+    }
+
+    /// The Repair button beside an EPUB with something found that can be mended.
+    public func repairEbook(fileId: Int64) async {
+        guard canRepairEbooks, let worker = await begin(FileCheckText.repairingLabel) else { return }
+        do {
+            let report = try await worker.repairEbook(fileId: fileId)
+            await finish()
+            alert = FileCheckText.repaired(report)
+        } catch let failure as EpubRepair.Failure {
+            await finish()
+            alert = FileCheckText.notRepaired(failure)
+        } catch {
+            show(error)
+            await finish()
+        }
     }
 
     /// Library > Check Files…: reads every audio file and EPUB that has changed since

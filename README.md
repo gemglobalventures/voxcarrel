@@ -102,6 +102,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **NAS & external drive support:** Keep the catalogue and covers on your Mac while books live on an external drive or NAS. Browse and edit offline; file writes queue until the drive reconnects.
 - **Hidden books:** Lock selected titles behind Touch ID or your Mac password.
 - **Automatic backups & health checks:** Daily catalogue snapshots (14 retained, plus pre-merge/refile backups) and integrity checks at launch.
+- **Check Files:** **Library ▸ Check Files…** opens every audio file and EPUB and lists what is wrong: audio that is empty, cut short or will not open, a long audiobook with no chapters, a file whose sound or text has changed since it came in, and EPUBs packed or declared in ways other readers trip over. A file is read once and again only when it changes. **Repair** beside an EPUB mends what can be mended without changing anything a reader sees, and sends the file as it was to the Trash.
 - **Zero lock-in:** Maintains `metadata.opf` beside every book and `metadata.json` beside every audiobook for drop-in compatibility with Calibre and **Audiobookshelf**.
 
 ### Metadata, Series & Discovery

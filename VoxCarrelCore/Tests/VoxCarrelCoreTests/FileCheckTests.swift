@@ -297,4 +297,123 @@ import ZIPFoundation
         let read = try JSONDecoder().decode(FileChecked.self, from: Data(json.utf8))
         #expect(read.findings == [FileFinding(.empty, "x")])
     }
+
+    // MARK: Mending an EPUB
+
+    /// An EPUB 3 with most of what can be mended wrong with it.
+    func faulty(_ dir: URL) throws -> URL {
+        let opf = M.opf3
+            .replacingOccurrences(of: #"<meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>"#, with: "")
+            .replacingOccurrences(
+                of: #"href="ch1.xhtml" media-type="application/xhtml+xml"/>"#,
+                with: #"href="ch1.xhtml" media-type="text/plain"/>\#n    <item id="gone" href="gone.xhtml" media-type="application/xhtml+xml"/>"#)
+            .replacingOccurrences(of: #"<itemref idref="ch1"/>"#, with: #"<itemref idref="ch1"/><itemref idref="gone"/>"#)
+        return try epub(dir, opf: opf, extra: [
+            ("OEBPS/images/left over.png", M.makeImage(.png)), ("__MACOSX/._ch1.xhtml", Data("x".utf8)),
+        ])
+    }
+
+    // FC16
+    @Test func FC16_whatCanBeMendedSafelyIsAndNothingAReaderSeesChanges() throws {
+        let dir = try makeTempDir()
+        let url = try faulty(dir)
+        let before = EpubCheck.findings(for: url)
+        #expect(Set(before.map(\.fault)) == [.packaging, .missingFiles, .unlistedFiles, .fileTypes, .details])
+        #expect(EpubRepair.canMend(before))
+        let read = try EpubIO.read(url)
+        let held = try EpubRepair.contents(of: url).entries
+
+        let outcome = try EpubRepair.repair(url)
+        #expect(outcome.remaining == [] && Set(outcome.mended.map(\.fault)) == Set(before.map(\.fault)))
+        #expect(EpubCheck.findings(for: url) == [])
+        try EpubIO.validate(url)
+        // Every page and picture is what it was, and so are the details and the cover.
+        #expect(try EpubRepair.contents(of: url).entries == held)
+        let reread = try EpubIO.read(url)
+        #expect(reread.metadata == read.metadata && reread.cover == read.cover)
+        // Nothing is left beside it.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix(".voxcarrel") } == [])
+        // The picture that was not listed is, under a name that leads to it.
+        let archive = try Archive(url: url, accessMode: .read)
+        let package = try EpubIO.Package(archive: archive)
+        let added = try #require(package.manifest.elements(forName: "item").first { $0.attribute(forName: "id")?.stringValue == "added-1" })
+        #expect(added.attribute(forName: "href")?.stringValue == "images/left%20over.png")
+        #expect(added.attribute(forName: "media-type")?.stringValue == "image/png")
+        // A second go finds nothing to do, and leaves the file as it is.
+        let bytes = try Data(contentsOf: url)
+        #expect(throws: EpubRepair.Failure.nothingToMend) { try EpubRepair.repair(url) }
+        #expect(try Data(contentsOf: url) == bytes)
+    }
+
+    // FC17
+    @Test func FC17_whatIsTheOwnersToGiveAndWhatIsProtectedIsLeftAlone() throws {
+        let dir = try makeTempDir()
+        let noLanguage = try epub(dir, opf: M.opf3.replacingOccurrences(of: "<dc:language>en</dc:language>", with: ""))
+        let bytes = try Data(contentsOf: noLanguage)
+        #expect(!EpubRepair.canMend(EpubCheck.findings(for: noLanguage)))
+        #expect(throws: EpubRepair.Failure.nothingToMend) { try EpubRepair.repair(noLanguage) }
+        #expect(try Data(contentsOf: noLanguage) == bytes)
+
+        let locked = try epub(dir, cover: false, extra: [("META-INF/rights.xml", Data("<rights/>".utf8))])
+        #expect(throws: EpubRepair.Failure.leftAlone) { try EpubRepair.repair(locked) }
+        let broken = dir.appendingPathComponent("not.epub")
+        try Data("not a zip".utf8).write(to: broken)
+        #expect(throws: EpubRepair.Failure.leftAlone) { try EpubRepair.repair(broken) }
+    }
+
+    // FC18
+    @Test func FC18_theOlderContentsListIsNamedAndAnIdentifierGiven() throws {
+        let dir = try makeTempDir()
+        let opf = M.opf2.replacingOccurrences(of: #"<spine toc="ncx">"#, with: "<spine>")
+            .replacingOccurrences(of: #"<dc:identifier opf:scheme="uuid" id="uuid_id">abcdef</dc:identifier>"#, with: "")
+        let url = dir.appendingPathComponent("two.epub")
+        try M.makeEPUB(at: url, files: [
+            ("OEBPS/content.opf", Data(opf.utf8)), ("OEBPS/toc.ncx", Data(M.ncx.utf8)), ("OEBPS/ch1.xhtml", Data(M.chapter.utf8)),
+        ])
+        #expect(Set(faults(url)) == [.contents, .details])
+        let isbn = try EpubIO.read(url).metadata.isbn
+        let outcome = try EpubRepair.repair(url)
+        #expect(outcome.remaining == [] && EpubCheck.findings(for: url) == [])
+        // The ISBN it had is the one marked as its own: none was made up.
+        #expect(try EpubIO.read(url).metadata.isbn == isbn && isbn == "9780000000002")
+    }
+
+    // FC19
+    @Test func FC19_theLibraryMendsOneEbookKeepsTheOldFileAndForgetsTheFault() throws {
+        let f = try F()
+        var trashed: [(name: String, data: Data)] = []
+        f.service.trashItem = { url in trashed.append((url.lastPathComponent, try Data(contentsOf: url))) }
+        let id = try f.importNew([try f.makeEPUB("b.epub")], F.meta("Faulty", "An Author"))
+        let first = try f.store.files(bookId: id).first
+        let file = try #require(first)
+        let fileId = try #require(file.id)
+        let url = f.store.url(for: file)
+        do {
+            let archive = try Archive(url: url, accessMode: .update)
+            let data = M.makeImage(.png)
+            try archive.addEntry(with: "OEBPS/left.png", type: .file, uncompressedSize: Int64(data.count)) { position, size in
+                data.subdata(in: Int(position)..<Int(position) + size)
+            }
+        }
+        let was = try Data(contentsOf: url)
+        // Not until the files have been checked is there anything to mend.
+        #expect(!f.service.canRepairEbook(file))
+        try f.service.checkFiles()
+        let checkedFile = try f.store.file(id: fileId)
+        #expect(f.service.canRepairEbook(try #require(checkedFile)))
+        #expect(try f.service.tidyFindings()[.ebookFaults] == [id])
+
+        let report = try f.service.repairEbook(fileId: fileId)
+        #expect(report.mended.map(\.fault) == [.unlistedFiles] && report.remaining == [] && report.keptAt == nil)
+        #expect(trashed.count == 1 && trashed[0].name == url.lastPathComponent && trashed[0].data == was)
+        #expect(try f.service.tidyFindings()[.ebookFaults] == nil)
+        let afterFile = try f.store.file(id: fileId)
+        let after = try #require(afterFile)
+        #expect(after.checked?.findings == [] && after.checked?.describes(fileAt: url) == true)
+        // The next check does not read it again, and finds nothing changed about it.
+        let next = try f.service.checkFiles()
+        #expect(next.read == 0 && next.booksWithFaults == [])
+        #expect(throws: EpubRepair.Failure.nothingToMend) { try f.service.repairEbook(fileId: fileId) }
+        #expect(trashed.count == 1)
+    }
 }

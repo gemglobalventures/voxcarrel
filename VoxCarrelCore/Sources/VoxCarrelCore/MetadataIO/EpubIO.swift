@@ -622,7 +622,7 @@ enum EpubIO {
     }
 }
 
-private extension XMLElement {
+extension XMLElement {
     var childElements: [XMLElement] { (children ?? []).compactMap { $0 as? XMLElement } }
     func child(_ localName: String) -> XMLElement? { childElements.first { $0.localName == localName } }
     func attr(_ name: String) -> String? { attribute(forName: name)?.stringValue }
@@ -641,7 +641,7 @@ private extension XMLElement {
     }
 }
 
-private extension String {
+extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
