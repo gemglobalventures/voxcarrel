@@ -71,6 +71,8 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case kindleImport(SheetObject<KindleImportSession>)
     /// The highlights of one book.
     case highlights(SheetObject<HighlightsSession>)
+    /// The passport of one book.
+    case passport(Passport)
     /// Import Highlights.
     case highlightsImport(SheetObject<HighlightsImportSession>)
     /// Keep in Step with Hardcover.
@@ -98,6 +100,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .audibleImport: "audibleImport"
         case .kindleImport: "kindleImport"
         case .highlights: "highlights"
+        case .passport: "passport"
         case .highlightsImport: "highlightsImport"
         case .hardcoverSync: "hardcoverSync"
         case .extension(let shown): "extension.\(shown.id)"
@@ -126,7 +129,7 @@ extension AppModel {
     /// add an Audible book), Send to Phone, Merge Books, Manage Genres, the preview of
     /// "Update files…", Fill in Genres, the editor of a smart shelf, Link Audible
     /// Account, Import Audible Library, Import Kindle Library, the highlights of a book,
-    /// Import Highlights, and a sheet an extension has put up.
+    /// the passport of a book, Import Highlights, and a sheet an extension has put up.
     ///
     /// PH28: while Send to Phone is open, what it is doing is shown in its own sheet,
     /// which stays up: the progress sheet does not take its place. MG7: the same for
@@ -160,6 +163,7 @@ extension AppModel {
         if let audibleImport { return .audibleImport(SheetObject(audibleImport)) }
         if let kindleImport { return .kindleImport(SheetObject(kindleImport)) }
         if let highlights { return .highlights(SheetObject(highlights)) }
+        if let passport { return .passport(passport) }
         if let highlightsImport { return .highlightsImport(SheetObject(highlightsImport)) }
         if let hardcoverSync { return .hardcoverSync(SheetObject(hardcoverSync)) }
         if let storedExtensionSheet { return .extension(ExtensionSheetShown(storedExtensionSheet)) }

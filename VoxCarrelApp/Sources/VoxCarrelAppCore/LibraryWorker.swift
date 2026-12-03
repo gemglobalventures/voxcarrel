@@ -484,6 +484,30 @@ public actor LibraryWorker {
         }
     }
 
+    // MARK: Passport
+
+    /// What a book's passport is made of: the editions of its work that the library
+    /// shows, each with its files, and the history of them all.
+    public func passportParts(forBook bookId: Int64) throws -> (editions: [PassportEdition], events: [BookEvent])? {
+        guard isBookId(bookId), let book = try service.store.book(id: bookId) else { return nil }
+        var books = [book]
+        if let key = book.workKey {
+            books += try service.store.books().filter { $0.workKey == key && $0.id != bookId }
+        }
+        var editions: [PassportEdition] = []
+        var events: [BookEvent] = []
+        var seen: Set<Int64> = []
+        for book in books {
+            guard let id = book.id else { continue }
+            editions.append(PassportEdition(book: book, files: try service.store.files(bookId: id)))
+            // An entry merged into two editions is told once.
+            for event in try service.store.events(forBook: id) where event.id.map({ seen.insert($0).inserted }) ?? true {
+                events.append(event)
+            }
+        }
+        return (editions, events)
+    }
+
     // MARK: Highlights
 
     /// A book's highlights, in the order of the book.

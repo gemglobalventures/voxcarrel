@@ -368,6 +368,7 @@ public final class AppModel {
         // The same for highlights: those to bring in, and the sheet of a book's own.
         closeHighlightsImport()
         highlights = nil
+        passport = nil
         // EX3: an extension's sheet was about the library shown before.
         closeExtensionSheet()
         highlightCounts = [:]
@@ -1809,6 +1810,8 @@ public final class AppModel {
     var highlightCounts: [Int64: Int] = [:]
     /// The sheet of the inspected book's highlights; not nil shows it.
     public internal(set) var highlights: HighlightsSession?
+    /// The passport of one book; not nil shows it.
+    public internal(set) var passport: Passport?
     /// Import Highlights; not nil shows the sheet.
     public internal(set) var highlightsImport: HighlightsImportSession?
 
