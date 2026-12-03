@@ -4,20 +4,20 @@ A native Mac app for managing a personal library of audiobooks, ebooks and comic
 
 VoxCarrel files your books into a tidy folder layout, writes details and covers into the files themselves, and looks books up online. It manages files you already own; it is not a store or a downloader.
 
-**Status:** public beta. It does everything described below today, and new versions come out often: the downloaded app updates itself. It is checked by about 3,500 automated tests and has been timed on a library of 10,000 books. It is new, so start with the demo library, and import your own books by copy, with undo, until you trust it with them.
+**Status:** public beta. It does everything described below today, and new versions come out often: the downloaded app updates itself. It is checked by about 3,700 automated tests and has been timed on a library of 10,000 books. It is new, so start with the demo library, and import your own books by copy, with undo, until you trust it with them.
 
-![The library as a cover grid, with one book open in the inspector and a series shown as a stack of covers](Screenshots/library-grid.png)
+![The library as a cover grid, with series shown as stacks of covers and one book open in the inspector](Screenshots/library-grid.png)
 
 | | |
 |---|---|
-| ![The library as a list, with a series opened to show its books in order](Screenshots/library-list.png) | ![A series with three local books and one owned on Audible](Screenshots/series-with-audible.png) |
-| The same library as a list, with a series opened. | A series in order: three books on this Mac, the fourth on Audible. |
-| ![The Inbox, listing books that have arrived in a watched folder](Screenshots/inbox.png) | ![The import sheet, reviewing books before anything moves](Screenshots/import-review.png) |
-| Books that arrive in a watched folder wait in the Inbox. | Nothing moves until you have reviewed it. |
-| ![The Merge Books sheet, showing which entry is kept and where each file goes](Screenshots/merge-books.png) | ![The Send to Phone sheet, with AirDrop, Share and a link for BookPlayer](Screenshots/send-to-phone.png) |
-| Entries that are one book can be merged, with a role for each file. | An audiobook can be sent to your phone. |
+| ![The library as a list, with a series opened to show its books in order](Screenshots/library-list.png) | ![Missing Books, listing the books each series lacks](Screenshots/missing-books.png) |
+| The same library as a list, with a series opened. | The books your series lack, shown in their place. |
+| ![Up Next, with books in progress and the next book of a series](Screenshots/up-next.png) | ![A book's details in the inspector, with genres, tags, rating and publisher](Screenshots/book-details.png) |
+| Up Next: what you are reading, and what follows it. | A book's details, written into its files when you save. |
+| ![The import sheet, reviewing books before anything moves](Screenshots/import-review.png) | ![The import sheet offering to add audio to a book already in the library](Screenshots/import-joins.png) |
+| Nothing moves until you have reviewed it. | Audio for a book you already have joins it. |
 
-The books in these pictures are generated samples from the demo library.
+The books in these pictures are real ones in the public domain: [Standard Ebooks](https://standardebooks.org)' editions, with recordings from [LibriVox](https://librivox.org).
 
 ## Download
 
