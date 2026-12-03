@@ -757,6 +757,7 @@ public final class LibraryService {
         change.deletedBookIds = operation.deletedBookIds
         change.sentRecordMoves = operation.sentRecordMoves
         change.membershipsAdded = operation.membershipsAdded
+        if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
         let books: [Book]

@@ -147,8 +147,8 @@ import VoxCarrelFixtures
         #expect(try store.customFields().isEmpty)
         let field = try store.save(CustomField(name: "Source", kind: .text))
         #expect(field.id != nil)
-        // The changes are applied in the order they are written down, and this one is the last of them.
+        // The changes are applied in the order they are written down.
         let names: [String] = LibraryStore.migrator.migrations
-        #expect(names.last == "v28" && Set(names).count == names.count && names.first == "v1")
+        #expect(names.contains("v28") && Set(names).count == names.count && names.first == "v1")
     }
 }

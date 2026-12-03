@@ -551,6 +551,33 @@ public final class LibraryStore: Sendable {
                 t.add(column: "customValues", .text)
             }
         }
+        migrator.registerMigration("v29") { db in
+            // What has happened to each book, kept for good: when it came, where it is
+            // held, when it was started and finished, what was made of it. One row an
+            // event. Not tied to the book by a reference, on purpose: the history of a
+            // book stays when the book has gone, and a book put back by Undo finds its
+            // own again (an id is never given twice). `batchId` is the operation the
+            // event was part of, so that undoing the operation takes the event with it.
+            try db.create(table: "bookEvent") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("bookId", .integer).notNull().indexed()
+                t.column("title", .text).notNull()
+                t.column("authors", .text).notNull().defaults(to: "[]")
+                t.column("kind", .text).notNull()
+                t.column("at", .datetime).notNull().indexed()
+                t.column("basis", .text).notNull().defaults(to: "seen")
+                t.column("detail", .text)
+                t.column("batchId", .integer)
+            }
+            // What the books already say of their past: when each was added, started and
+            // finished. Marked as recovered, not seen.
+            for (kind, column) in [("added", "dateAdded"), ("started", "dateStarted"), ("finished", "dateFinished")] {
+                try db.execute(sql: """
+                    INSERT INTO bookEvent (bookId, title, authors, kind, at, basis)
+                    SELECT id, title, authors, '\(kind)', \(column), 'recovered' FROM book WHERE \(column) IS NOT NULL
+                    """)
+            }
+        }
         return migrator
     }
 
@@ -666,16 +693,25 @@ public final class LibraryStore: Sendable {
                 file.bookId = book.id
                 try file.insert(db)
             }
+            try Self.record(BookEvent.between(nil, book, formsAfter: BookEvent.forms(of: files), at: Date()), in: db)
             return book
         }
     }
 
     public func update(_ book: Book) throws {
-        try dbQueue.write { db in try book.update(db) }
+        try dbQueue.write { db in
+            let before = try book.id.flatMap { try Book.fetchOne(db, key: $0) }
+            try book.update(db)
+            if let before { try Self.record(BookEvent.between(before, book, at: Date()), in: db) }
+        }
     }
 
     public func deleteBook(id: Int64) throws {
-        _ = try dbQueue.write { db in try Book.deleteOne(db, key: id) }
+        try dbQueue.write { db in
+            let before = try Book.fetchOne(db, key: id)
+            try Book.deleteOne(db, key: id)
+            try Self.record(BookEvent.between(before, nil, at: Date()), in: db)
+        }
     }
 
     public func book(id: Int64) throws -> Book? {
@@ -690,8 +726,10 @@ public final class LibraryStore: Sendable {
         try dbQueue.write { db in
             guard var book = try Book.fetchOne(db, key: id) else { throw LibraryError.bookNotFound(id) }
             let fileCount = try BookFile.filter(Column("bookId") == id).fetchCount(db)
+            let before = book
             try change(&book, fileCount)
             try book.update(db)
+            try Self.record(BookEvent.between(before, book, at: Date()), in: db)
             return book
         }
     }
@@ -702,8 +740,10 @@ public final class LibraryStore: Sendable {
         try dbQueue.write { db in
             for id in bookIds {
                 guard var book = try Book.fetchOne(db, key: id) else { continue }
+                let before = book
                 book.setReadStatus(status, on: date)
                 try book.update(db)
+                try Self.record(BookEvent.between(before, book, at: date), in: db)
             }
         }
     }
@@ -997,11 +1037,18 @@ public final class LibraryStore: Sendable {
 
     public func replaceFiles(bookId: Int64, files: [BookFile]) throws {
         try dbQueue.write { db in
+            let book = try Book.fetchOne(db, key: bookId)
+            let formsBefore = try Self.forms(ofBook: bookId, in: db)
             try BookFile.filter(Column("bookId") == bookId).deleteAll(db)
             for var file in files {
                 file.id = nil
                 file.bookId = bookId
                 try file.insert(db)
+            }
+            if let book {
+                try Self.record(
+                    BookEvent.between(book, book, formsBefore: formsBefore, formsAfter: BookEvent.forms(of: files), at: Date()),
+                    in: db)
             }
         }
     }

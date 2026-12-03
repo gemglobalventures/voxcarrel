@@ -77,6 +77,13 @@ public struct LibraryChange: Sendable {
         var bookId: Int64
     }
 
+    /// For a merge: the book the deleted entries were merged into. Their going is then
+    /// written in the history as a merge into that book, not as books that left.
+    var mergedInto: Int64?
+    /// More for the history than the change shows of itself, written with it and, when
+    /// the change records a batch, undone with it.
+    public var events: [BookEvent] = []
+
     public struct Batch: Sendable {
         public var label: String
         public var moves: [MoveRecord]
@@ -120,6 +127,14 @@ extension LibraryStore {
         _ change: LibraryChange, snapshot makeSnapshot: (([Book]) throws -> Data?)?
     ) throws -> (books: [Book], batchId: Int64?) {
         try dbQueue.write { db in
+            // What this change does to the history. An undo writes nothing of its own:
+            // it takes back what the operation it reverses wrote.
+            let undoes = change.popsJournal
+            let now = Date()
+            var events = change.events
+            if undoes, let undone = try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM operationBatch") {
+                try db.execute(sql: "DELETE FROM bookEvent WHERE batchId = ?", arguments: [undone])
+            }
             for restored in change.restoredBooks {
                 var book = restored.book
                 try book.insert(db)
@@ -149,12 +164,27 @@ extension LibraryStore {
             }
 
             if !change.deletedBookIds.isEmpty {
+                if !undoes {
+                    let kept = try change.mergedInto.flatMap { try Book.fetchOne(db, key: $0) }
+                    for leaving in try Book.fetchAll(db, keys: change.deletedBookIds) {
+                        if let kept, let keptId = kept.id, let id = leaving.id {
+                            events.append(
+                                BookEvent(
+                                    bookId: keptId, title: kept.title, authors: kept.authors, kind: .merged, at: now,
+                                    detail: ["from": String(id), "title": leaving.title]))
+                        } else {
+                            events += BookEvent.between(leaving, nil, at: now)
+                        }
+                    }
+                }
                 try Book.deleteAll(db, keys: change.deletedBookIds)
             }
 
             var books: [Book] = []
             for write in change.writes {
                 var book = write.book
+                let before = undoes ? nil : try book.id.flatMap { try Book.fetchOne(db, key: $0) }
+                let formsBefore = undoes ? nil : try book.id.map { try Self.forms(ofBook: $0, in: db) }
                 if book.id == nil {
                     try book.insert(db)
                 } else {
@@ -167,6 +197,10 @@ extension LibraryStore {
                     try file.insert(db)
                 }
                 books.append(book)
+                if !undoes {
+                    events += BookEvent.between(
+                        before, book, formsBefore: formsBefore, formsAfter: BookEvent.forms(of: write.files), at: now)
+                }
             }
 
             for file in change.forgottenImports {
@@ -194,6 +228,7 @@ extension LibraryStore {
             } else if let through = change.cutsJournalThrough {
                 try db.execute(sql: "DELETE FROM operationBatch WHERE id <= ?", arguments: [through])
             }
+            try Self.record(events, batchId: batchId, in: db)
             return (books, batchId)
         }
     }
