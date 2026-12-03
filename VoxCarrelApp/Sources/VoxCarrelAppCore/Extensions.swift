@@ -193,6 +193,9 @@ public final class AppExtensions {
     /// running with no window, for something of it that is still at work; with none, or
     /// all false, the app quits as it does by itself.
     public var staysOpenWithNoWindow: [@MainActor () -> Bool] = []
+    /// Asked when the app is asked to quit. A sentence from any of them means something
+    /// of it is at work that quitting would lose: the app stays open and says the sentence.
+    public var holdsQuit: [@MainActor () -> String?] = []
     /// Opens the app's window, or brings it forward when it is open. Set by the app when
     /// it starts: what keeps the app running with no window uses it to bring one back.
     public var showWindow: (@MainActor () -> Void)?
@@ -205,6 +208,11 @@ public final class AppExtensions {
     /// Whether something added to the app took this file or link as its own.
     @MainActor public func took(_ url: URL) -> Bool {
         opensFromOutside.contains { $0(url) }
+    }
+
+    /// Why the app should not quit now, as the first of them that has a reason says it.
+    @MainActor public var whyQuitWaits: String? {
+        holdsQuit.lazy.compactMap { $0() }.first
     }
 
     /// Whether anything asks that the app stay running with no window.

@@ -1251,6 +1251,10 @@ public final class AppModel {
             alert = "VoxCarrel is still working. Quit when it has finished."
             return .cancel
         }
+        if let why = extensions.whyQuitWaits {
+            alert = why
+            return .cancel
+        }
         guard hasUnsavedChanges else {
             // PH26
             endSend()

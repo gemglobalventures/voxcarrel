@@ -473,6 +473,24 @@ import VoxCarrelFixtures
         #expect(FileManager.default.fileExists(atPath: h.sendParent.path))
     }
 
+    @Test func ph23b_somethingAddedToTheAppCanHoldQuittingAndSayWhy() async throws {
+        let (h, _) = try await sending(Self.train)
+        await h.model.cancelSendToPhone()
+        var busy = true
+        h.model.extensions.holdsQuit.append { nil }
+        h.model.extensions.holdsQuit.append { busy ? "Still at work on a book." : nil }
+        guard case .cancel = h.model.requestQuit(reply: { _ in }) else {
+            Issue.record("the app should stay open")
+            return
+        }
+        #expect(h.model.alert == "Still at work on a book.")
+        busy = false
+        guard case .now = h.model.requestQuit(reply: { _ in }) else {
+            Issue.record("the app should quit once nothing holds it")
+            return
+        }
+    }
+
     @Test(arguments: [true, false])
     func ph23_whatAShareWasHandedIsRemovedWhenTheAppQuits(sheetOpen: Bool) async throws {
         let (h, _) = try await sending(Self.train)
