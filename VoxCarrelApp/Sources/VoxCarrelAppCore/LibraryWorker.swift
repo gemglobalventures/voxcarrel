@@ -1191,9 +1191,10 @@ public actor LibraryWorker {
 
     /// Brings such a list into the library, or says what doing so would do.
     public func bringInHeldList(
-        _ items: [HeldListItem], on kind: ExternalKind, form: FileRole, holding: Holding?, apply: Bool
+        _ items: [HeldListItem], on kind: ExternalKind, placeName: String? = nil, form: FileRole, holding: Holding?,
+        apply: Bool
     ) throws -> HeldListReport {
-        try service.bringInHeldList(items, on: kind, form: form, holding: holding, apply: apply)
+        try service.bringInHeldList(items, on: kind, placeName: placeName, form: form, holding: holding, apply: apply)
     }
 
     /// Says that a book is no longer held in a place. False when that would leave a

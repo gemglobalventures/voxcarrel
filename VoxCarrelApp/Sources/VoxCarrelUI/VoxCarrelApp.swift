@@ -73,6 +73,9 @@ struct AppCommands: Commands {
             Button(HeldText.libroFmMenuTitle) { Panels.bringInHeldList(into: model) }
                 .disabled(!model.canBringInHeldList)
                 .accessibilityIdentifier("menu.library.heldList")
+            Button(HeldText.listMenuTitle) { Panels.bringInListFile(into: model) }
+                .disabled(!model.canBringInHeldList)
+                .accessibilityIdentifier("menu.library.listFile")
             HighlightsCommandItem(model: model)
             HardcoverCommandItem(model: model)
             Divider()

@@ -80,7 +80,8 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **Watch folders:** Point at `Downloads` or any folder; new files wait in an Inbox until you review them.
 - **Audible & Kindle libraries:** Link your Amazon account to see the books you own there alongside local files. Books you already have are marked, not added twice.
 - **Libro.fm:** **Library ▸ Books from a Libro.fm File…** reads the list saved from your Libro.fm Library page: books you have are marked as bought there (with their ISBNs), the rest are added as entries, and you see the counts first. DRM-free audio downloaded from Libro.fm imports like any other file and is marked as bought there automatically.
-- **Books held anywhere else:** Use **Also Held On…** in the inspector to mark a book as held on Apple Books, Google Play Books, Kobo, Nook, Chirp, Everand, Spotify, Libby, Hoopla, BorrowBox, cloudLibrary, or a place you name—purchased, included with a subscription, borrowed until a date, or saved. VoxCarrel signs in to none of these; it records what you tell it.
+- **Books held anywhere else:** Use **Also Held On…** in the inspector to mark a book as held, or **Book ▸ Add Book Held Elsewhere…** to add one you have no files of, on Apple Books, Google Play Books, Kobo, Nook, Chirp, Everand, Spotify, Libby, Hoopla, BorrowBox, cloudLibrary, or a place you name—purchased, included with a subscription, borrowed until a date, or saved. VoxCarrel signs in to none of these; it records what you tell it.
+- **Books from a list:** **Library ▸ Books from a List File…** reads any CSV with a `Title` column (optionally `Author`, `Series`, `Number`, `ISBN`, `Format`, `Place`, `How`), or a Goodreads export, asks where those books are held, and shows what would be marked and added before anything changes—handy for completing a series from books you keep in other apps.
 
 <details>
 <summary>More importing details (deduplication, iCloud, upgrade swaps)</summary>

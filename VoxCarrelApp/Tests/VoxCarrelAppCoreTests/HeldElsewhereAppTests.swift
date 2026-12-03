@@ -70,6 +70,58 @@ import VoxCarrelFixtures
         #expect(ExternalKind.libroFm.usualForm == .audio && ExternalKind.nook.usualForm == .ebook)
         #expect(HeldText.formTitle(.audio) == "Audiobook" && HeldText.formTitle(.ebook) == "Ebook")
     }
+
+    // HA8: a book with no files is added by hand as held somewhere, and becomes the selection.
+    @Test func HA8_aBookWithNoFilesIsAddedByHandAsHeldSomewhere() async throws {
+        let h = try await Harness.demo()
+        let before = h.model.rows.count
+        #expect(h.model.canAddHeldBook && !h.model.isAddingHeldBook)
+        h.model.beginAddHeldBook()
+        #expect(h.model.isAddingHeldBook)
+
+        var book = NewHeldBook()
+        let copy = ExternalCopy(kind: .appleBooks, form: .ebook, holding: .purchased)
+        // Without a title nothing is added, and the sheet stays.
+        await h.model.addHeldBook(book, copy: copy)
+        #expect(h.model.isAddingHeldBook && h.model.rows.count == before)
+
+        book.title = "  The Dispossessed "
+        book.authors = "Ursula K. Le Guin; Someone Else"
+        book.series = "Hainish Cycle"
+        book.seriesNumber = "6"
+        await h.model.addHeldBook(book, copy: copy)
+        #expect(!h.model.isAddingHeldBook && h.model.alert == nil && h.model.rows.count == before + 1)
+        let added = try h.book(try h.id("The Dispossessed"))
+        #expect(added.authors == ["Ursula K. Le Guin", "Someone Else"])
+        #expect(added.series == "Hainish Cycle" && added.seriesNumber == "6")
+        #expect(added.externalCopies.map(\.kind) == [.appleBooks] && added.externalCopies[0].asOf != nil)
+        #expect(h.model.selection == [try h.id("The Dispossessed")])
+        #expect(h.model.inspectorHeldLines.map(\.place) == ["Apple Books · ebook"])
+        #expect(h.model.inspectorOwnershipText == "On Apple Books · not on this Mac")
+
+        // Said again of another place, the same book is marked there too, and that is said.
+        h.model.beginAddHeldBook()
+        var again = NewHeldBook()
+        again.title = "the dispossessed"
+        again.authors = "Ursula K. Le Guin"
+        await h.model.addHeldBook(again, copy: ExternalCopy(kind: .libby, form: .audio, holding: .borrowed))
+        #expect(h.model.rows.count == before + 1)
+        #expect(h.model.alert?.contains("marked as also on Libby") == true)
+        #expect(try h.book(try h.id("The Dispossessed")).externalCopies.map(\.kind) == [.appleBooks, .libby])
+
+        // A place of the owner's own needs its name; a number needs its series.
+        h.model.alert = nil
+        h.model.beginAddHeldBook()
+        var third = NewHeldBook()
+        third.title = "Piranesi"
+        third.seriesNumber = "2"
+        await h.model.addHeldBook(third, copy: ExternalCopy(kind: .other, form: .ebook, placeName: " "))
+        #expect(h.model.isAddingHeldBook && h.model.rows.count == before + 1)
+        await h.model.addHeldBook(third, copy: ExternalCopy(kind: .other, form: .ebook, placeName: "Humble Bundle"))
+        #expect(try h.book(try h.id("Piranesi")).seriesNumber == nil)
+        h.model.cancelAddHeldBook()
+        #expect(!h.model.isAddingHeldBook)
+    }
 }
 
 /// HA5–HA7: a list of books held somewhere, from a file, asked about before anything changes.
@@ -79,6 +131,42 @@ import VoxCarrelFixtures
         let url = try makeTempDir().appendingPathComponent("library.csv")
         try Data(text.utf8).write(to: url)
         return url
+    }
+
+    // HA9: a list from anywhere is first asked where its books are held, then asked about as any list.
+    @Test func HA9_aListFromAnywhereIsAskedWhereItsBooksAreHeld() async throws {
+        let h = try await Harness.demo()
+        let before = h.model.rows.count
+        let list = try file("Title,Author,Series,Number\nNot Here Yet,Someone New,A Saga,3\nNor This,Someone Else,,\n")
+
+        h.model.askWhereListIsHeld(list)
+        #expect(h.model.heldListFile == list && !h.model.canBringInHeldList && h.model.heldListOffer == nil)
+        h.model.cancelListQuestion()
+        #expect(h.model.heldListFile == nil && h.model.canBringInHeldList)
+
+        h.model.askWhereListIsHeld(list)
+        await h.model.answerListQuestion(ExternalCopy(kind: .appleBooks, form: .ebook, holding: .purchased))
+        let offer = try #require(h.model.heldListOffer)
+        #expect(h.model.heldListFile == nil && offer.title == "Bring in 2 books from Apple Books?")
+        #expect(h.model.rows.count == before)
+        await h.model.confirmHeldList()
+        #expect(h.model.rows.count == before + 2)
+        let added = try h.book(try h.id("Not Here Yet"))
+        #expect(added.series == "A Saga" && added.seriesNumber == "3")
+        #expect(added.externalCopies.map(\.kind) == [.appleBooks] && added.externalCopies[0].holding == .purchased)
+
+        // A place of the owner's own is called by its name in the question.
+        let more = try file("Title\nOne More\n")
+        h.model.askWhereListIsHeld(more)
+        await h.model.answerListQuestion(ExternalCopy(kind: .other, form: .ebook, placeName: "Humble Bundle", holding: .purchased))
+        #expect(h.model.heldListOffer?.title == "Bring in 1 book from Humble Bundle?")
+        h.model.cancelHeldList()
+
+        // A file with no column of titles is said to be no list, without Libro.fm's name.
+        let notAList = try file("Name,Colour\nA,Blue\n")
+        h.model.askWhereListIsHeld(notAList)
+        await h.model.answerListQuestion(ExternalCopy(kind: .kobo, form: .ebook))
+        #expect(h.model.heldListOffer == nil && h.model.alert?.contains("one of them Title") == true)
     }
 
     @Test func HA5_theListIsReadAndAskedAboutAndOnlyAYesChangesAnything() async throws {

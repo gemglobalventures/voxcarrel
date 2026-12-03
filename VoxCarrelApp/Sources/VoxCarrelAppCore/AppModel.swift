@@ -1324,6 +1324,12 @@ public final class AppModel {
     /// shows the question. Nothing has changed while it waits.
     public internal(set) var heldListOffer: HeldListOffer?
 
+    /// Whether the sheet for adding a book held elsewhere, by hand, is open.
+    public internal(set) var isAddingHeldBook = false
+
+    /// A list file chosen and waiting to be told where its books are held; not nil shows the question.
+    public internal(set) var heldListFile: URL?
+
     /// The import being reviewed; not nil shows the sheet. Changed through
     /// `updateReview`, closed by `confirmImport` or `cancelImport`.
     public internal(set) var review: ImportReview? {

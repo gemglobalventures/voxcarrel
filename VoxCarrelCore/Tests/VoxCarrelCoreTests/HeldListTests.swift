@@ -124,6 +124,74 @@ import VoxCarrelFixtures
         #expect(copy.since == bought)
     }
 
+    // HF8: a list made by hand says more, a column each: the series and its number, and
+    // where and how each book is held. Rows that say nothing are held as the list is.
+    @Test func HF8_aListMadeByHandSaysTheSeriesAndWhereAndHowEachBookIsHeld() throws {
+        let list = """
+            Title,Author,Series,Number,Format,Place,How
+            A Made-Up Book,Ann Author,The Made-Up Saga,2,ebook,apple books,bought
+            Another One,Bob Writer,,7,Audiobook,Libby,borrowed
+            A Third,Cy Scribe,,,,Humble Bundle,
+            A Fourth,Dee Penn,,,,,
+            """
+        let items = try HeldListFile.items(in: Data(list.utf8))
+        #expect(items.map(\.series) == ["The Made-Up Saga", nil, nil, nil])
+        // A number means nothing without its series.
+        #expect(items.map(\.seriesNumber) == ["2", nil, nil, nil])
+        #expect(items.map(\.place) == [.appleBooks, .libby, .other, nil])
+        #expect(items.map(\.placeName) == [nil, nil, "Humble Bundle", nil])
+        #expect(items.map(\.holding) == [.purchased, .borrowed, nil, nil])
+        #expect(HeldListFile.place("Google Play").kind == .googlePlay && HeldListFile.place("LIBRO.FM").kind == .libroFm)
+        #expect(HeldListFile.holding("Kindle Unlimited") == .included && HeldListFile.holding("wishlist") == .saved)
+        #expect(HeldListFile.holding("maybe") == nil)
+
+        let f = try F()
+        let report = try f.service.bringInHeldList(
+            items, on: .other, placeName: "My Shelf App", form: .ebook, holding: .saved, apply: true)
+        #expect(report.added.count == 4)
+        func book(_ title: String) throws -> Book { try #require(try f.store.books().first { $0.title == title }) }
+        let first = try book("A Made-Up Book")
+        #expect(first.series == "The Made-Up Saga" && first.seriesNumber == "2")
+        #expect(first.externalCopies.map(\.kind) == [.appleBooks] && first.externalCopies[0].holding == .purchased)
+        #expect(first.externalCopies[0].form == .ebook && first.externalCopies[0].placeName == nil)
+        let second = try book("Another One").externalCopies[0]
+        #expect(second.kind == .libby && second.form == .audio && second.holding == .borrowed)
+        // A place of the row's own: its name, and nothing said of how.
+        let third = try book("A Third").externalCopies[0]
+        #expect(third.kind == .other && third.placeName == "Humble Bundle" && third.holding == nil)
+        // A row that says nothing is held as the whole list is said to be.
+        let fourth = try book("A Fourth").externalCopies[0]
+        #expect(fourth.kind == .other && fourth.placeName == "My Shelf App" && fourth.holding == .saved && fourth.form == .ebook)
+        // Done again it changes nothing.
+        let again = try f.service.bringInHeldList(
+            items, on: .other, placeName: "My Shelf App", form: .ebook, holding: .saved, apply: true)
+        #expect(again.changesNothing && again.alreadyThere == 4)
+    }
+
+    // HF9: Goodreads' export, by its own headings (made-up rows): the series it writes in
+    // the title, its two columns of authors, its numbers written ="…", and its binding.
+    @Test func HF9_goodreadsExportIsReadAsItComes() throws {
+        let export = #"""
+            Book Id,Title,Author,Author l-f,Additional Authors,ISBN,ISBN13,My Rating,Average Rating,Publisher,Binding,Number of Pages,Year Published,Original Publication Year,Date Read,Date Added,Bookshelves,Bookshelves with positions,Exclusive Shelf,My Review,Spoiler,Private Notes,Read Count,Owned Copies
+            101,"A Made-Up Book (The Made-Up Saga, #2)",Ann Author,"Author, Ann","Bob Writer, Cy Scribe","=""0000000019""","=""9780000000002""",4,3.91,Made-Up House,Kindle Edition,320,2019,2018,2021/03/09,2021/02/01,,,read,,,,1,0
+            102,Another One (A Subtitle in Brackets),Dee Penn,"Penn, Dee",,"=""""","=""""",0,4.10,Made-Up House,Audible Audio,,2020,2020,,2022/11/30,to-read,to-read (#1),to-read,,,,0,0
+            103,A Third,Eve Quill,"Quill, Eve",,"=""0000000027""","=""""",0,3.5,Made-Up House,Paperback,200,1999,1999,,2020/01/15,,,read,,,,1,0
+            """#
+        let items = try HeldListFile.items(in: Data(export.utf8))
+        #expect(items.map(\.title) == ["A Made-Up Book", "Another One (A Subtitle in Brackets)", "A Third"])
+        #expect(items[0].series == "The Made-Up Saga" && items[0].seriesNumber == "2" && items[1].series == nil)
+        #expect(items[0].authors == ["Ann Author", "Bob Writer", "Cy Scribe"] && items[1].authors == ["Dee Penn"])
+        #expect(items.map(\.isbn) == ["9780000000002", nil, "0000000027"])
+        #expect(items.map(\.form) == [.ebook, .audio, nil])
+        #expect(items.map(\.year) == [2019, 2020, 1999])
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let added = try #require(items[0].since)
+        #expect(utc.dateComponents([.year, .month, .day], from: added) == DateComponents(year: 2021, month: 2, day: 1))
+        #expect(HeldListFile.seriesInTitle("Plain Title") == nil)
+        #expect(HeldListFile.seriesInTitle("Half a Book (Saga #1.5)")?.number == "1.5")
+    }
+
     @Test func HF6_namesInOneCellArePartedWhereTheyAreSeveral() {
         #expect(HeldListFile.names("A B; C D") == ["A B", "C D"])
         #expect(HeldListFile.names("A B and C D") == ["A B", "C D"])

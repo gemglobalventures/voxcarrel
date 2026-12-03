@@ -23,6 +23,10 @@ struct BookCommandItems: View {
                 .disabled(!model.canAddAudibleBook)
                 .help(model.addAudibleBookHelp)
                 .accessibilityIdentifier("\(prefix).addAudible")
+            Button(HeldText.addBookMenuTitle) { model.beginAddHeldBook() }
+                .disabled(!model.canAddHeldBook)
+                .help(HeldText.addBookHelp)
+                .accessibilityIdentifier("\(prefix).addHeld")
 
             Divider()
         }

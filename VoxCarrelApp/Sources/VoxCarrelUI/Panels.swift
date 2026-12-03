@@ -119,6 +119,22 @@ enum Panels {
         Task { await model.beginHeldList(fromFile: url) }
     }
 
+    /// Asks for a list of books saved as comma-separated text, from anywhere, and then
+    /// where its books are held.
+    static func bringInListFile(into model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("panel.listFile")
+        panel.title = "Books from a List File"
+        panel.message = HeldText.listPanelMessage
+        panel.prompt = "Choose"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.askWhereListIsHeld(url)
+    }
+
     /// Asks where to save a diagnostics report, and whether it may name books, then
     /// saves it and shows it in the Finder. Nothing is sent anywhere.
     static func exportDiagnostics(for model: AppModel) {

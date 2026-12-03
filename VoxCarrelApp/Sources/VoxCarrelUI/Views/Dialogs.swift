@@ -44,6 +44,18 @@ struct Dialogs: ViewModifier {
             .onChange(of: wanted, initial: true) {
                 sheets.want(wanted)
             }
+            // A book added by hand, held elsewhere: open only while nothing else is.
+            .sheet(isPresented: Binding(get: { model.isAddingHeldBook }, set: { if !$0 { model.cancelAddHeldBook() } })) {
+                AddHeldBookSheet()
+            }
+            .sheet(isPresented: Binding(get: { model.heldListFile != nil }, set: { if !$0 { model.cancelListQuestion() } })) {
+                HeldForm(
+                    heading: HeldText.listQuestion, note: HeldText.listNote, confirm: HeldText.next,
+                    cancel: { model.cancelListQuestion() }
+                ) { copy in
+                    Task { await model.answerListQuestion(copy) }
+                }
+            }
             // The model closes each sheet itself; nothing else can.
             .sheet(item: Binding(get: { sheets.presented }, set: { _ in })) {
                 sheets.didDismiss(wanted: wanted)
@@ -350,5 +362,17 @@ private struct ProgressSheet: View {
         .padding(20)
         .frame(width: 320)
         .interactiveDismissDisabled()
+    }
+}
+
+/// The sheet for adding a book that has no files here and is held somewhere else.
+private struct AddHeldBookSheet: View {
+    @Environment(AppModel.self) private var model
+    @State private var book = NewHeldBook()
+
+    var body: some View {
+        HeldForm(book: $book, cancel: { model.cancelAddHeldBook() }) { copy in
+            Task { await model.addHeldBook(book, copy: copy) }
+        }
     }
 }

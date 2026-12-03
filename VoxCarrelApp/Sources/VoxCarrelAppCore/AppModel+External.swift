@@ -286,18 +286,18 @@ extension AppModel {
     /// everything has been read again: the book becomes the selection, and when it was
     /// there already `alert` says so (N4). Returns whether it was there already.
     @discardableResult
-    func showAdded(_ outcome: ExternalBookOutcome, with worker: LibraryWorker) async -> Bool {
+    func showAdded(_ outcome: ExternalBookOutcome, with worker: LibraryWorker, place: String = "Audible") async -> Bool {
         let id: Int64
         var said: String?
         switch outcome {
         case .added(let bookId): id = bookId
-        case .markedExisting(let bookId): (id, said) = (bookId, "was already in your library. It is now marked as also on Audible.")
-        case .alreadyMarked(let bookId): (id, said) = (bookId, "is already in your library and marked as on Audible.")
+        case .markedExisting(let bookId): (id, said) = (bookId, "was already in your library. It is now marked as also on \(place).")
+        case .alreadyMarked(let bookId): (id, said) = (bookId, "is already in your library and marked as on \(place).")
         }
         // The book becomes the selection, unless that would take the inspector away
         // from unsaved edits.
         if !hasUnsavedChanges {
-            await show(book: id)
+            await show(book: id, elseIn: place == "Audible" ? .onAudible : .allBooks)
         }
         guard let said else { return false }
         // N4
@@ -308,9 +308,9 @@ extension AppModel {
 
     /// Selects the book, first making sure it is among the books shown: when it is not,
     /// the sidebar moves to On Audible, and a search that still hides it is cleared.
-    func show(book id: Int64) async {
+    func show(book id: Int64, elseIn list: SidebarItem = .onAudible) async {
         if !rows.contains(where: { $0.id == id }) {
-            sidebarSelection = .onAudible
+            sidebarSelection = list
             await latestReload?.value
         }
         if !rows.contains(where: { $0.id == id }), !searchText.isEmpty {
@@ -435,15 +435,20 @@ extension AppModel {
 /// A list read from a file, with what bringing it in would do.
 public struct HeldListOffer: Equatable, Sendable {
     public var kind: ExternalKind
+    /// The place's name, when it is one of the owner's own.
+    public var placeName: String?
     public var form: FileRole
     public var holding: Holding?
     public var items: [HeldListItem]
+
+    /// The place as it is said: its own name, or the owner's name for it.
+    var place: String { kind == .other ? placeName ?? kind.title : kind.title }
     public var report: HeldListReport
 
     /// "Bring in 42 books from Libro.fm?"
     public var title: String {
         let count = report.added.count + report.marked.count
-        return "Bring in \(count == 1 ? "1 book" : "\(count) books") from \(kind.title)?"
+        return "Bring in \(count == 1 ? "1 book" : "\(count) books") from \(place)?"
     }
 
     /// What will happen, a sentence for each kind of book.
@@ -451,7 +456,7 @@ public struct HeldListOffer: Equatable, Sendable {
         func books(_ count: Int) -> String { count == 1 ? "1 book" : "\(count) books" }
         var said: [String] = []
         if !report.marked.isEmpty {
-            said.append("\(books(report.marked.count)) you already have will be marked as on \(kind.title).")
+            said.append("\(books(report.marked.count)) you already have will be marked as on \(place).")
         }
         if !report.added.isEmpty {
             said.append("\(books(report.added.count)) will be added as held there, with no files on this Mac.")
@@ -464,9 +469,17 @@ public struct HeldListOffer: Equatable, Sendable {
 
 extension HeldText {
     public static let libroFmMenuTitle = "Books from a Libro.fm File…"
+    public static let listMenuTitle = "Books from a List File…"
+    public static let listQuestion = "Where do you have the books in this list?"
+    public static let listNote = "For the rows that do not say for themselves. You are shown what would change first."
+    public static let listPanelMessage =
+        "Choose a list saved as comma-separated text (CSV), with a column headed Title. Columns headed Author, Series, "
+        + "Number, ISBN, Format, Place and How are read too, and so is an export from Goodreads. It is only read."
+    public static let next = "Continue"
     public static let confirmList = "Bring In"
     static let notAList = "That file is not a list of books: it has no column of titles. "
         + "On Libro.fm, the file is saved from your Library page."
+    static let notAnyList = "That file is not a list of books: it needs a first row of headings, one of them Title."
     static func nothingNew(_ count: Int, _ place: String) -> String {
         count == 0 ? "That file lists no books." : "Every book in that file is already marked as on \(place)."
     }
@@ -476,14 +489,34 @@ extension AppModel {
     /// Whether a list of books held somewhere can be brought in now.
     public var canBringInHeldList: Bool {
         isLibraryOpen && busyLabel == nil && storedPrompt == nil && heldListOffer == nil && review == nil
-            && layoutPreview == nil
+            && layoutPreview == nil && heldListFile == nil && !isAddingHeldBook
+    }
+
+    /// A list file has been chosen whose place is not known from the file: asks where
+    /// its books are held. Nothing is read until that is answered.
+    public func askWhereListIsHeld(_ file: URL) {
+        guard canBringInHeldList else { return }
+        heldListFile = file
+    }
+
+    public func cancelListQuestion() {
+        heldListFile = nil
+    }
+
+    /// The answer: the list is read as one of books held as `copy` says, and what
+    /// bringing it in would do is asked about (`beginHeldList`).
+    public func answerListQuestion(_ copy: ExternalCopy) async {
+        guard let file = heldListFile else { return }
+        heldListFile = nil
+        await beginHeldList(fromFile: file, on: copy.kind, placeName: copy.placeName, form: copy.form, holding: copy.holding)
     }
 
     /// Reads a list of books held in a place from a file and asks before anything is
     /// changed: the question says what would happen. A file that is no list, or that
     /// holds nothing new, is said and nothing is asked.
     public func beginHeldList(
-        fromFile file: URL, on kind: ExternalKind = .libroFm, form: FileRole? = nil, holding: Holding? = nil
+        fromFile file: URL, on kind: ExternalKind = .libroFm, placeName: String? = nil, form: FileRole? = nil,
+        holding: Holding? = nil
     ) async {
         guard canBringInHeldList else { return }
         let form = form ?? kind.usualForm, holding = holding ?? kind.usualHolding
@@ -492,14 +525,17 @@ extension AppModel {
         await perform("Reading the list…") { worker in
             do {
                 let items = try await worker.heldList(inFile: file)
-                let report = try await worker.bringInHeldList(items, on: kind, form: form, holding: holding, apply: false)
+                let report = try await worker.bringInHeldList(
+                    items, on: kind, placeName: placeName, form: form, holding: holding, apply: false)
+                let made = HeldListOffer(
+                    kind: kind, placeName: placeName, form: form, holding: holding, items: items, report: report)
                 if report.changesNothing {
-                    problem = HeldText.nothingNew(items.count, kind.title)
+                    problem = HeldText.nothingNew(items.count, made.place)
                 } else {
-                    offer = HeldListOffer(kind: kind, form: form, holding: holding, items: items, report: report)
+                    offer = made
                 }
             } catch HeldListFile.Problem.notAList {
-                problem = HeldText.notAList
+                problem = kind == .libroFm ? HeldText.notAList : HeldText.notAnyList
             }
         }
         if let problem { alert = problem }
@@ -511,7 +547,8 @@ extension AppModel {
         guard let offer = heldListOffer else { return }
         heldListOffer = nil
         await perform("Bringing in the list…") { worker in
-            _ = try await worker.bringInHeldList(offer.items, on: offer.kind, form: offer.form, holding: offer.holding, apply: true)
+            _ = try await worker.bringInHeldList(
+                offer.items, on: offer.kind, placeName: offer.placeName, form: offer.form, holding: offer.holding, apply: true)
         }
     }
 

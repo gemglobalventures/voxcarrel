@@ -769,7 +769,17 @@ private struct HeldElsewhere: View {
 }
 
 /// The few questions of holding a book somewhere: where, as what, how, and for a loan until when.
-private struct HeldForm: View {
+///
+/// Given a `book`, it also asks what the book is, for one added by hand with no files.
+struct HeldForm: View {
+    /// What is typed of a new book; nil when the book is one the library already has.
+    var book: Binding<NewHeldBook>?
+    /// Another question than the usual, and what is said beside the buttons, when the
+    /// place is being asked of a whole list.
+    var heading: String?
+    var note: String?
+    var confirm = HeldText.confirm
+    var cancel: (() -> Void)?
     var done: (ExternalCopy) -> Void
 
     @State private var kind = ExternalKind.kobo
@@ -787,8 +797,19 @@ private struct HeldForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(HeldText.sheetTitle).font(.headline)
+            Text(heading ?? (book == nil ? HeldText.sheetTitle : HeldText.addBookSheetTitle)).font(.headline)
             Form {
+                if let book {
+                    TextField(HeldText.bookTitle, text: book.title)
+                        .accessibilityIdentifier("held.book.title")
+                    TextField(HeldText.bookAuthors, text: book.authors, prompt: Text(HeldText.bookAuthorsHint))
+                        .accessibilityIdentifier("held.book.authors")
+                    TextField(HeldText.bookSeries, text: book.series)
+                        .accessibilityIdentifier("held.book.series")
+                    TextField(HeldText.bookSeriesNumber, text: book.seriesNumber)
+                        .disabled(book.wrappedValue.series.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityIdentifier("held.book.number")
+                }
                 Picker(HeldText.place, selection: $kind) {
                     ForEach(ExternalKind.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
@@ -817,16 +838,26 @@ private struct HeldForm: View {
                 }
             }
             HStack {
-                Text(HeldText.help).font(.caption).foregroundStyle(.secondary)
+                Text(note ?? (book == nil ? HeldText.help : HeldText.addBookNote))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button(HeldText.confirm) { done(copy) }
+                if let cancel {
+                    Button(HeldText.cancel, action: cancel)
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("held.cancel")
+                }
+                Button(confirm) { done(copy) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(kind == .other && name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(
+                        (kind == .other && name.trimmingCharacters(in: .whitespaces).isEmpty)
+                            || book?.wrappedValue.canBeAdded == false)
                     .accessibilityIdentifier("held.add")
             }
         }
         .padding(16)
-        .frame(width: 320)
+        .frame(width: book == nil && heading == nil ? 320 : 400)
         .onChange(of: kind) { _, new in
             form = new == .kindle ? .ebook : new.usualForm
             holding = new.usualHolding
