@@ -294,7 +294,7 @@ public final class AppModel {
     }
 
     /// A3: nothing of the library shown before is left showing.
-    private func adopt(_ folder: URL) async {
+    func adopt(_ folder: URL) async {
         location.url = folder
         storedSearchText = ""
         storedSidebarSelection = .allBooks
@@ -899,6 +899,8 @@ public final class AppModel {
 
     // MARK: Demo library
 
+    /// Where the library of a calibre trial is made: the app's own folder. A test seam.
+    @ObservationIgnored var calibreTrialRoot = CatalogueHome.standardFolder.deletingLastPathComponent()
     /// Where demo libraries are made. A test seam.
     @ObservationIgnored var demoRoot = FileManager.default.temporaryDirectory
     /// How a demo library is made in an empty place. A test seam.

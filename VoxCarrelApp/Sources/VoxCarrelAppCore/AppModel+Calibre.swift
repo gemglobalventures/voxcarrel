@@ -28,13 +28,16 @@ extension AppModel {
                 alert = read.scan.alreadyInLibrary.isEmpty ? Self.calibreNothingToKeep : Self.calibreAllHere
             } else {
                 reviewIsOfUntracked = false
-                await openReview(
-                    ImportReview(
-                        seeds: read.scan.seeds, skipped: read.scan.skipped, copyInsteadOfMove: true,
-                        alreadyInLibrary: read.scan.alreadyInLibrary.count,
-                        calibre: ImportReview.CalibreSource(
-                            extras: read.extras, withoutFiles: read.withoutFiles.count,
-                            formatsLeftOut: read.formatsLeftOut, columns: read.columns)))
+                var opened = ImportReview(
+                    seeds: read.scan.seeds, skipped: read.scan.skipped, copyInsteadOfMove: true,
+                    alreadyInLibrary: read.scan.alreadyInLibrary.count,
+                    calibre: ImportReview.CalibreSource(
+                        extras: read.extras, withoutFiles: read.withoutFiles.count,
+                        formatsLeftOut: read.formatsLeftOut, columns: read.columns))
+                // During a trial of a calibre library its books are left where they are
+                // unless the owner says otherwise.
+                opened.leavesInPlace = isTryingCalibre
+                await openReview(opened)
             }
         } catch CalibreLibraryError.notACalibreLibrary {
             alert = Self.notACalibreLibrary

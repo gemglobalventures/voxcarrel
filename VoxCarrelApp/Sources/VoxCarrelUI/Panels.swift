@@ -71,6 +71,40 @@ enum Panels {
         Task { await model.beginCalibreImport(folder) }
     }
 
+    /// Asks for a calibre library's folder and begins a trial of it, with nothing in it
+    /// moved, copied or changed. The panel opens at the folder calibre makes unless
+    /// told otherwise, when there is one.
+    static func tryCalibreLibrary(for model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("panel.tryCalibre")
+        panel.title = "Try Your Calibre Library"
+        panel.message = CalibreTrialText.panelMessage
+        panel.prompt = "Choose"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        let usual = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Calibre Library", isDirectory: true)
+        if FileManager.default.fileExists(atPath: usual.path) { panel.directoryURL = usual }
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        Task { await model.tryCalibreLibrary(folder) }
+    }
+
+    /// Asks for a new, empty folder and keeps the trial of a calibre library there.
+    static func keepCalibreTrial(for model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("panel.keepCalibreTrial")
+        panel.title = "Keep This Library"
+        panel.message = CalibreTrialText.keepPanelMessage
+        panel.prompt = "Keep Here"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        Task { await model.keepCalibreTrial(in: folder) }
+    }
+
     /// Asks where to save a book's highlights as a Markdown note, saves it, and shows
     /// it in the Finder.
     static func exportHighlights(of session: HighlightsSession) {

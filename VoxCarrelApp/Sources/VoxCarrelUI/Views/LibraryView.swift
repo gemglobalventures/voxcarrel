@@ -233,6 +233,10 @@ private struct BooksView: View {
                 DemoBannerStrip(model: model, banner: banner)
                 Divider()
             }
+            if let message = model.calibreTrialBanner {
+                CalibreTrialStrip(model: model, message: message)
+                Divider()
+            }
             if let header = model.tidyHeader {
                 TidyHeaderStrip(model: model, header: header)
                 Divider()
@@ -300,6 +304,42 @@ private struct BooksView: View {
         case .inbox:
             InboxView()
         }
+    }
+}
+
+/// The strip above the books during the trial of a calibre library: that nothing of
+/// calibre's is touched, and the two ways the trial ends.
+private struct CalibreTrialStrip: View {
+    let model: AppModel
+    let message: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "books.vertical")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(message)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("calibreTrial.message")
+            Spacer(minLength: 12)
+            Button(CalibreTrialText.stopTitle) {
+                Task { await model.stopCalibreTrial() }
+            }
+            .help(CalibreTrialText.stopHelp)
+            .accessibilityIdentifier("calibreTrial.stop")
+            Button(CalibreTrialText.keepTitle) {
+                Panels.keepCalibreTrial(for: model)
+            }
+            .help(CalibreTrialText.keepHelp)
+            .accessibilityIdentifier("calibreTrial.keep")
+        }
+        .disabled(!model.canEndCalibreTrial)
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(.tint.opacity(0.12))
     }
 }
 

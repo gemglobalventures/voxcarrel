@@ -433,4 +433,145 @@ import VoxCarrelFixtures
         let apart = try h.book(try h.id("One Apart"))
         #expect(apart.tags == ["first"] && apart.rating == 3)
     }
+
+    // MARK: The trial from the welcome screen
+
+    /// A started model with no library chosen, its trials made under a folder of the test's.
+    private func welcome() async throws -> (Harness, trials: URL) {
+        let h = try Harness(root: try makeTempDir(), choose: false)
+        let trials = try makeTempDir()
+        h.model.calibreTrialRoot = trials
+        h.model.trashItem = { try FileManager.default.removeItem(at: $0) }
+        await h.model.start()
+        return (h, trials)
+    }
+
+    // CT1: from the welcome screen a calibre library is tried: a library is made under
+    // the app's own folder, the review opens set to leave the books where they are, and
+    // once imported not a byte of calibre's has changed. It is there at the next launch.
+    @Test func CT1_aCalibreLibraryIsTriedFromTheWelcomeScreenAndNothingOfItIsTouched() async throws {
+        let (h, trials) = try await welcome()
+        let calibre = try twoBooks()
+        let before = try calibre.snapshot()
+        #expect(h.model.status == .notChosen && h.model.canTryCalibre && !h.model.isTryingCalibre)
+        #expect(h.model.calibreTrialBanner == nil)
+
+        await h.model.tryCalibreLibrary(calibre.folder)
+        await h.model.settle()
+
+        guard case .available(let shown) = h.model.status else {
+            Issue.record("no library is shown")
+            return
+        }
+        #expect(shown.path.hasPrefix(trials.path) && shown.lastPathComponent == "Calibre Library Trial")
+        #expect(h.model.isTryingCalibre && !h.model.canTryCalibre && !h.model.isShowingDemoLibrary)
+        #expect(h.model.calibreTrialBanner == "Calibre trial: your calibre library is untouched.")
+        let review = try #require(h.model.review)
+        #expect(review.leavesInPlace && review.options.leavesInPlace && review.calibreNote == ImportReview.leftInCalibre)
+        await h.model.confirmImport()
+        await h.model.settle()
+        #expect(h.model.alert == nil && h.model.rows.count == 2 && h.model.rows.allSatisfy(\.book.keptOutside))
+        #expect(try calibre.snapshot() == before)
+
+        let again = h.relaunched()
+        again.calibreTrialRoot = trials
+        await again.start()
+        #expect(again.status == .available(shown) && again.isTryingCalibre && again.rows.count == 2)
+        #expect(again.calibreTrialBanner != nil)
+    }
+
+    // CT2: a folder that is no calibre library is said so, and nothing is made or remembered.
+    @Test func CT2_aFolderThatIsNoCalibreLibraryBeginsNoTrial() async throws {
+        let (h, trials) = try await welcome()
+        await h.model.tryCalibreLibrary(try makeTempDir())
+        #expect(h.model.alert == "That folder is not a calibre library: it has no metadata.db.")
+        #expect(h.model.status == .notChosen && !h.model.isTryingCalibre)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trials.path).isEmpty)
+        #expect(h.defaults.string(forKey: LibraryLocation.defaultsKey) == nil)
+        // With a library chosen there is no trial to begin.
+        let own = try await library()
+        #expect(!own.model.canTryCalibre)
+        await own.model.tryCalibreLibrary(try twoBooks().folder)
+        #expect(!own.model.isTryingCalibre && own.model.status == .available(own.root) && own.model.review == nil)
+    }
+
+    // CT3: kept, the trial's library moves to the folder chosen and is the library from
+    // then on, with its books still catalogued where calibre has them.
+    @Test func CT3_keepingMovesTheLibraryToTheFolderChosenAndEndsTheTrial() async throws {
+        let (h, trials) = try await welcome()
+        let calibre = try twoBooks()
+        let before = try calibre.snapshot()
+        await h.model.tryCalibreLibrary(calibre.folder)
+        await h.model.settle()
+        // Not while the review is open.
+        let home = try makeTempDir().appendingPathComponent("My Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        await h.model.keepCalibreTrial(in: home)
+        #expect(h.model.alert == "Finish what is open in the VoxCarrel window first, then try again." && h.model.isTryingCalibre)
+        h.model.alert = nil
+        await h.model.confirmImport()
+        await h.model.settle()
+
+        // A folder with something in it is refused.
+        let full = try makeTempDir()
+        try Data("x".utf8).write(to: full.appendingPathComponent("note.txt"))
+        await h.model.keepCalibreTrial(in: full)
+        #expect(h.model.alert == "Choose a new, empty folder to keep this library in." && h.model.isTryingCalibre)
+        h.model.alert = nil
+
+        await h.model.keepCalibreTrial(in: home)
+        await h.model.settle()
+        #expect(h.model.status == .available(home) && !h.model.isTryingCalibre && h.model.calibreTrialBanner == nil)
+        #expect(h.model.alert?.hasPrefix("This is your library now.") == true)
+        #expect(h.model.rows.count == 2 && h.model.rows.allSatisfy(\.book.keptOutside))
+        #expect(h.defaults.string(forKey: LibraryLocation.defaultsKey) == home.path)
+        #expect(h.defaults.string(forKey: "calibreTrialPath") == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trials.path).isEmpty)
+        #expect(try calibre.snapshot() == before)
+        // The books can be brought in as copies from there.
+        h.model.alert = nil
+        await h.model.bringIntoLibrary(Set(h.model.rows.map(\.id)), copying: true)
+        await h.model.settle()
+        #expect(h.model.alert == nil && h.model.rows.allSatisfy { !$0.book.keptOutside })
+        #expect(try calibre.snapshot() == before)
+    }
+
+    // CT4: stopped, the trial's catalogue is put away, no library is remembered and the
+    // welcome screen is shown; calibre's library is as it was.
+    @Test func CT4_stoppingForgetsTheTrialAndShowsTheWelcomeScreen() async throws {
+        let (h, trials) = try await welcome()
+        let calibre = try twoBooks()
+        let before = try calibre.snapshot()
+        await h.model.tryCalibreLibrary(calibre.folder)
+        await h.model.settle()
+        await h.model.confirmImport()
+        await h.model.settle()
+        #expect(h.model.canEndCalibreTrial)
+
+        await h.model.stopCalibreTrial()
+        await h.model.settle()
+        #expect(h.model.status == .notChosen && !h.model.isTryingCalibre && h.model.rows.isEmpty && h.model.alert == nil)
+        #expect(h.defaults.string(forKey: LibraryLocation.defaultsKey) == nil)
+        #expect(h.defaults.string(forKey: "calibreTrialPath") == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trials.path).isEmpty)
+        #expect(try calibre.snapshot() == before)
+        #expect(h.model.canTryCalibre)
+    }
+
+    // CT5: a library chosen in Settings during the trial ends it, and the trial is not
+    // taken for one again; outside a trial a calibre import copies as it always did.
+    @Test func CT5_choosingAnotherLibraryEndsTheTrial() async throws {
+        let (h, _) = try await welcome()
+        let calibre = try twoBooks()
+        await h.model.tryCalibreLibrary(calibre.folder)
+        await h.model.settle()
+        h.model.cancelImport()
+        let other = try makeTempDir()
+        await h.model.chooseLibrary(other)
+        await h.model.settle()
+        #expect(h.model.status == .available(other) && !h.model.isTryingCalibre && h.model.calibreTrialBanner == nil)
+        await h.model.beginCalibreImport(calibre.folder)
+        await h.model.settle()
+        #expect(h.model.review?.leavesInPlace == false)
+    }
 }

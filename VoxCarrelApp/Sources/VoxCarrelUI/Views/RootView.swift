@@ -64,6 +64,13 @@ private struct WelcomeView: View {
             .controlSize(.large)
             .disabled(!model.canOpenDemoLibrary)
             .accessibilityIdentifier("welcome.openDemoLibrary")
+            Button(CalibreTrialText.welcomeTitle) {
+                Panels.tryCalibreLibrary(for: model)
+            }
+            .controlSize(.large)
+            .disabled(!model.canTryCalibre)
+            .help(CalibreTrialText.welcomeHelp)
+            .accessibilityIdentifier("welcome.tryCalibre")
         }
         .frame(minWidth: 480, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
         .accessibilityIdentifier("welcome.panel")
