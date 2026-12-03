@@ -438,6 +438,7 @@ extension LibraryService {
         guard let walker = fm.enumerator(at: layout.root, includingPropertiesForKeys: keys, options: []) else {
             return report
         }
+        let keptRoot = layout.root.standardizedFileURL.path
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -451,6 +452,11 @@ extension LibraryService {
                 // file are not looked inside.
                 if hidden || values.isPackage == true || FileFormat(url: url) != nil {
                     walker.skipDescendants()
+                }
+                // Files kept when a book stopped using them are nobody's, and meant to be.
+                if name == Self.keptFilesFolderName, url.deletingLastPathComponent().standardizedFileURL.path == keptRoot {
+                    walker.skipDescendants()
+                    continue
                 }
                 // A folder under a half-moved name is said, not passed over in silence.
                 if Self.isStrandedMove(name) { report.strandedFolders.append(StrandedFolder(url: url)) }

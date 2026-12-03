@@ -134,4 +134,37 @@ import VoxCarrelFixtures
         #expect(done.leftBehind == [stubborn] && FileManager.default.fileExists(atPath: stubborn.path))
         #expect(try f.store.files(bookId: id).map(\.role) == [.audio, .ebook])
     }
+
+    // RA6: asked to keep them, the parts go to the library's folder of kept files, not the Trash.
+    @Test func RA6_thePartsAreKeptWhenAskedAndTheCheckLeavesThemAlone() throws {
+        let f = try F()
+        let trash = Trash()
+        let id = try book(f, trashed: trash)
+        let folderPath = try #require(try f.store.book(id: id)?.folderPath)
+        let parts = try f.store.files(bookId: id).filter { $0.role == .audio }.map { f.store.url(for: $0) }
+        let sound = try parts.map { try Data(contentsOf: $0) }
+
+        let done = try f.service.replaceAudio(ofBook: id, with: try staged(f), keepingOldFiles: true)
+        let kept = f.store.libraryRoot.appendingPathComponent(LibraryService.keptFilesFolderName).appendingPathComponent(folderPath)
+        #expect(done.leftBehind.isEmpty && trash.urls.isEmpty)
+        #expect(done.keptIn?.standardizedFileURL.path == kept.standardizedFileURL.path)
+        #expect(parts.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+        #expect(try parts.map { try Data(contentsOf: kept.appendingPathComponent($0.lastPathComponent)) } == sound)
+        #expect(try f.store.files(bookId: id).map(\.role) == [.audio, .ebook])
+        // They are nobody's, and the check does not offer them as books to import.
+        let report = try f.service.reconcile()
+        #expect(report.booksWithMissingFiles.isEmpty && report.untrackedFiles.isEmpty)
+        // A folder of the same name deeper in the library is looked into as any other.
+        let deeper = f.store.url(forFolder: folderPath).appendingPathComponent(LibraryService.keptFilesFolderName)
+        try FileManager.default.createDirectory(at: deeper, withIntermediateDirectories: true)
+        try MediaFixtures.makeSilentMP3(seconds: 1).write(to: deeper.appendingPathComponent("stray.mp3"))
+        #expect(try f.service.reconcile().untrackedFiles.map(\.lastPathComponent) == ["stray.mp3"])
+
+        // Without being asked, nothing is kept.
+        let g = try F()
+        let other = try book(g, trashed: trash)
+        let plain = try g.service.replaceAudio(ofBook: other, with: try staged(g))
+        #expect(plain.keptIn == nil && trash.urls.count == 3)
+        #expect(!FileManager.default.fileExists(atPath: g.store.libraryRoot.appendingPathComponent(LibraryService.keptFilesFolderName).path))
+    }
 }
