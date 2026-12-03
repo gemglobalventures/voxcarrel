@@ -14,19 +14,25 @@ public enum DemoLibraryText {
     static let finishFirst = "Finish what is open in the VoxCarrel window first, then open the demo library again."
     static let whatItIs =
         "This is a demo library of made-up books, kept in a temporary folder. Try anything: nothing here touches "
-        + "your own books. Your own library opens again the next time you start VoxCarrel, or when you choose it "
-        + "in Settings."
+        + "your own books. Your own library opens again when you press Back to My Library above the books, or "
+        + "the next time you start VoxCarrel."
     /// The same for someone who has not chosen a library yet: there is none to go back to.
     static let whatItIsAtFirst =
         "This is a demo library of made-up books, kept in a temporary folder. Try anything: nothing here touches "
-        + "your own books. When you are ready for a library of your own, choose its folder in Settings ▸ General, "
-        + "or quit and open VoxCarrel again."
+        + "your own books. When you are ready for a library of your own, press Start My Own Library above the "
+        + "books, or choose its folder in Settings ▸ General."
 
     /// The two above, when the books are the real ones that were fetched.
     static let whatItIsWithRealBooks = whatItIs.replacingOccurrences(of: madeUp, with: real)
     static let whatItIsAtFirstWithRealBooks = whatItIsAtFirst.replacingOccurrences(of: madeUp, with: real)
     private static let madeUp = "a demo library of made-up books"
     private static let real = "a demo library of real books, all in the public domain, in Standard Ebooks' editions"
+
+    /// Said above the books for as long as the demo is shown, with the way out beside it.
+    public static let banner = "Demo library: your own books are untouched."
+    public static let backToMine = "Back to My Library"
+    public static let startMine = "Start My Own Library…"
+    public static let startMineHelp = "Choose a new, empty folder for your own library, then import your books into it"
 
     static func failed(_ reason: String) -> String {
         "The demo library could not be made. \(reason)"
@@ -36,6 +42,30 @@ public enum DemoLibraryText {
 extension AppModel {
     /// True while the library shown is the demo.
     public var isShowingDemoLibrary: Bool { location.isShownForNow }
+
+    /// What is said above the books while the demo is shown, and the way out of it: back
+    /// to the library that is remembered, or, where there is none yet, to choosing one.
+    public struct DemoBanner: Equatable, Sendable {
+        public var message: String
+        public var actionTitle: String
+        /// True when there is a library to go back to; false when one has still to be chosen.
+        public var goesBack: Bool
+    }
+
+    public var demoBanner: DemoBanner? {
+        guard isShowingDemoLibrary else { return nil }
+        let back = location.hasRemembered
+        return DemoBanner(
+            message: DemoLibraryText.banner, actionTitle: back ? DemoLibraryText.backToMine : DemoLibraryText.startMine,
+            goesBack: back)
+    }
+
+    /// Leaves the demo for the library that is remembered. As choosing that library: it
+    /// is not done, and why is said, while something is running or waiting for an answer.
+    public func leaveDemoLibrary() async {
+        guard isShowingDemoLibrary, let own = location.remembered else { return }
+        await chooseLibrary(own)
+    }
 
     /// Whether Open Demo Library is offered: not while the demo is already shown.
     public var canOpenDemoLibrary: Bool { !isShowingDemoLibrary && busyLabel == nil }

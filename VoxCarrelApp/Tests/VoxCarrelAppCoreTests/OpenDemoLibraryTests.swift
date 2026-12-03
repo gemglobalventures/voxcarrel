@@ -50,6 +50,32 @@ import Testing
         #expect(h.model.statusBar?.library.hasPrefix("Library: ") == true)
     }
 
+    // DL7: while the demo is shown the way out is said above the books: back to the
+    // library that is remembered, which one press opens again.
+    @Test func DL7_theDemoSaysTheWayBackAndOnePressTakesIt() async throws {
+        let h = try await Harness.demo()
+        #expect(h.model.demoBanner == nil)
+        let demos = h.root.deletingLastPathComponent().appendingPathComponent("demos-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: demos) }
+        h.model.demoRoot = demos
+        h.model.demoMaker = { try DemoContent.makeLibrary(at: $0, audible: false) }
+        await h.model.openDemoLibrary()
+        let banner = try #require(h.model.demoBanner)
+        #expect(banner.goesBack && banner.actionTitle == "Back to My Library" && banner.message == DemoLibraryText.banner)
+        h.model.alert = nil
+        await h.model.leaveDemoLibrary()
+        #expect(!h.model.isShowingDemoLibrary && h.model.status == .available(h.root) && h.model.demoBanner == nil)
+        #expect(h.defaults.string(forKey: LibraryLocation.defaultsKey) == h.root.path)
+        // With no library chosen yet, the way out is to choose one.
+        h.defaults.removeObject(forKey: LibraryLocation.defaultsKey)
+        await h.model.openDemoLibrary()
+        let first = try #require(h.model.demoBanner)
+        #expect(!first.goesBack && first.actionTitle == "Start My Own Library…")
+        #expect(h.model.alert == DemoLibraryText.whatItIsAtFirst)
+        await h.model.leaveDemoLibrary()
+        #expect(h.model.isShowingDemoLibrary)
+    }
+
     // DL3: a demo that cannot be made is said, and the library shown stays shown.
     @Test func DL3_aFailureIsSaidAndNothingChanges() async throws {
         let h = try await Harness.demo()

@@ -229,6 +229,10 @@ private struct BooksView: View {
                 SeriesHeaderStrip(model: model, header: header)
                 Divider()
             }
+            if let banner = model.demoBanner {
+                DemoBannerStrip(model: model, banner: banner)
+                Divider()
+            }
             if let header = model.tidyHeader {
                 TidyHeaderStrip(model: model, header: header)
                 Divider()
@@ -274,6 +278,39 @@ private struct BooksView: View {
         case .inbox:
             InboxView()
         }
+    }
+}
+
+/// The strip above the books while the demo library is shown: what it is, and the way to
+/// a library of one's own.
+private struct DemoBannerStrip: View {
+    let model: AppModel
+    let banner: AppModel.DemoBanner
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(banner.message)
+                .accessibilityIdentifier("demoBanner.message")
+            Spacer(minLength: 12)
+            Button(banner.actionTitle) {
+                if banner.goesBack {
+                    Task { await model.leaveDemoLibrary() }
+                } else {
+                    Panels.chooseLibrary(for: model)
+                }
+            }
+            .help(banner.goesBack ? "" : DemoLibraryText.startMineHelp)
+            .accessibilityIdentifier("demoBanner.action")
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(.tint.opacity(0.12))
     }
 }
 

@@ -106,6 +106,12 @@ public struct LibraryLocation {
         !(defaults.string(forKey: Self.defaultsKey) ?? "").isEmpty
     }
 
+    /// The library that is remembered, whatever is shown for now; nil when none has been chosen.
+    public var remembered: URL? {
+        guard let path = defaults.string(forKey: Self.defaultsKey), !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
     /// The chosen library folder; nil when none has been chosen. Setting nil forgets it.
     /// Setting it ends a folder shown for now.
     public var url: URL? {
