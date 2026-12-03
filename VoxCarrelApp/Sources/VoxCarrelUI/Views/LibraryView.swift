@@ -264,9 +264,31 @@ private struct BooksView: View {
             } actions: {
                 // The words say "choose Import": it is here to be chosen.
                 if empty == .emptyLibrary {
-                    Button("Import…") { Panels.importFiles(into: model) }
-                        .disabled(!model.canImport)
-                        .accessibilityIdentifier("empty.import")
+                    VStack(spacing: 10) {
+                        Button("Import…") { Panels.importFiles(into: model) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!model.canImport)
+                            .accessibilityIdentifier("empty.import")
+                        // The other ways to a first library: one kept in calibre, and the demo.
+                        HStack(spacing: 8) {
+                            Button(AppModel.calibreImportMenuTitle) { Panels.importCalibreLibrary(into: model) }
+                                .disabled(!model.canImport)
+                                .accessibilityIdentifier("empty.importCalibre")
+                            if !model.isShowingDemoLibrary {
+                                Button(DemoLibraryText.welcomeTitle) { Task { await model.openDemoLibrary() } }
+                                    .disabled(!model.canOpenDemoLibrary)
+                                    .accessibilityIdentifier("empty.openDemoLibrary")
+                            }
+                        }
+                        Text(EmptyState.firstImportHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 380)
+                            .padding(.top, 4)
+                            .accessibilityIdentifier("empty.hint")
+                    }
                 }
             }
             .accessibilityIdentifier(empty.accessibilityIdentifier)

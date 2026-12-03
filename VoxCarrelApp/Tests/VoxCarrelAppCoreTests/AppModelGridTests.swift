@@ -65,7 +65,8 @@ import VoxCarrelFixtures
     /// K1
     @Test func emptyStatesHaveWords() {
         #expect(EmptyState.emptyLibrary.title == "No books yet")
-        #expect(EmptyState.emptyLibrary.message == "Drag files or folders here, or choose Import.")
+        #expect(EmptyState.emptyLibrary.message == "Drag audiobooks, ebooks or comics here, or a whole folder of them, or choose Import. "
+                + "Nothing moves until you have reviewed it.")
         #expect(EmptyState.noMatches.title == "No books match")
         #expect(!EmptyState.noMatches.message.isEmpty)
     }

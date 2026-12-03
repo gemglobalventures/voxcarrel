@@ -290,7 +290,9 @@ public enum EmptyState: Equatable, Sendable {
 
     public var message: String {
         switch self {
-        case .emptyLibrary: "Drag files or folders here, or choose Import."
+        case .emptyLibrary:
+            "Drag audiobooks, ebooks or comics here, or a whole folder of them, or choose Import. "
+                + "Nothing moves until you have reviewed it."
         case .noMatches: "Try another search, or choose something else in the sidebar."
         case .noAudibleBooks: "Choose Book ▸ Add Audible Book…"
         case .nothingUpNext:
@@ -298,6 +300,13 @@ public enum EmptyState: Equatable, Sendable {
         case .noHiddenBooks: "To hide books, select them and choose Book ▸ Hide."
         }
     }
+}
+
+extension EmptyState {
+    /// What an empty library says under its buttons, to someone bringing their first books.
+    public static let firstImportHint =
+        "In the review, \u{201C}Copy files, leave originals in place\u{201D} keeps your own files untouched. "
+        + "Edit ▸ Undo takes an import back."
 }
 
 extension PendingPrompt {
