@@ -21,9 +21,9 @@ The books in these pictures are real ones in the public domain: [Standard Ebooks
 
 ## Download
 
-Beta releases are on the [releases page](https://github.com/gemglobalventures/voxcarrel/releases). They need macOS 15 or later. The website, [voxcarrel.com](https://voxcarrel.com), has the same steps with more about what to try first, and the roadmap.
+Beta releases need macOS 15 or later; every one, with its notes, is on the [releases page](https://github.com/gemglobalventures/voxcarrel/releases). The website, [voxcarrel.com](https://voxcarrel.com), has the same steps with more about what to try first, and the roadmap.
 
-1. Download the newest `VoxCarrel-x.y.z.zip`, open it, and move VoxCarrel to your Applications folder.
+1. [Download VoxCarrel](https://github.com/gemglobalventures/voxcarrel/releases/download/updates/VoxCarrel.dmg), the newest release as a disk image. Open it and drag VoxCarrel onto the Applications folder beside it.
 2. Open it. From version 0.1.20 the app is signed with an Apple Developer ID and notarised by Apple, so macOS asks once whether you meant to open an app downloaded from the internet, and opens it.
 
 With [Homebrew](https://brew.sh), one line does the same:
