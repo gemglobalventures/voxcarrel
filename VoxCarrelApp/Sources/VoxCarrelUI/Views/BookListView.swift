@@ -138,6 +138,10 @@ struct BookListView: View {
                 model.requestRemoveSelection()
                 return .handled
             }
+            .onKeyPress(.space) {
+                Task { await model.toggleQuickLook(for: model.selection) }
+                return .handled
+            }
             // G8: made again when the rows are a very different list (see `RowsChange`),
             // and when they become grouped or stop being.
             .id(model.itemsVersion)

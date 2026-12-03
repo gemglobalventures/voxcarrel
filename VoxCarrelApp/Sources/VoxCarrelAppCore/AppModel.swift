@@ -369,6 +369,7 @@ public final class AppModel {
         closeHighlightsImport()
         highlights = nil
         passport = nil
+        closeQuickLook()
         // EX3: an extension's sheet was about the library shown before.
         closeExtensionSheet()
         highlightCounts = [:]
@@ -1812,6 +1813,10 @@ public final class AppModel {
     public internal(set) var highlights: HighlightsSession?
     /// The passport of one book; not nil shows it.
     public internal(set) var passport: Passport?
+    /// The file Quick Look is showing; nil while it is closed. The panel sets it as the owner moves through the files.
+    public var quickLookURL: URL?
+    /// The files Quick Look moves between.
+    public internal(set) var quickLookURLs: [URL] = []
     /// Import Highlights; not nil shows the sheet.
     public internal(set) var highlightsImport: HighlightsImportSession?
 

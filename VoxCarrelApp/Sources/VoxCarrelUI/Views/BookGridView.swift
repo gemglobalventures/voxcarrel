@@ -72,6 +72,10 @@ struct BookGridView: View {
                     }
                     return .handled
                 }
+                .onKeyPress(.space) {
+                    Task { await model.toggleQuickLook(for: model.selection) }
+                    return .handled
+                }
                 .onKeyPress(.return) {
                     // G4: one book is opened; one series is shown in its own view.
                     model.openItems(model.itemSelection)

@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import VoxCarrelAppCore
 
@@ -26,6 +27,7 @@ struct LibraryView: View {
                     InspectorView()
                         .inspectorColumnWidth(min: 240, ideal: 320, max: 420)
                 }
+                .quickLookPreview($model.quickLookURL, in: model.quickLookURLs)
                 .navigationTitle(model.windowTitle)
                 .navigationSubtitle(model.windowSubtitle)
                 .toolbar {

@@ -45,6 +45,13 @@ struct BookCommandItems: View {
             .keyboardShortcut(shortcut("r", [.command, .shift]))
             .disabled(!applies.reveal)
             .accessibilityIdentifier("\(prefix).reveal")
+        Button(QuickLookText.commandTitle) {
+            Task { await model.toggleQuickLook(for: books) }
+        }
+        .keyboardShortcut(shortcut("y", .command))
+        .disabled(!model.canQuickLook(books))
+        .help(QuickLookText.help)
+        .accessibilityIdentifier("\(prefix).quickLook")
         Button(PassportText.commandTitle) {
             Task { await model.beginPassport(for: books) }
         }
