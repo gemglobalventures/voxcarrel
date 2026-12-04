@@ -363,6 +363,7 @@ public final class AppModel {
         // What was to be brought in from Audible was for the library shown before, as
         // are the covers still on their way. The link itself is the Mac's, and stays.
         closeAudibleImport()
+        closeAudiobookshelfImport()
         closeKindleImport()
         audibleCovers?.cancel()
         // The same for highlights: those to bring in, and the sheet of a book's own.
@@ -1775,6 +1776,10 @@ public final class AppModel {
     public internal(set) var audibleLink: AudibleLinkSession?
     /// Import Audible Library; not nil shows the sheet.
     public internal(set) var audibleImport: AudibleImportSession?
+    /// Import from Audiobookshelf, while its sheet is up.
+    public internal(set) var audiobookshelfImport: AudiobookshelfImportSession?
+    /// How a file is fetched from a server to this Mac. Tests put their own in its place.
+    @ObservationIgnored var audiobookshelfDownload: @Sendable (URLRequest, URL) async throws -> Int = AudiobookshelfDownload.fetch
     /// Import Kindle Library; not nil shows the sheet.
     public internal(set) var kindleImport: KindleImportSession?
     /// The sheet an extension has put on the window; see `extensionSheet`.

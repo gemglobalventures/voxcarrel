@@ -13,11 +13,13 @@ import VoxCarrelCore
         return try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
     }
 
-    /// Plain http is let through for the Library of Congress catalogue's host and for
-    /// nothing else: no subdomains, no other host, no general switch.
+    /// Plain http is let through for the Library of Congress catalogue's host, and for
+    /// addresses on the owner's own network (a server of theirs, such as Audiobookshelf),
+    /// and for nothing else: no subdomains, no other host on the internet, no general switch.
     @Test func plainHTTPIsAllowedForTheLibraryOfCongressCatalogueOnly() throws {
         let security = try #require(try plist()["NSAppTransportSecurity"] as? [String: Any])
-        #expect(Set(security.keys) == ["NSExceptionDomains"])
+        #expect(Set(security.keys) == ["NSExceptionDomains", "NSAllowsLocalNetworking"])
+        #expect(security["NSAllowsLocalNetworking"] as? Bool == true)
         let domains = try #require(security["NSExceptionDomains"] as? [String: Any])
         #expect(Set(domains.keys) == ["lx2.loc.gov"])
         let catalogue = try #require(domains["lx2.loc.gov"] as? [String: Any])

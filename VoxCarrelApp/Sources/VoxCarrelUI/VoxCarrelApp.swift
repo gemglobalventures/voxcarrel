@@ -70,6 +70,9 @@ struct AppCommands: Commands {
             Divider()
             AudibleCommandItem(model: model)
             KindleCommandItem(model: model)
+            Button(AudiobookshelfImportText.menuTitle) { model.beginAudiobookshelfImport() }
+                .disabled(!model.canImportFromAudiobookshelf)
+                .accessibilityIdentifier("menu.library.audiobookshelfImport")
             Button(HeldText.libroFmMenuTitle) { Panels.bringInHeldList(into: model) }
                 .disabled(!model.canBringInHeldList)
                 .accessibilityIdentifier("menu.library.heldList")

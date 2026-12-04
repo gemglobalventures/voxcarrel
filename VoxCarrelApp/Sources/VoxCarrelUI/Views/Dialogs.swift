@@ -103,6 +103,8 @@ struct Dialogs: ViewModifier {
                 case .audibleLink(let shown):
                     AudibleLinkSheet(session: shown.state)
                         .modifier(Questions(isActive: true))
+                case .audiobookshelfImport(let shown):
+                    AudiobookshelfImportSheet(session: shown.state)
                 case .audibleImport(let shown):
                     AudibleImportSheet(session: shown.state)
                         .modifier(Questions(isActive: true))

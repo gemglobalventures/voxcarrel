@@ -68,7 +68,7 @@ import VoxCarrelFixtures
         // The book is there already: no files are asked for, and the place moves.
         let second = try f.service.bringInAudiobookshelf(
             Self.book(), files: [], cover: nil, existing: id, progress: progress(300), bookmarks: mark, now: Self.now)
-        #expect(second.bookId == id && !second.imported && !second.statusChanged)
+        #expect(second.bookId == id && !second.imported && !second.statusChanged && second.bookmarks == 0)
         #expect(try f.store.books().count == 1)
         var highlights = try f.store.highlights(forBook: id)
         #expect(highlights.count == 2)

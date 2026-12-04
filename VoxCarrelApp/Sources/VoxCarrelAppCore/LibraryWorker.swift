@@ -1003,6 +1003,21 @@ public actor LibraryWorker {
         try service.importItems(items, options: options)
     }
 
+    // MARK: Audiobookshelf
+
+    /// Which of a server's books the library has, by the server's id of each.
+    public func audiobookshelfMatches(_ listed: [AudiobookshelfListed]) throws -> [String: Int64] {
+        try service.audiobookshelfMatches(listed)
+    }
+
+    /// Brings one book of a server in, with what its listener heard and marked.
+    public func bringInAudiobookshelf(
+        _ book: AudiobookshelfBook, files: [URL], cover: Data?, existing: Int64?, progress: AudiobookshelfProgress?,
+        bookmarks: [AudiobookshelfBookmark]
+    ) throws -> AudiobookshelfOutcome {
+        try service.bringInAudiobookshelf(book, files: files, cover: cover, existing: existing, progress: progress, bookmarks: bookmarks)
+    }
+
     // MARK: Changing
 
     public func save(_ edits: [BookEdit]) throws -> [SaveOutcome] {

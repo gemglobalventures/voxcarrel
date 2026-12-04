@@ -81,6 +81,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **Watch folders:** Point at `Downloads` or any folder; new files wait in an Inbox until you review them.
 - **Audible & Kindle libraries:** Link your Amazon account to see the books you own there alongside local files. Books you already have are marked, not added twice.
 - **Libro.fm:** **Library ▸ Books from a Libro.fm File…** reads the list saved from your Libro.fm Library page: books you have are marked as bought there (with their ISBNs), the rest are added as entries, and you see the counts first. DRM-free audio downloaded from Libro.fm imports like any other file and is marked as bought there automatically.
+- **Audiobookshelf:** **Library ▸ Import from Audiobookshelf…** signs in to your own server, lists its books against your library, and brings in the ones you lack with their files, details and covers. What you have heard comes with them: started and finished status with their dates, your bookmarks, and where you had got to, kept as highlights at their times. Run it again any time: nothing is brought in twice, and nothing on the server is changed.
 - **Books held anywhere else:** Use **Also Held On…** in the inspector to mark a book as held, or **Book ▸ Add Book Held Elsewhere…** to add one you have no files of, on Apple Books, Google Play Books, Kobo, Nook, Chirp, Everand, Spotify, Libby, Hoopla, BorrowBox, cloudLibrary, or a place you name—purchased, included with a subscription, borrowed until a date, or saved. VoxCarrel signs in to none of these; it records what you tell it.
 - **Books from a list:** **Library ▸ Books from a List File…** reads any CSV with a `Title` column (optionally `Author`, `Series`, `Number`, `ISBN`, `Format`, `Place`, `How`), or a Goodreads export, asks where those books are held, and shows what would be marked and added before anything changes—handy for completing a series from books you keep in other apps.
 
@@ -143,7 +144,6 @@ brew install --cask gemglobalventures/tap/voxcarrel
 
 Planned roughly in order (subject to feedback from real libraries):
 
-- [ ] Import from an Audiobookshelf server (with progress and bookmarks)
 - [ ] Find scattered books across your Mac and network drives
 
 Have a real-world library edge case or feature idea? [Open an issue](https://github.com/gemglobalventures/voxcarrel/issues).
@@ -172,6 +172,7 @@ Have a real-world library edge case or feature idea? [Open an issue](https://git
 | **Audible & Kindle Link** | Opt-in | Browser sign-in on Amazon; reads library lists & covers | Registers an Audible device (removable via Unlink or Amazon Content & Devices). Kindle uses a temporary web-reader session (not stored) and is unofficial. Read-only. |
 | **Readwise** | Opt-in | Your access token (stored locally) | Read-only highlight import. |
 | **Hardcover** | Opt-in | Browser OAuth; ISBN/Audible ID or title/author | Writes status, rating, dates, and progress only for chosen books after you click Apply. Self-built apps require your own Hardcover client ID in Settings. |
+| **Audiobookshelf import** | On demand | Your sign-in, to the server address you type | Read-only: nothing on the server is changed. The password is used once and not kept; no token or key is stored. A server reached by plain `http` on your own network gets the sign-in unencrypted. |
 | **Libro.fm & other places a book is held** | Never contacted | None | The Libro.fm list is a file you save yourself and is only read; everything else is what you enter by hand. |
 
 </details>

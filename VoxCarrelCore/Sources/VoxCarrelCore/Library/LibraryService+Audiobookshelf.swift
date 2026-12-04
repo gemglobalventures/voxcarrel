@@ -8,10 +8,14 @@ public struct AudiobookshelfOutcome: Equatable, Sendable {
     public var imported = false
     /// True when the book's status or dates were changed to what the server says.
     public var statusChanged = false
-    /// How many bookmarks were stored: new ones, and ones stored before and kept in step.
+    /// How many highlights are new: bookmarks, and the place, that were not stored before.
     public var bookmarks = 0
     /// Why nothing was brought in, in words to show.
     public var problem: String?
+
+    public init(bookId: Int64? = nil) {
+        self.bookId = bookId
+    }
 }
 
 public enum AudiobookshelfText {
@@ -102,8 +106,9 @@ extension LibraryService {
                     location: progress.seconds, locationKind: .time, madeAt: now))
         }
         if !marks.isEmpty {
+            let had = Set(try store.highlights(forBook: id).map(\.sourceId))
             try store.apply(highlights: marks, removing: [])
-            outcome.bookmarks = marks.count
+            outcome.bookmarks = marks.filter { !had.contains($0.sourceId) }.count
         }
         return outcome
     }

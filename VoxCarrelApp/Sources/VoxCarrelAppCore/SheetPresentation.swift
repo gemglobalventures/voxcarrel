@@ -67,6 +67,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case audibleLink(SheetObject<AudibleLinkSession>)
     /// Import Audible Library.
     case audibleImport(SheetObject<AudibleImportSession>)
+    case audiobookshelfImport(SheetObject<AudiobookshelfImportSession>)
     /// Import Kindle Library.
     case kindleImport(SheetObject<KindleImportSession>)
     /// The highlights of one book.
@@ -100,6 +101,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .shelfEditor: "shelfEditor"
         case .audibleLink: "audibleLink"
         case .audibleImport: "audibleImport"
+        case .audiobookshelfImport: "audiobookshelfImport"
         case .kindleImport: "kindleImport"
         case .highlights: "highlights"
         case .passport: "passport"
@@ -164,6 +166,7 @@ extension AppModel {
         if let shelfEditor { return .shelfEditor(SheetObject(shelfEditor)) }
         if let audibleLink { return .audibleLink(SheetObject(audibleLink)) }
         if let audibleImport { return .audibleImport(SheetObject(audibleImport)) }
+        if let audiobookshelfImport { return .audiobookshelfImport(SheetObject(audiobookshelfImport)) }
         if let kindleImport { return .kindleImport(SheetObject(kindleImport)) }
         if let highlights { return .highlights(SheetObject(highlights)) }
         if let passport { return .passport(passport) }

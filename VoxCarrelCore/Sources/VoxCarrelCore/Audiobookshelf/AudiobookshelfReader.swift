@@ -30,6 +30,10 @@ public enum AudiobookshelfError: Error, Equatable, Sendable {
 /// What a server says of itself before anyone signs in.
 public struct AudiobookshelfStatus: Equatable, Sendable {
     public var version: String
+
+    public init(version: String) {
+        self.version = version
+    }
 }
 
 public struct AudiobookshelfLibrary: Equatable, Identifiable, Sendable {
@@ -37,6 +41,12 @@ public struct AudiobookshelfLibrary: Equatable, Identifiable, Sendable {
     public var name: String
     /// False for a library of podcasts, which is not read.
     public var isBooks: Bool
+
+    public init(id: String, name: String, isBooks: Bool) {
+        self.id = id
+        self.name = name
+        self.isBooks = isBooks
+    }
 }
 
 /// A book as the server's list has it: enough to show and to match, not its files.
@@ -51,6 +61,17 @@ public struct AudiobookshelfListed: Equatable, Identifiable, Sendable {
     public var size: Int64
     public var audioFiles: Int
     public var hasEbook: Bool
+
+    public init(id: String, title: String, author: String, asin: String?, isbn: String?, size: Int64, audioFiles: Int, hasEbook: Bool) {
+        self.id = id
+        self.title = title
+        self.author = author
+        self.asin = asin
+        self.isbn = isbn
+        self.size = size
+        self.audioFiles = audioFiles
+        self.hasEbook = hasEbook
+    }
 }
 
 /// One file of a book on the server.
@@ -60,6 +81,13 @@ public struct AudiobookshelfFile: Equatable, Sendable {
     public var name: String
     public var size: Int64
     public var isEbook: Bool
+
+    public init(ino: String, name: String, size: Int64, isEbook: Bool) {
+        self.ino = ino
+        self.name = name
+        self.size = size
+        self.isEbook = isEbook
+    }
 }
 
 /// A book in full: its details and the files that are the book.
@@ -71,6 +99,15 @@ public struct AudiobookshelfBook: Equatable, Identifiable, Sendable {
     public var files: [AudiobookshelfFile]
     public var hasCover: Bool
     public var addedAt: Date?
+
+    public init(id: String, metadata: BookMetadata, tags: [String], files: [AudiobookshelfFile], hasCover: Bool, addedAt: Date?) {
+        self.id = id
+        self.metadata = metadata
+        self.tags = tags
+        self.files = files
+        self.hasCover = hasCover
+        self.addedAt = addedAt
+    }
 }
 
 /// How far the signed-in listener has got in one book.
@@ -81,6 +118,14 @@ public struct AudiobookshelfProgress: Equatable, Sendable {
     public var isFinished: Bool
     public var startedAt: Date?
     public var finishedAt: Date?
+
+    public init(itemId: String, seconds: Double, isFinished: Bool, startedAt: Date?, finishedAt: Date?) {
+        self.itemId = itemId
+        self.seconds = seconds
+        self.isFinished = isFinished
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+    }
 }
 
 public struct AudiobookshelfBookmark: Equatable, Sendable {
@@ -88,6 +133,13 @@ public struct AudiobookshelfBookmark: Equatable, Sendable {
     public var title: String
     public var seconds: Double
     public var madeAt: Date?
+
+    public init(itemId: String, title: String, seconds: Double, madeAt: Date?) {
+        self.itemId = itemId
+        self.title = title
+        self.seconds = seconds
+        self.madeAt = madeAt
+    }
 }
 
 /// What the server knows of the signed-in listener.
@@ -98,6 +150,12 @@ public struct AudiobookshelfListener: Equatable, Sendable {
     public var bookmarks: [String: [AudiobookshelfBookmark]]
     /// Whether the account may download files.
     public var canDownload: Bool
+
+    public init(progress: [String: AudiobookshelfProgress], bookmarks: [String: [AudiobookshelfBookmark]], canDownload: Bool) {
+        self.progress = progress
+        self.bookmarks = bookmarks
+        self.canDownload = canDownload
+    }
 }
 
 /// Reads an Audiobookshelf server: what it is, its libraries, its books and what the

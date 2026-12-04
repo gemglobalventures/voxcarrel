@@ -13,9 +13,11 @@
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<!-- The Library of Congress catalogue answers only without encryption. This one host, and nothing wider. -->
+<!-- The Library of Congress catalogue answers only without encryption: that one host. And a server on the
+     owner's own network (an Audiobookshelf server by its local address) may be asked without it. Nothing wider. -->
 <key>NSAppTransportSecurity</key>
 <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
     <key>NSExceptionDomains</key>
     <dict>
         <key>lx2.loc.gov</key>
