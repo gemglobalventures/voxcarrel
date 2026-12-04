@@ -999,8 +999,10 @@ public actor LibraryWorker {
         return found
     }
 
-    public func importItems(_ items: [ImportItem], options: ImportOptions) throws -> ImportResult {
-        try service.importItems(items, options: options)
+    public func importItems(
+        _ items: [ImportItem], options: ImportOptions, progress: (@Sendable (Int, Int) -> Void)? = nil
+    ) throws -> ImportResult {
+        try service.importItems(items, options: options, progress: progress)
     }
 
     // MARK: Audiobookshelf

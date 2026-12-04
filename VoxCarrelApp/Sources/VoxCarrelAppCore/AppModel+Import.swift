@@ -237,14 +237,26 @@ extension AppModel {
             copyOnImport = review.copyInsteadOfMove
         }
 
-        let label = items.count == 1 ? "Importing 1 book…" : "Importing \(items.count) books…"
-        guard let worker = await begin(label) else { return }
+        guard let worker = await begin(ImportText.label(items.count)) else { return }
+        // The label counts the books as they are done with. A count that arrives after
+        // the import is over, or belongs to an earlier one, is not shown.
+        importRun += 1
+        let run = importRun
+        isImporting = true
         // Many books at once: the catalogue is kept as it is first.
         if items.count >= Self.largeImport { await backUpBefore("before import", with: worker, always: false) }
         var imported = Set<Int64>()
         var summary: ResultSummary?
         do {
-            let outcome = try await worker.importItems(items, options: options)
+            let outcome = try await worker.importItems(
+                items, options: options,
+                progress: { [weak self] done, total in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isImporting, self.importRun == run, self.busyLabel != nil else { return }
+                        self.busyLabel = ImportText.progress(done, of: total)
+                    }
+                })
+            isImporting = false
             for case .imported(let id, _) in outcome.outcomes { imported.insert(id) }
             for case .needsAttention(let id) in outcome.outcomes { imported.insert(id) }
             summary = UserMessage.summary(of: outcome, titles: titles)
@@ -272,6 +284,7 @@ extension AppModel {
         } catch {
             show(error)
         }
+        isImporting = false
         await reloadAll()
         // The imported books that are shown become the selection, unless that would
         // take the inspector away from unsaved edits.
@@ -306,5 +319,18 @@ extension AppModel {
         let nothingLeft = check.untrackedFiles.isEmpty && check.booksWithMissingFiles.isEmpty
             && check.strandedFiles.isEmpty && check.strandedFolders.isEmpty
         libraryCheck = nothingLeft ? nil : check
+    }
+}
+
+/// What the window says while an import runs.
+public enum ImportText {
+    /// Before the first book is done with.
+    public static func label(_ count: Int) -> String {
+        count == 1 ? "Importing 1 book…" : "Importing \(count) books…"
+    }
+
+    /// As the books are done with. One book has nothing to count.
+    public static func progress(_ done: Int, of total: Int) -> String {
+        total <= 1 ? label(total) : "Importing \(min(done, total)) of \(total) books…"
     }
 }

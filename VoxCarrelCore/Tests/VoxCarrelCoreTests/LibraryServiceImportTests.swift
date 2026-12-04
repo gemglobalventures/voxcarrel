@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import VoxCarrelCore
 import VoxCarrelFixtures
@@ -8,6 +9,24 @@ import VoxCarrelFixtures
     let allText = MetadataField.allCases.filter { $0 != .cover }
 
     // MARK: New books
+
+    // How far an import has got is said once for each item, the refused among them.
+    @Test func importSaysHowFarItHasGot() throws {
+        let f = try F()
+        let one = try f.makeM4B("one.m4b", tags: F.meta("One", "Ann Author"))
+        let two = try f.makeM4B("two.m4b", tags: F.meta("Two", "Ann Author"))
+        let said = OSAllocatedUnfairLock(initialState: [[Int]]())
+        let items = [
+            ImportItem(candidate: f.candidate([one], F.meta("One", "Ann Author"))),
+            // The same file a second time: refused.
+            ImportItem(candidate: f.candidate([one], F.meta("One Again", "Ann Author"))),
+            ImportItem(candidate: f.candidate([two], F.meta("Two", "Ann Author"))),
+        ]
+        let result = try f.service.importItems(items, progress: { done, total in said.withLock { $0.append([done, total]) } })
+        #expect(said.withLock { $0 } == [[1, 3], [2, 3], [3, 3]])
+        #expect(result.outcomes.count == 3)
+        if case .failed = result.outcomes[1] {} else { Issue.record("the second item should be refused") }
+    }
 
     // I2, I4, I5, I7, I10
     @Test func importsASingleFileAudiobook() throws {

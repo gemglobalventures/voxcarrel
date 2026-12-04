@@ -405,6 +405,7 @@ public final class AppModel {
         sentDraft = nil
         // A25: a request to quit that was waiting for an answer is called off.
         if case .quit = pending { answerQuit(false) }
+        closeReply = nil
         pending = nil
         // A24: a question or a message about the library shown before is not about this one.
         storedPrompt = nil
@@ -1025,6 +1026,8 @@ public final class AppModel {
         case library(URL)
         /// A25: the app was asked to quit; `quitReply` is waiting for the answer.
         case quit
+        /// The window was asked to close; `closeReply` is waiting to close it.
+        case closeWindow
     }
 
     @ObservationIgnored var pending: PendingChange?
@@ -1110,6 +1113,7 @@ public final class AppModel {
             returnSelection = nil
         }
         if case .quit = pending { answerQuit(false) }
+        closeReply = nil
         pending = nil
     }
 
@@ -1125,6 +1129,10 @@ public final class AppModel {
             await chooseLibrary(folder)
         case .quit:
             answerQuit(true)
+        case .closeWindow:
+            let close = closeReply
+            closeReply = nil
+            close?()
         case nil:
             break
         }
@@ -1286,6 +1294,25 @@ public final class AppModel {
     }
 
     @ObservationIgnored private var quitReply: (@MainActor (Bool) -> Void)?
+
+    /// The library window is asked to close. True when it may close now: there is
+    /// nothing unsaved. Otherwise it stays, the unsaved-changes question is put, and
+    /// `close` is called once after Save (if the save went through) or Discard; after
+    /// Cancel it is never called. While another question is waiting the window stays
+    /// and nothing more is asked.
+    public func requestCloseWindow(close: @escaping @MainActor () -> Void) -> Bool {
+        guard hasUnsavedChanges else { return true }
+        guard storedPrompt == nil else { return false }
+        closeReply = close
+        ask(about: .closeWindow)
+        return false
+    }
+
+    @ObservationIgnored private var closeReply: (@MainActor () -> Void)?
+
+    /// Whether an import is running, and which: see `confirmImport`.
+    @ObservationIgnored var isImporting = false
+    @ObservationIgnored var importRun = 0
 
     private func answerQuit(_ quit: Bool) {
         let reply = quitReply

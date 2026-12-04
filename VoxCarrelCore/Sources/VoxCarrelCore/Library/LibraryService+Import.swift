@@ -7,8 +7,12 @@ extension LibraryService {
     /// `.failed` and is left exactly as it was. Throws only when the library's folder
     /// pattern cannot be read, before anything is done, or when the database commit
     /// fails, in which case everything the call did is reversed.
+    ///
+    /// - Parameter progress: Called as each item is done with, whether it came in or
+    ///   not, with how many are done and how many there are.
     public func importItems(
-        _ items: [ImportItem], options: ImportOptions = ImportOptions()
+        _ items: [ImportItem], options: ImportOptions = ImportOptions(),
+        progress: (@Sendable (Int, Int) -> Void)? = nil
     ) throws -> ImportResult {
         try refuseWhileLayoutChangeIsInterrupted()
         let pattern = try folderPattern()
@@ -32,8 +36,13 @@ extension LibraryService {
         // Worked out for every item before anything moves: a path is resolved through
         // the folders that exist, so it would read differently once its file has gone.
         let itemPaths = items.map { $0.candidate.files.map { Self.comparablePath($0.url) } }
+        var done = 0
         let prepared = zip(items, itemPaths).map { item, paths -> PreparedItem in
-            defer { seen.formUnion(paths) }
+            defer {
+                seen.formUnion(paths)
+                done += 1
+                progress?(done, items.count)
+            }
             if let reason = claimedFile(of: item, paths: paths, owners: owners, seen: seen) {
                 return .failed(reason)
             }

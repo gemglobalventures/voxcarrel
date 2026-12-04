@@ -834,6 +834,47 @@ import VoxCarrelFixtures
         }
     }
 
+    /// The window closes at once with nothing unsaved. With edits it stays and the
+    /// question is put: Save and Discard close it, Cancel leaves it open with the edits.
+    @Test func closingTheWindowWithUnsavedChangesAsksFirst() async throws {
+        for (choice, closes, saved) in [(UnsavedChoice.save, true, true), (.discard, true, false), (.cancel, false, false)] {
+            let h = try await Harness.demo()
+            let id = try await h.edit("Salt Road", newTitle: "Salt Road X")
+            let closed = Replies()
+            #expect(h.model.requestCloseWindow { closed.all.append(true) } == false)
+            #expect(h.model.prompt == .unsavedChanges)
+            // Asked to close again while the question is up: it stays, and nothing more is asked.
+            #expect(h.model.requestCloseWindow { closed.all.append(true) } == false)
+            #expect(closed.all.isEmpty)
+
+            await h.model.resolveUnsaved(choice)
+            #expect(closed.all == (closes ? [true] : []), "\(choice)")
+            #expect(try h.book(id).title == (saved ? "Salt Road X" : "Salt Road"))
+            #expect(h.model.prompt == nil)
+            #expect(h.model.pending == nil)
+            #expect(h.model.hasUnsavedChanges == (choice == .cancel))
+        }
+        let h = try await Harness.demo()
+        #expect(h.model.requestCloseWindow {} == true)
+        #expect(h.model.prompt == nil)
+        // The question dismissed is Cancel: the window is not closed later by surprise.
+        try await h.edit("Salt Road", newTitle: "Salt Road X")
+        let closed = Replies()
+        #expect(h.model.requestCloseWindow { closed.all.append(true) } == false)
+        h.model.prompt = nil
+        await h.model.resolveUnsaved(.discard)
+        #expect(closed.all.isEmpty)
+    }
+
+    /// What the window says as an import goes on.
+    @Test func anImportCountsItsBooks() {
+        #expect(ImportText.label(1) == "Importing 1 book…")
+        #expect(ImportText.label(130) == "Importing 130 books…")
+        #expect(ImportText.progress(37, of: 130) == "Importing 37 of 130 books…")
+        #expect(ImportText.progress(1, of: 1) == "Importing 1 book…")
+        #expect(ImportText.progress(131, of: 130) == "Importing 130 of 130 books…")
+    }
+
     /// A25: dismissing the question is Cancel; so is a save that does not go through.
     @Test func quittingIsCalledOffWhenTheQuestionIsDismissedOrTheSaveFails() async throws {
         let h = try await Harness.demo()

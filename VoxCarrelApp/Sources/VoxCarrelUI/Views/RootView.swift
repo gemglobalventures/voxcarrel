@@ -33,6 +33,7 @@ struct RootView: View {
             }
         }
         .modifier(Dialogs())
+        .background(WindowCloseGuard(model: model))
         .onAppear {
             let openWindow = openWindow
             MainWindow.open = { openWindow(id: "main") }
