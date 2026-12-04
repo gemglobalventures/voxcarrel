@@ -86,12 +86,66 @@ import ZIPFoundation
         #expect(h.model.alert != nil)
     }
 
-    // XD6: Report a Problem opens the project's issues in the browser, and nothing else.
-    @Test func XD6_reportAProblemOpensTheIssuesPage() async throws {
+    // XD6: Report a Problem asks how, and opens nothing until told; on GitHub it opens
+    // the page where an issue is begun, and nothing else.
+    @Test func XD6_reportAProblemAsksHowAndOpensTheIssuesPage() async throws {
         let h = try await Harness.demo(start: false)
         h.model.reportAProblem()
-        #expect(h.opener.openedWeb == [URL(string: "https://github.com/gemglobalventures/voxcarrel/issues")!])
-        #expect(ProblemReport.commandTitle == "Report a Problem…")
+        #expect(h.model.problemReport == ProblemReportDraft() && h.opener.openedWeb.isEmpty)
+        #expect(h.model.windowSheet(progressDue: false)?.id == "problemReport")
+        h.model.reportOnGitHub()
+        #expect(h.opener.openedWeb == [URL(string: "https://github.com/gemglobalventures/voxcarrel/issues/new/choose")!])
+        #expect(h.model.problemReport == nil && ProblemReport.commandTitle == "Report a Problem…")
+        // Cancel opens nothing.
+        h.model.reportAProblem()
+        h.model.cancelProblemReport()
+        #expect(h.model.problemReport == nil && h.opener.openedWeb.count == 1)
+    }
+
+    // XD8: by email, a message to the project is begun with the app and the Mac said and
+    // the diagnostics attached, without titles; nothing is opened in the browser.
+    @Test func XD8_byEmailAMessageIsBegunWithTheDiagnosticsAttached() async throws {
+        let h = try await Harness.demo()
+        h.model.diagnosticsSource = FakeSource()
+        var written: [(String, String, String, URL)] = []
+        h.model.problemMail = { address, subject, body, file in
+            written.append((address, subject, body, file))
+            return true
+        }
+        h.model.reportAProblem()
+        await h.model.reportByEmail()
+        #expect(h.model.problemReport == nil && h.opener.openedWeb.isEmpty && h.opener.revealed.isEmpty)
+        let message = try #require(written.first)
+        #expect(written.count == 1 && message.0 == "admin@gemgv.com" && message.1 == ProblemReport.emailSubject)
+        #expect(message.2.hasPrefix("What happened:") && message.2.contains(FakeSource().about()[0]))
+        #expect(message.3.pathExtension == "zip" && FileManager.default.fileExists(atPath: message.3.path))
+        // What is attached is the report Export Diagnostics makes, without titles.
+        let files = try texts(in: message.3)
+        #expect(files["about.txt"]?.contains("VoxCarrel 9.9") == true && files["README.txt"]?.contains(DiagnosticsText.withoutTitles) == true)
+    }
+
+    // XD9: a mail program that cannot take the file is given the message without it and
+    // the file is shown; with the box unticked no file is written at all.
+    @Test func XD9_withoutAMailProgramThatTakesAFileTheMessageIsPlainAndTheFileIsShown() async throws {
+        let h = try await Harness.demo()
+        h.model.diagnosticsSource = FakeSource()
+        var asked = 0
+        h.model.problemMail = { _, _, _, _ in
+            asked += 1
+            return false
+        }
+        h.model.reportAProblem()
+        await h.model.reportByEmail()
+        let opened = try #require(h.opener.openedWeb.first)
+        #expect(asked == 1 && opened.scheme == "mailto" && opened.absoluteString.hasPrefix("mailto:admin@gemgv.com?subject=VoxCarrel"))
+        #expect(opened.absoluteString.contains("body=What%20happened") && !opened.absoluteString.contains(" "))
+        #expect(h.opener.revealed.count == 1 && h.opener.revealed.first?.first?.pathExtension == "zip")
+
+        h.model.reportAProblem()
+        h.model.setProblemReportAttaches(false)
+        #expect(h.model.problemReport?.attachesDiagnostics == false)
+        await h.model.reportByEmail()
+        #expect(asked == 1 && h.opener.openedWeb.count == 2 && h.opener.revealed.count == 1 && h.model.problemReport == nil)
     }
 
     // XD7: Acknowledgements opens the file the app carries; a copy that carries none offers nothing.

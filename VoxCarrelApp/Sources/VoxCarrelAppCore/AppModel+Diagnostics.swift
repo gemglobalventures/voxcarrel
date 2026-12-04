@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OSLog
 import VoxCarrelCore
@@ -197,8 +198,45 @@ public enum DiagnosticsText {
 public enum ProblemReport {
     /// The command, in the Help menu.
     public static let commandTitle = "Report a Problem…"
-    /// The project's list of issues, where anyone can read and add to them.
-    public static let address = URL(string: "https://github.com/gemglobalventures/voxcarrel/issues")!
+    /// Where a new issue is begun in the project's list, which anyone can read: the
+    /// page that offers the kinds of report. It needs an account there.
+    public static let address = URL(string: "https://github.com/gemglobalventures/voxcarrel/issues/new/choose")!
+    /// Where a report goes by email, for someone with no account or with something private to say.
+    public static let emailAddress = "admin@gemgv.com"
+    public static let emailSubject = "VoxCarrel: a problem"
+
+    public static let heading = "Report a Problem"
+    public static let explanation =
+        "Report it on GitHub, where others can read it and add to it, or write to us by email. "
+        + "VoxCarrel sends nothing itself: either way, you see what goes and you send it."
+    public static let gitHubTitle = "Open on GitHub"
+    public static let emailTitle = "Send by Email"
+    public static let attachTitle = "Attach diagnostics to the email"
+    public static let attachNote =
+        "A zip of text files about the app and the library, without the titles of your books. "
+        + "If your mail program cannot take it, it is shown in the Finder for you to add."
+
+    /// What a message begins with: room for the person's own words, and which app and Mac it is.
+    public static func emailBody(about: [String]) -> String {
+        "What happened:\n\n\nWhat you expected:\n\n\n" + about.prefix(2).joined(separator: "\n") + "\n"
+    }
+
+    /// A new message as an address the mail program opens. It carries no file.
+    public static func mailto(body: String) -> URL? {
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = emailAddress
+        parts.queryItems = [URLQueryItem(name: "subject", value: emailSubject), URLQueryItem(name: "body", value: body)]
+        return parts.url
+    }
+}
+
+/// Report a Problem as its sheet has it.
+public struct ProblemReportDraft: Equatable, Sendable {
+    /// Whether an email carries a diagnostics report.
+    public var attachesDiagnostics = true
+    /// True while the diagnostics are being written for an email.
+    public var isWorking = false
 }
 
 /// The libraries the app is built on and the terms each is used under: a file that
@@ -222,10 +260,64 @@ extension AppModel {
         opener.open(acknowledgementsFile)
     }
 
-    /// Opens the page where problems are reported, in the browser. Nothing is sent:
-    /// what is written there is the person's own to write. It needs no library.
+    /// Asks how a problem is to be reported: on the project's list of issues, or by
+    /// email. It needs no library.
     public func reportAProblem() {
+        problemReport = ProblemReportDraft()
+    }
+
+    public func cancelProblemReport() {
+        guard problemReport?.isWorking != true else { return }
+        problemReport = nil
+    }
+
+    /// Whether an email carries a diagnostics report.
+    public func setProblemReportAttaches(_ attaches: Bool) {
+        guard problemReport?.isWorking == false else { return }
+        problemReport?.attachesDiagnostics = attaches
+    }
+
+    /// Opens the page where an issue is begun, in the browser. Nothing is sent: what is
+    /// written there is the person's own to write.
+    public func reportOnGitHub() {
+        guard problemReport?.isWorking != true else { return }
         opener.openWeb(ProblemReport.address)
+        problemReport = nil
+    }
+
+    /// Opens a new message to the project in the person's mail program, saying which
+    /// app and Mac it is, with a diagnostics report attached when that was asked for.
+    /// Nothing is sent: the person reads it, writes what happened and presses Send.
+    /// A mail program that cannot take the file is given the message without it, and
+    /// the file is shown in the Finder.
+    public func reportByEmail() async {
+        guard let draft = problemReport, !draft.isWorking else { return }
+        let body = ProblemReport.emailBody(about: diagnosticsSource.about())
+        var file: URL?
+        if draft.attachesDiagnostics {
+            problemReport?.isWorking = true
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("VoxCarrel-report-\(UUID().uuidString)")
+            let url = folder.appendingPathComponent(DiagnosticsText.fileName(on: Date()))
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // A report that could not be written is said, and the message goes without it.
+            if await exportDiagnostics(to: url, includingTitles: false) { file = url }
+        }
+        problemReport = nil
+        if let file, problemMail(ProblemReport.emailAddress, ProblemReport.emailSubject, body, file) { return }
+        if let address = ProblemReport.mailto(body: body) { opener.openWeb(address) }
+        if let file { opener.reveal([file]) }
+    }
+
+    /// The real writing of a message with a file: the system's sharing service, which
+    /// opens it in the mail program. False when no mail program can do it.
+    static func composeProblemMail(to address: String, subject: String, body: String, attaching file: URL) -> Bool {
+        guard let service = NSSharingService(named: .composeEmail) else { return false }
+        service.recipients = [address]
+        service.subject = subject
+        let items: [Any] = [body, file]
+        guard service.canPerform(withItems: items) else { return false }
+        service.perform(withItems: items)
+        return true
     }
 
     /// Whether Export Diagnostics is offered: always, library or no library.

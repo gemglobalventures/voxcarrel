@@ -121,6 +121,8 @@ struct Dialogs: ViewModifier {
                 case .highlightsImport(let shown):
                     HighlightsImportSheet(session: shown.state)
                         .modifier(Questions(isActive: true))
+                case .problemReport(let draft):
+                    ProblemReportSheet(draft: draft)
                 case .hardcoverSync(let shown):
                     HardcoverSyncSheet(session: shown.state)
                         .modifier(Questions(isActive: true))

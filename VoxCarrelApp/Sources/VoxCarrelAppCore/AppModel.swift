@@ -922,6 +922,13 @@ public final class AppModel {
     /// Where a diagnostics report gets what it says of the app and the Mac. Tests give
     /// one that asks the system nothing.
     @ObservationIgnored public var diagnosticsSource: any DiagnosticsSource = SystemDiagnosticsSource()
+    /// Report a Problem; not nil shows its sheet.
+    public internal(set) var problemReport: ProblemReportDraft?
+    /// Writes a message with a file in the mail program: address, subject, body, file.
+    /// False when no mail program can. A test seam.
+    @ObservationIgnored var problemMail: @MainActor (String, String, String, URL) -> Bool = {
+        AppModel.composeProblemMail(to: $0, subject: $1, body: $2, attaching: $3)
+    }
     /// The Kindle's address as it is kept; empty when none is.
     var storedKindleAddress: String
     /// What the field in Settings holds, kept or not.

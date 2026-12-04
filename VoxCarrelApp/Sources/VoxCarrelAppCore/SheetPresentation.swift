@@ -80,6 +80,8 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case highlightsImport(SheetObject<HighlightsImportSession>)
     /// Keep in Step with Hardcover.
     case hardcoverSync(SheetObject<HardcoverSyncSession>)
+    /// Report a Problem.
+    case problemReport(ProblemReportDraft)
     /// EX3: a sheet an extension has put up. Each kind of extension sheet is a kind of
     /// its own, by the sheet's own id.
     case `extension`(ExtensionSheetShown)
@@ -108,6 +110,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .palette: "palette"
         case .highlightsImport: "highlightsImport"
         case .hardcoverSync: "hardcoverSync"
+        case .problemReport: "problemReport"
         case .extension(let shown): "extension.\(shown.id)"
         }
     }
@@ -134,7 +137,7 @@ extension AppModel {
     /// add an Audible book), Send to Phone, Merge Books, Manage Genres, the preview of
     /// "Update files…", Fill in Genres, the editor of a smart shelf, Link Audible
     /// Account, Import Audible Library, Import Kindle Library, the highlights of a book,
-    /// the passport of a book, Import Highlights, and a sheet an extension has put up.
+    /// the passport of a book, Import Highlights, Report a Problem, and a sheet an extension has put up.
     ///
     /// PH28: while Send to Phone is open, what it is doing is shown in its own sheet,
     /// which stays up: the progress sheet does not take its place. MG7: the same for
@@ -173,6 +176,7 @@ extension AppModel {
         if let palette { return .palette(SheetObject(palette)) }
         if let highlightsImport { return .highlightsImport(SheetObject(highlightsImport)) }
         if let hardcoverSync { return .hardcoverSync(SheetObject(hardcoverSync)) }
+        if let problemReport { return .problemReport(problemReport) }
         if let storedExtensionSheet { return .extension(ExtensionSheetShown(storedExtensionSheet)) }
         return nil
     }
