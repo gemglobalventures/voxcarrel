@@ -235,6 +235,13 @@ private struct ViewModeCommands: View {
     let model: AppModel
 
     var body: some View {
+        Button(PaletteText.commandTitle) {
+            Task { await model.beginPalette() }
+        }
+        .keyboardShortcut("k", modifiers: .command)
+        .disabled(!model.canShowPalette)
+        .accessibilityIdentifier("menu.view.palette")
+        Divider()
         Toggle("as Grid", isOn: isMode(.grid))
             .keyboardShortcut("1", modifiers: .command)
             .accessibilityIdentifier("menu.view.asGrid")

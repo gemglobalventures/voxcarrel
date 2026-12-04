@@ -114,6 +114,8 @@ struct Dialogs: ViewModifier {
                         .modifier(Questions(isActive: true))
                 case .passport(let passport):
                     PassportSheet(passport: passport)
+                case .palette(let shown):
+                    PaletteSheet(session: shown.state)
                 case .highlightsImport(let shown):
                     HighlightsImportSheet(session: shown.state)
                         .modifier(Questions(isActive: true))

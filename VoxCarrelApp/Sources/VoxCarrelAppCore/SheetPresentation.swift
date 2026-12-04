@@ -73,6 +73,8 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case highlights(SheetObject<HighlightsSession>)
     /// The passport of one book.
     case passport(Passport)
+    /// The command palette.
+    case palette(SheetObject<PaletteSession>)
     /// Import Highlights.
     case highlightsImport(SheetObject<HighlightsImportSession>)
     /// Keep in Step with Hardcover.
@@ -101,6 +103,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .kindleImport: "kindleImport"
         case .highlights: "highlights"
         case .passport: "passport"
+        case .palette: "palette"
         case .highlightsImport: "highlightsImport"
         case .hardcoverSync: "hardcoverSync"
         case .extension(let shown): "extension.\(shown.id)"
@@ -164,6 +167,7 @@ extension AppModel {
         if let kindleImport { return .kindleImport(SheetObject(kindleImport)) }
         if let highlights { return .highlights(SheetObject(highlights)) }
         if let passport { return .passport(passport) }
+        if let palette { return .palette(SheetObject(palette)) }
         if let highlightsImport { return .highlightsImport(SheetObject(highlightsImport)) }
         if let hardcoverSync { return .hardcoverSync(SheetObject(hardcoverSync)) }
         if let storedExtensionSheet { return .extension(ExtensionSheetShown(storedExtensionSheet)) }

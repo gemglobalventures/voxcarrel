@@ -484,6 +484,18 @@ public actor LibraryWorker {
         }
     }
 
+    // MARK: Command palette
+
+    /// Every book the library shows, as a line of the palette: its title, and who wrote it.
+    public func paletteBooks() throws -> [PaletteItem] {
+        try service.store.books().compactMap { book in
+            guard let id = book.id else { return nil }
+            return PaletteItem(
+                id: "book.\(id)", kind: .book, title: book.title.trimmedOrNil ?? "Untitled book",
+                subtitle: book.authors.isEmpty ? PaletteText.book : book.authors.joined(separator: ", "), action: .book(id))
+        }
+    }
+
     // MARK: Passport
 
     /// What a book's passport is made of: the editions of its work that the library
