@@ -21,37 +21,44 @@ struct SettingsView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        TabView {
+        @Bindable var model = model
+        TabView(selection: $model.settingsTab) {
             GeneralSettings()
                 .tabItem {
                     Label("General", systemImage: "gearshape")
                         .accessibilityIdentifier("settings.tab.general")
                 }
+                .tag("general")
             FieldsSettings()
                 .tabItem {
                     Label("Fields", systemImage: "list.bullet.rectangle")
                         .accessibilityIdentifier("settings.tab.fields")
                 }
+                .tag("fields")
             CatalogueTab()
                 .tabItem {
                     Label("Catalogue", systemImage: "externaldrive")
                         .accessibilityIdentifier("settings.tab.catalogue")
                 }
+                .tag("catalogue")
             AccountsSettings()
                 .tabItem {
                     Label("Accounts", systemImage: "person.crop.circle")
                         .accessibilityIdentifier("settings.tab.accounts")
                 }
+                .tag("accounts")
             LookupSettings()
                 .tabItem {
                     Label("Lookup", systemImage: "magnifyingglass")
                         .accessibilityIdentifier("settings.tab.lookup")
                 }
+                .tag("lookup")
             WatchFolderSettings(model: model)
                 .tabItem {
                     Label("Watch Folders", systemImage: "tray.and.arrow.down")
                         .accessibilityIdentifier("settings.tab.watchFolders")
                 }
+                .tag("watchFolders")
             // The tabs extensions have added, after the app's own.
             ForEach(model.extensions.settingsPanes) { pane in
                 pane.view(model)
@@ -59,6 +66,7 @@ struct SettingsView: View {
                         Label(pane.title, systemImage: pane.systemImage)
                             .accessibilityIdentifier("settings.tab.\(pane.id)")
                     }
+                    .tag(pane.id)
             }
         }
         .frame(minWidth: Self.width(showing: Self.ownTabs + model.extensions.settingsPanes.count))

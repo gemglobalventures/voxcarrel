@@ -251,7 +251,7 @@ private struct BooksView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let bar = model.statusBar {
                 Divider()
-                StatusBarStrip(bar: bar)
+                StatusBarStrip(bar: bar, model: model)
             }
         }
     }
@@ -381,12 +381,27 @@ private struct DemoBannerStrip: View {
 /// The bar along the bottom of the list of books: what is listed, and the library's totals.
 private struct StatusBarStrip: View {
     let bar: StatusBar
+    let model: AppModel
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(spacing: 12) {
             Text(bar.shown)
                 .accessibilityIdentifier("statusBar.shown")
             Spacer(minLength: 12)
+            // What extensions have going on: each opens its own tab of the Settings window.
+            ForEach(model.statusItems) { item in
+                Button {
+                    if model.chooseStatusItem(item.id) { openSettings() }
+                } label: {
+                    Text(item.text)
+                        .foregroundStyle(item.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+                .buttonStyle(.plain)
+                .help(item.help)
+                .accessibilityIdentifier("statusBar.item.\(item.id)")
+                .layoutPriority(1)
+            }
             Text(bar.library)
                 .accessibilityIdentifier("statusBar.library")
         }

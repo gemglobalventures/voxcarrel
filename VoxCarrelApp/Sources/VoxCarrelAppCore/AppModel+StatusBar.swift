@@ -38,6 +38,25 @@ extension AppModel {
     }
 }
 
+extension AppModel {
+    /// The notes extensions have in the status bar now: those with something to say.
+    public var statusItems: [ShownStatusItem] {
+        extensions.statusItems.compactMap { item in
+            guard let text = item.text()?.trimmedOrNil else { return nil }
+            return ShownStatusItem(id: item.id, text: text, isWarning: item.isWarning(), help: item.help)
+        }
+    }
+
+    /// A note of the status bar was chosen: the Settings window is to show its tab.
+    /// False when there is no such note, and nothing is to open.
+    @discardableResult
+    public func chooseStatusItem(_ id: String) -> Bool {
+        guard let item = extensions.statusItems.first(where: { $0.id == id }) else { return false }
+        settingsTab = item.settingsPane
+        return true
+    }
+}
+
 /// The wordings of the status bar.
 enum StatusBarText {
     static func seconds(of rows: [BookRow]) -> Double {

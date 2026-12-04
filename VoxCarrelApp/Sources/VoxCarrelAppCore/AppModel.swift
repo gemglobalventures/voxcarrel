@@ -1776,6 +1776,8 @@ public final class AppModel {
     public internal(set) var audibleLink: AudibleLinkSession?
     /// Import Audible Library; not nil shows the sheet.
     public internal(set) var audibleImport: AudibleImportSession?
+    /// The tab the Settings window shows: one of the app's own by its name, or an extension's by its `id`.
+    public var settingsTab = "general"
     /// Import from Audiobookshelf, while its sheet is up.
     public internal(set) var audiobookshelfImport: AudiobookshelfImportSession?
     /// How a file is fetched from a server to this Mac. Tests put their own in its place.

@@ -294,6 +294,28 @@ import VoxCarrelFixtures
             try await worker.withService { _ in throw Failure() }
         }
     }
+
+    // MARK: The status bar
+
+    @Test func EX_aNoteInTheStatusBarIsShownWhileItHasSomethingToSayAndOpensItsTab() async throws {
+        let h = try await Harness.demo()
+        #expect(h.model.statusItems.isEmpty && h.model.settingsTab == "general")
+        var said: String? = nil
+        var wrong = false
+        h.model.extensions.statusItems.append(
+            ExtensionStatusItem(id: "lamp", help: "The lamp is lit.", settingsPane: "lamps", text: { said }, isWarning: { wrong }))
+        h.model.extensions.statusItems.append(
+            ExtensionStatusItem(id: "quiet", help: "", settingsPane: "quiet", text: { "  " }))
+        // Nothing to say, or only spaces: not shown.
+        #expect(h.model.statusItems.isEmpty)
+        said = "Lit · 2 lamps"
+        #expect(h.model.statusItems == [ShownStatusItem(id: "lamp", text: "Lit · 2 lamps", isWarning: false, help: "The lamp is lit.")])
+        wrong = true
+        #expect(h.model.statusItems.first?.isWarning == true)
+        // Chosen: the Settings window is to show its tab. One that is not there opens nothing.
+        #expect(h.model.chooseStatusItem("lamp") && h.model.settingsTab == "lamps")
+        #expect(!h.model.chooseStatusItem("nothing") && h.model.settingsTab == "lamps")
+    }
 }
 
 // MARK: Fakes

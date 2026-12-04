@@ -140,6 +140,44 @@ public struct ExtensionSettingsPane: Identifiable {
     }
 }
 
+// MARK: The status bar
+
+/// A short note an extension keeps in the bar along the bottom of the library window,
+/// while something of its own is going on: said in a few words, and choosing it opens
+/// the extension's tab of the Settings window.
+public struct ExtensionStatusItem: Identifiable {
+    /// What the note is known by. It is also the end of the accessibility identifier of
+    /// its button: "statusBar.item.<id>".
+    public let id: String
+    /// The words shown, asked each time the bar is drawn; nil while there is nothing to say.
+    public let text: @MainActor () -> String?
+    /// True while what the note says wants the owner's attention: it is shown in orange.
+    public let isWarning: @MainActor () -> Bool
+    /// Said when the pointer rests on the note.
+    public let help: String
+    /// The `id` of the tab of the Settings window that choosing the note opens.
+    public let settingsPane: String
+
+    public init(
+        id: String, help: String, settingsPane: String, text: @escaping @MainActor () -> String?,
+        isWarning: @escaping @MainActor () -> Bool = { false }
+    ) {
+        self.id = id
+        self.help = help
+        self.settingsPane = settingsPane
+        self.text = text
+        self.isWarning = isWarning
+    }
+}
+
+/// A note of the status bar as it is shown now.
+public struct ShownStatusItem: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var text: String
+    public var isWarning: Bool
+    public var help: String
+}
+
 // MARK: App commands
 
 /// A command an extension adds to the app's own menu, under About: something of the
@@ -187,6 +225,8 @@ public final class AppExtensions {
     public var settingsPanes: [ExtensionSettingsPane] = []
     /// The commands added to the app's own menu, under About, in this order.
     public var appCommands: [ExtensionAppCommand] = []
+    /// The notes added to the status bar of the library window, in this order.
+    public var statusItems: [ExtensionStatusItem] = []
     /// Called once the model exists, so an extension can keep a reference or set itself up.
     public var onStart: [@MainActor (AppModel) -> Void] = []
     /// Asked when the app's last window is closed. True from any of them keeps the app
