@@ -1,8 +1,14 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
+  - name: Ask a Question / Workflow Help
+    url: https://github.com/gemglobalventures/voxcarrel/discussions/categories/q-a
+    about: How to do something, or whether VoxCarrel can. Asked and answered in Discussions.
+  - name: No GitHub Account? Email Support
+    url: mailto:admin@gemgv.com
+    about: Write to us instead. Use this for anything private too, such as an order or your email address, which should not go in a public issue.
+  - name: Reddit Community
+    url: https://www.reddit.com/r/voxcarrel/
+    about: Conversation with other people who use VoxCarrel.
   - name: Installing and first steps
     url: https://voxcarrel.com/install/
     about: How to open the beta for the first time, and how to try it with the demo library.
-  - name: Talk about it
-    url: https://www.reddit.com/r/voxcarrel/
-    about: Questions and conversation that are not a bug or an idea.
