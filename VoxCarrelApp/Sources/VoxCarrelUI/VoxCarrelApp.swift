@@ -88,6 +88,8 @@ struct AppCommands: Commands {
             Button(FileCheckText.menuTitle) { Task { await model.checkFiles() } }
                 .disabled(!model.canCheckFiles)
                 .accessibilityIdentifier("menu.library.checkFiles")
+            Divider()
+            BackupCommandItems(model: model)
         }
         CommandGroup(after: .help) {
             Button(DemoLibraryText.commandTitle) { Task { await model.openDemoLibrary() } }
@@ -151,6 +153,23 @@ private struct KindleCommandItem: View {
 
 /// Bringing in highlights from Readwise and the marks made on Audible. With neither set
 /// up its sheet says what is needed, so that the way in can be found.
+/// A backup of the library's details, and going back to one, from the menu.
+private struct BackupCommandItems: View {
+    let model: AppModel
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button(BackupText.menuBackUpTitle) { Task { await model.backUpNow(saying: true) } }
+            .disabled(!model.canBackUp)
+            .accessibilityIdentifier("menu.library.backUp")
+        Button(BackupText.menuRestoreTitle) {
+            if model.beginRestoreFromMenu() { openSettings() }
+        }
+        .disabled(!model.canRestoreBackup)
+        .accessibilityIdentifier("menu.library.restore")
+    }
+}
+
 private struct HardcoverCommandItem: View {
     let model: AppModel
 

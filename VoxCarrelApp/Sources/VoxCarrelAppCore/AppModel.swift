@@ -1812,6 +1812,8 @@ public final class AppModel {
     public internal(set) var audibleImport: AudibleImportSession?
     /// The tab the Settings window shows: one of the app's own by its name, or an extension's by its `id`.
     public var settingsTab = "general"
+    /// Whether Settings shows its list of backups to restore from.
+    public var isChoosingBackup = false
     /// Import from Audiobookshelf, while its sheet is up.
     public internal(set) var audiobookshelfImport: AudiobookshelfImportSession?
     /// How a file is fetched from a server to this Mac. Tests put their own in its place.

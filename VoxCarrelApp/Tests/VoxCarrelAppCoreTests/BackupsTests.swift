@@ -71,4 +71,23 @@ import VoxCarrelFixtures
         #expect(h.model.backups.count == before + 1 && h.model.backups.contains { $0.text.hasSuffix("before layout") })
         #expect(AppModel.largeImport == 20 && BackupText.intro.contains("a merge or a large import"))
     }
+
+    /// The Library menu's two: a backup that says what it holds and what it does not,
+    /// and a restore that turns Settings to its list of backups.
+    @Test func theMenuBacksUpAndSaysTheFilesAreNotInIt() async throws {
+        let h = try await Harness.demo()
+        let before = h.model.backups.count
+        await h.model.backUpNow(saying: true)
+        #expect(h.model.backups.count == before + 1)
+        #expect(h.model.alert == BackupText.done)
+        #expect(BackupText.done.contains("files are not part of this backup"))
+        #expect(!BackupText.menuBackUpTitle.lowercased().contains("catalogue"))
+        #expect(!BackupText.done.lowercased().contains("catalogue") && !BackupText.intro.lowercased().contains("catalogue"))
+
+        h.model.alert = nil
+        h.model.select([])
+        #expect(h.model.settingsTab == "general" && !h.model.isChoosingBackup)
+        #expect(h.model.beginRestoreFromMenu())
+        #expect(h.model.settingsTab == "catalogue" && h.model.isChoosingBackup)
+    }
 }
