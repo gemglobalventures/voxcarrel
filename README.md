@@ -99,7 +99,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **Flexible folder layouts:** Defaults to `Author/Series/Title` or any custom pattern. Preview every move before re-filing the whole library in one undoable step.
 - **Linked editions:** Keep translations, alternate narrators, or dramatisations as separate folders (`Dune (German)`, `Dune (read by Scott Brick)`) linked under one row or cover stack.
 - **Tidy dashboard:** Automatically surfaces missing metadata, small covers, series gaps, duplicate numbering, author spelling variants, `(Unabridged)` title noise, unmerged formats, and unlinked editions.
-- **Custom fields & curated genres:** Define your own fields (translator, source, date read, series, ratings) as sortable list columns, and map messy tags onto your own clean genre list.
+- **Custom fields & curated genres:** Define your own fields (translator, source, date read, series, ratings) as sortable list columns, smart shelf rules and search terms, and map messy tags onto your own clean genre list.
 - **NAS & external drive support:** Keep the catalogue and covers on your Mac while books live on an external drive or NAS. Browse and edit offline; file writes queue until the drive reconnects.
 - **Hidden books:** Lock selected titles behind Touch ID or your Mac password.
 - **Automatic backups & health checks:** Daily catalogue snapshots (14 retained, plus pre-merge/refile backups) and integrity checks at launch.
@@ -143,7 +143,6 @@ brew install --cask gemglobalventures/tap/voxcarrel
 
 Planned roughly in order (subject to feedback from real libraries):
 
-- [ ] Custom fields in smart shelf rules and search
 - [ ] Import from an Audiobookshelf server (with progress and bookmarks)
 - [ ] Find scattered books across your Mac and network drives
 

@@ -7,6 +7,60 @@ public enum ShelfFormat: String, Codable, Sendable, CaseIterable {
     case comic
 }
 
+/// What a smart shelf asks of a book's value for one of the owner's own fields. Each
+/// reads the value as it is kept, so the field's kind need not be known to answer.
+public enum CustomTest: Codable, Equatable, Hashable, Sendable {
+    /// Whether the book has any value for the field.
+    case hasValue(Bool)
+    /// The text, one of the names, or the series' name contains this, whatever the case.
+    case contains(String)
+    /// The text is exactly this, whatever the case: one of a field's fixed list.
+    case isExactly(String)
+    case atLeast(Double)
+    case atMost(Double)
+    /// Rated this many stars or more; the value is kept in half-stars.
+    case starsAtLeast(Double)
+    case saysYes(Bool)
+    /// This day or later, as "2026-03-14".
+    case dayFrom(String)
+    /// This day or earlier.
+    case dayUpTo(String)
+
+    /// Whether what is kept for a book meets the test; nil is a book with no value.
+    public func isMet(by stored: JSONValue?) -> Bool {
+        func fold(_ text: String) -> String {
+            text.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        }
+        var texts: [String] {
+            switch stored {
+            case .string(let text): [text]
+            case .array(let items): items.compactMap { if case .string(let name) = $0 { name } else { nil } }
+            case .object(let object): if case .string(let name)? = object["name"] { [name] } else { [] }
+            default: []
+            }
+        }
+        var number: Double? { if case .number(let number) = stored { number } else { nil } }
+        var day: String? { if case .string(let text) = stored, CustomValue.isDay(text) { text } else { nil } }
+        switch self {
+        case .hasValue(let wanted):
+            let has = stored != nil && stored != .null
+            return has == wanted
+        case .contains(let wanted):
+            let key = fold(wanted)
+            return !key.isEmpty && texts.contains { fold($0).contains(key) }
+        case .isExactly(let wanted):
+            let key = fold(wanted)
+            return !key.isEmpty && texts.contains { fold($0) == key }
+        case .atLeast(let least): return number.map { $0 >= least } ?? false
+        case .atMost(let most): return number.map { $0 <= most } ?? false
+        case .starsAtLeast(let stars): return number.map { $0 / 2 >= stars } ?? false
+        case .saysYes(let wanted): if case .bool(let said) = stored { return said == wanted } else { return false }
+        case .dayFrom(let from): return CustomValue.isDay(from) && (day.map { $0 >= from } ?? false)
+        case .dayUpTo(let upTo): return CustomValue.isDay(upTo) && (day.map { $0 <= upTo } ?? false)
+        }
+    }
+}
+
 /// One thing a smart shelf asks of a book.
 public enum ShelfCondition: Codable, Equatable, Hashable, Sendable {
     case format(ShelfFormat)
@@ -33,6 +87,9 @@ public enum ShelfCondition: Codable, Equatable, Hashable, Sendable {
     case onAudible(Bool)
     /// Whether the book is in a series at all.
     case inASeries(Bool)
+    /// Something asked of the book's value for one of the owner's own fields, by the
+    /// field's id. A field that is no longer there is met by no book.
+    case custom(field: Int64, test: CustomTest)
 }
 
 /// A saved set of conditions. The books on it are worked out when it is looked at.
@@ -69,9 +126,15 @@ public struct ShelfBook: Sendable {
     public var genreGroups: Set<GenreGroup>
     /// The book is a comic: all it has to read is comics' archives.
     public var isComic: Bool
+    /// The ids of the owner's own fields the library has now; nil when that was not asked.
+    /// A condition on a field that is not among them is met by no book.
+    public var fields: Set<Int64>?
 
-    public init(book: Book, hasAudio: Bool, hasEbook: Bool, genreGroups: Set<GenreGroup>, isComic: Bool = false) {
+    public init(
+        book: Book, hasAudio: Bool, hasEbook: Bool, genreGroups: Set<GenreGroup>, isComic: Bool = false, fields: Set<Int64>? = nil
+    ) {
         self.isComic = isComic
+        self.fields = fields
         self.book = book
         self.hasAudio = hasAudio
         self.hasEbook = hasEbook
@@ -122,6 +185,9 @@ extension ShelfCondition {
         case .onAudible(let wanted): return book.externalCopies.contains { $0.kind == .audible } == wanted
         case .inASeries(let wanted):
             return !(book.series ?? "").trimmingCharacters(in: .whitespaces).isEmpty == wanted
+        case .custom(let field, let test):
+            if let fields = item.fields, !fields.contains(field) { return false }
+            return test.isMet(by: book.customValues[String(field)])
         }
     }
 }

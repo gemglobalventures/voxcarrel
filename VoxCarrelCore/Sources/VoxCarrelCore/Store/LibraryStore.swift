@@ -990,12 +990,15 @@ public final class LibraryStore: Sendable {
     }
 
     /// Books whose title, authors, narrators, series, tags or genres contain words
-    /// starting with every word of `text`. Blank text returns all books; text
+    /// starting with every word of `text`. A word may also be found in a book's value
+    /// for one of the owner's own fields that holds a line of text, names, one of a
+    /// list or a series. Blank text returns all books; text
     /// with nothing searchable in it (only punctuation, say) returns none.
     public func search(_ text: String) throws -> [Book] {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return try books()
         }
+        if let found = try searchWithOwnFields(text) { return found }
         guard let pattern = FTS5Pattern(matchingAllPrefixesIn: text) else {
             return []
         }

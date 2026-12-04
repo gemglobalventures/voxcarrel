@@ -188,3 +188,72 @@ extension LibraryStore {
         }
     }
 }
+
+// MARK: Search
+
+extension CustomFieldKind {
+    /// Whether the search box looks in a field of this kind. Text of any length is left
+    /// out: notes would answer to almost any word.
+    public var isSearched: Bool {
+        switch self {
+        case .text, .names, .choice, .series: true
+        case .longText, .number, .yesNo, .rating, .date: false
+        }
+    }
+}
+
+extension LibraryStore {
+    /// The words of some text as the search compares them: letters and digits, without
+    /// regard to case or accents.
+    static func searchWords(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split { !($0.isLetter || $0.isNumber) }.map(String.init)
+    }
+
+    /// What a search finds when some word of it is found in a value of one of the
+    /// owner's own fields; nil when none is, and the search is the catalogue's own.
+    /// Every word must begin a word of the book's details or of such a value.
+    func searchWithOwnFields(_ text: String) throws -> [Book]? {
+        let keys = Set(try customFields().filter { $0.kind?.isSearched == true }.map(\.key))
+        let words = Self.searchWords(text)
+        guard !keys.isEmpty, !words.isEmpty else { return nil }
+        let scope = BookScope.sql
+        return try dbQueue.read { db in
+            let holders = try Book.fetchAll(
+                db, sql: "SELECT book.* FROM book WHERE customValues IS NOT NULL AND customValues NOT IN ('', '{}')\(scope)")
+            var valueWords: [Int64: [String]] = [:]
+            for book in holders {
+                guard let id = book.id else { continue }
+                var said: [String] = []
+                for (key, stored) in book.customValues where keys.contains(key) {
+                    switch stored {
+                    case .string(let text): said += Self.searchWords(text)
+                    case .array(let items):
+                        for case .string(let name) in items { said += Self.searchWords(name) }
+                    case .object(let object):
+                        if case .string(let name)? = object["name"] { said += Self.searchWords(name) }
+                    default: break
+                    }
+                }
+                if !said.isEmpty { valueWords[id] = said }
+            }
+            var found: Set<Int64>?
+            var anyFromFields = false
+            for word in words {
+                let inFields = Set(valueWords.filter { $0.value.contains { $0.hasPrefix(word) } }.keys)
+                if !inFields.isEmpty { anyFromFields = true }
+                var ids = inFields
+                if let pattern = FTS5Pattern(matchingAllPrefixesIn: word) {
+                    ids.formUnion(try Int64.fetchAll(
+                        db, sql: "SELECT book.id FROM book JOIN bookSearch ON bookSearch.rowid = book.id WHERE bookSearch MATCH ?\(scope)",
+                        arguments: [pattern]))
+                }
+                found = found.map { $0.intersection(ids) } ?? ids
+            }
+            guard anyFromFields, let found else { return nil }
+            guard !found.isEmpty else { return [] }
+            let list = found.map(String.init).joined(separator: ",")
+            return try Book.fetchAll(db, sql: "SELECT book.* FROM book WHERE id IN (\(list)) ORDER BY book.title COLLATE NOCASE")
+        }
+    }
+}

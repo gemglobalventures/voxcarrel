@@ -2,13 +2,53 @@ import Foundation
 import Observation
 import VoxCarrelCore
 
+/// One of the owner's own fields as a condition names it.
+public struct ShelfField: Hashable, Sendable {
+    public var id: Int64
+    public var name: String
+    /// Nil for a kind this version does not know, and for a field that is gone.
+    public var kind: CustomFieldKind?
+    /// For a field that is one of a list: the list.
+    public var options: [String]
+    /// True for a field a stored condition names that the library no longer has.
+    public var isGone = false
+
+    init(_ field: CustomField) {
+        (id, name, kind, options) = (field.id ?? 0, field.name, field.kind, field.options)
+    }
+
+    /// A field a stored condition names that the library no longer has.
+    init(gone id: Int64) {
+        (self.id, name, kind, options, isGone) = (id, "Deleted field", nil, [], true)
+    }
+}
+
 /// What a condition of a smart shelf is about. One kind may stand for two of the
 /// engine's conditions: Length is "shorter than" or "longer than".
-public enum ShelfConditionKind: String, CaseIterable, Identifiable, Sendable {
+public enum ShelfConditionKind: Hashable, Identifiable, Sendable {
     case format, status, genre, genreGroup, author, narrator, series, tag, rating, length, pages, year, added, onAudible
     case inASeries
+    /// One of the owner's own fields.
+    case custom(ShelfField)
 
-    public var id: String { rawValue }
+    /// The kinds every library has, in the menu's order.
+    public static let allCases: [ShelfConditionKind] = [
+        .format, .status, .genre, .genreGroup, .author, .narrator, .series, .tag, .rating, .length, .pages, .year, .added,
+        .onAudible, .inASeries,
+    ]
+
+    public var id: String {
+        if case .custom(let field) = self { return "field.\(field.id)" }
+        return String(describing: self)
+    }
+
+    /// True for a kind that is one of the owner's own fields.
+    public var isOwnField: Bool { field != nil }
+
+    /// The field, for a kind that is one of the owner's own.
+    var field: ShelfField? {
+        if case .custom(let field) = self { field } else { nil }
+    }
 
     /// What the menu of kinds calls it.
     public var title: String {
@@ -28,6 +68,7 @@ public enum ShelfConditionKind: String, CaseIterable, Identifiable, Sendable {
         case .added: "Added"
         case .onAudible: "On Audible"
         case .inASeries: "In a series"
+        case .custom(let field): field.name
         }
     }
 
@@ -79,7 +120,17 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         static let to = "to"
         static let yes = "yes"
         static let no = "no"
+        static let contains = "contains"
+        static let has = "has"
+        static let none = "none"
+        static let atMost = "atMost"
+        /// Before one of a field's fixed list: "is:Signed".
+        static let isOne = "is:"
     }
+
+    /// For a condition on a field the library no longer has: the condition as it was
+    /// stored, which the row gives back unchanged.
+    private var kept: ShelfCondition?
 
     /// A new condition of this kind, with the value the kind begins with.
     init(id: Int, kind: ShelfConditionKind, suggestions: [String]) {
@@ -100,11 +151,21 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .year: (choice, number) = (Choice.from, 2000)
         case .added: number = 30
         case .onAudible, .inASeries: choice = Choice.yes
+        case .custom(let field):
+            switch field.kind {
+            case .text, .longText, .names, .series: choice = Choice.contains
+            case .choice: choice = field.options.first.map { Choice.isOne + $0 } ?? Choice.none
+            case .number: (choice, number) = (Choice.atLeast, 1)
+            case .rating: (choice, number) = (Choice.atLeast, 4)
+            case .yesNo: choice = Choice.yes
+            case .date: choice = Choice.from
+            case nil: choice = field.isGone ? "" : Choice.has
+            }
         }
     }
 
     /// A stored condition as a row.
-    init(id: Int, condition: ShelfCondition, suggestions: (ShelfConditionKind) -> [String]) {
+    init(id: Int, condition: ShelfCondition, fields: [CustomField] = [], suggestions: (ShelfConditionKind) -> [String]) {
         func row(_ kind: ShelfConditionKind, choice: String? = nil, text: String? = nil, number: Double? = nil) -> Self {
             var row = ShelfConditionRow(id: id, kind: kind, suggestions: suggestions(kind))
             if let choice { row.choice = choice }
@@ -132,6 +193,24 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .addedWithin(let days): self = row(.added, number: Double(days))
         case .onAudible(let wanted): self = row(.onAudible, choice: wanted ? Choice.yes : Choice.no)
         case .inASeries(let wanted): self = row(.inASeries, choice: wanted ? Choice.yes : Choice.no)
+        case .custom(let fieldId, let test):
+            guard let field = fields.first(where: { $0.id == fieldId }) else {
+                self = row(.custom(ShelfField(gone: fieldId)))
+                kept = condition
+                return
+            }
+            let kind = ShelfConditionKind.custom(ShelfField(field))
+            switch test {
+            case .hasValue(let wanted): self = row(kind, choice: wanted ? Choice.has : Choice.none)
+            case .contains(let words): self = row(kind, choice: Choice.contains, text: words)
+            case .isExactly(let option): self = row(kind, choice: Choice.isOne + option)
+            case .atLeast(let least): self = row(kind, choice: Choice.atLeast, number: least)
+            case .atMost(let most): self = row(kind, choice: Choice.atMost, number: most)
+            case .starsAtLeast(let stars): self = row(kind, choice: Choice.atLeast, number: stars)
+            case .saysYes(let wanted): self = row(kind, choice: wanted ? Choice.yes : Choice.no)
+            case .dayFrom(let day): self = row(kind, choice: Choice.from, text: day)
+            case .dayUpTo(let day): self = row(kind, choice: Choice.to, text: day)
+            }
         }
     }
 
@@ -160,20 +239,56 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .inASeries:
             [ShelfChoice(id: Choice.yes, title: "In a series"), ShelfChoice(id: Choice.no, title: "Not in a series")]
         case .genre, .author, .narrator, .series, .tag, .added: []
+        case .custom(let field): fieldChoices(field)
         }
     }
 
-    /// Whether the value is a name to type.
-    public var showsText: Bool { kind.isName }
+    /// What can be asked of one of the owner's own fields, by its kind.
+    private func fieldChoices(_ field: ShelfField) -> [ShelfChoice] {
+        switch field.kind {
+        case .text, .longText, .names, .series:
+            return [
+                ShelfChoice(id: Choice.contains, title: "Contains"), ShelfChoice(id: Choice.has, title: "Has a value"),
+                ShelfChoice(id: Choice.none, title: "Has no value"),
+            ]
+        case .choice:
+            var options = field.options
+            // One the stored condition names that the list has since lost is still shown.
+            if choice.hasPrefix(Choice.isOne), !options.contains(String(choice.dropFirst(Choice.isOne.count))) {
+                options.append(String(choice.dropFirst(Choice.isOne.count)))
+            }
+            return options.map { ShelfChoice(id: Choice.isOne + $0, title: $0) } + [ShelfChoice(id: Choice.none, title: "No value")]
+        case .number: return [ShelfChoice(id: Choice.atLeast, title: "At least"), ShelfChoice(id: Choice.atMost, title: "At most")]
+        case .rating: return [ShelfChoice(id: Choice.atLeast, title: "Rated"), ShelfChoice(id: Choice.none, title: "Not rated")]
+        case .yesNo:
+            return [
+                ShelfChoice(id: Choice.yes, title: "Yes"), ShelfChoice(id: Choice.no, title: "No"),
+                ShelfChoice(id: Choice.none, title: "Not said"),
+            ]
+        case .date: return [ShelfChoice(id: Choice.from, title: "From"), ShelfChoice(id: Choice.to, title: "Up to")]
+        case nil:
+            return field.isGone
+                ? [] : [ShelfChoice(id: Choice.has, title: "Has a value"), ShelfChoice(id: Choice.none, title: "Has no value")]
+        }
+    }
+
+    /// Whether the value is a name or some words to type, or a day.
+    public var showsText: Bool {
+        guard let field = kind.field else { return kind.isName }
+        return field.kind == .date || choice == Choice.contains
+    }
 
     /// What the name box says while it is empty.
-    public var textPrompt: String { kind.title }
+    public var textPrompt: String {
+        kind.field?.kind == .date ? "2026-03-14" : kind.title
+    }
 
     /// Whether the value has a number: not a rating of "Not rated".
     public var showsNumber: Bool {
         switch kind {
         case .rating: choice == Choice.atLeast
         case .length, .pages, .year, .added: true
+        case .custom(let field): field.kind == .number || (field.kind == .rating && choice == Choice.atLeast)
         default: false
         }
     }
@@ -190,6 +305,7 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .length: number == 1 ? "hour" : "hours"
         case .pages: number == 1 ? "page" : "pages"
         case .added: number == 1 ? "day" : "days"
+        case .custom(let field) where field.kind == .rating: number == 1 ? "star or more" : "stars or more"
         default: ""
         }
     }
@@ -201,6 +317,7 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .length: 0.25...1000
         case .pages: 1...100_000
         case .year: 1...9999
+        case .custom(let field): field.kind == .rating ? 0.5...5 : -1_000_000_000_000...1_000_000_000_000
         default: 1...36_500
         }
     }
@@ -210,12 +327,13 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         switch kind {
         case .length: 0.5
         case .pages: 50
+        case .custom(let field) where field.kind == .rating: 0.5
         default: 1
         }
     }
 
     /// Whether the number is a whole one: every number but a length in hours.
-    public var numberIsWhole: Bool { kind != .length }
+    public var numberIsWhole: Bool { kind != .length && kind.field == nil }
 
     /// The number as the kind allows it: in range, and whole unless it is of hours.
     func allowed(_ value: Double) -> Double {
@@ -248,6 +366,28 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .added: return .addedWithin(days: whole)
         case .onAudible: return .onAudible(choice != Choice.no)
         case .inASeries: return .inASeries(choice != Choice.no)
+        case .custom(let field):
+            if field.isGone { return kept }
+            return fieldTest(field).map { .custom(field: field.id, test: $0) }
+        }
+    }
+
+    /// What the row asks of one of the owner's own fields; nil while it is not complete:
+    /// no words to look for, or a day that is not one.
+    private func fieldTest(_ field: ShelfField) -> CustomTest? {
+        if choice == Choice.has { return .hasValue(true) }
+        if choice == Choice.none { return .hasValue(false) }
+        switch field.kind {
+        case .text, .longText, .names, .series: return text.trimmedOrNil.map(CustomTest.contains)
+        case .choice:
+            return choice.hasPrefix(Choice.isOne) ? .isExactly(String(choice.dropFirst(Choice.isOne.count))) : nil
+        case .number: return choice == Choice.atMost ? .atMost(allowed(number)) : .atLeast(allowed(number))
+        case .rating: return .starsAtLeast((allowed(number) * 2).rounded() / 2)
+        case .yesNo: return .saysYes(choice != Choice.no)
+        case .date:
+            guard let day = text.trimmedOrNil, CustomValue.isDay(day) else { return nil }
+            return choice == Choice.to ? .dayUpTo(day) : .dayFrom(day)
+        case nil: return nil
         }
     }
 }
@@ -271,7 +411,8 @@ public final class ShelfEditor {
         matchesAll = shelf?.matchesAll ?? true
         for condition in shelf?.conditions ?? [] {
             conditions.append(
-                ShelfConditionRow(id: nextRowId, condition: condition, suggestions: model.shelfSuggestions(for:)))
+                ShelfConditionRow(
+                    id: nextRowId, condition: condition, fields: model.customFields, suggestions: model.shelfSuggestions(for:)))
             nextRowId += 1
         }
         // A new shelf has no conditions and holds nothing: there is nothing to ask.
@@ -292,8 +433,17 @@ public final class ShelfEditor {
         ShelfMatchChoice(matchesAll: false, title: "Any of these"),
     ]
 
-    /// The kinds a condition can be, in the menu's order.
-    public let kinds = ShelfConditionKind.allCases
+    /// The kinds a condition can be, in the menu's order: those every library has, then
+    /// the owner's own fields.
+    public var kinds: [ShelfConditionKind] {
+        ShelfConditionKind.allCases + model.customFields.map { .custom(ShelfField($0)) }
+    }
+
+    /// The kinds a row's menu offers: all of them, and the row's own when it is of a
+    /// field the library no longer has.
+    public func kinds(for row: ShelfConditionRow) -> [ShelfConditionKind] {
+        kinds.contains(row.kind) ? kinds : kinds + [row.kind]
+    }
 
     public private(set) var conditions: [ShelfConditionRow] = []
 

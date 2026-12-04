@@ -46,11 +46,16 @@ struct ShelfEditorSheet: View {
                         ShelfConditionRowView(editor: editor, row: row)
                     }
                     Menu("Add Condition") {
-                        ForEach(editor.kinds) { kind in
-                            Button(kind.title) {
-                                editor.addCondition(kind)
+                        // The kinds every library has, then the owner's own fields under a line.
+                        ForEach([false, true], id: \.self) { own in
+                            let kinds = editor.kinds.filter { $0.isOwnField == own }
+                            if own, !kinds.isEmpty { Divider() }
+                            ForEach(kinds) { kind in
+                                Button(kind.title) {
+                                    editor.addCondition(kind)
+                                }
+                                .accessibilityIdentifier("shelf.editor.add.\(kind.id)")
                             }
-                            .accessibilityIdentifier("shelf.editor.add.\(kind.rawValue)")
                         }
                     }
                     .fixedSize()
@@ -111,7 +116,7 @@ private struct ShelfConditionRowView: View {
     var body: some View {
         HStack(spacing: 8) {
             Picker("Kind", selection: kind) {
-                ForEach(editor.kinds) { kind in
+                ForEach(editor.kinds(for: row)) { kind in
                     Text(kind.title).tag(kind)
                 }
             }
