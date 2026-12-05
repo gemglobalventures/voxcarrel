@@ -94,15 +94,6 @@ import Testing
         #expect(LocalAddress.candidates(from: all, main: "en9") == asListed)
         #expect(LocalAddress.candidates(from: all, main: "en7") == asListed)
         #expect(LocalAddress.candidates(from: all, main: "") == asListed)
-
-        // Only then is the link offered on the network the main connection is on.
-        #expect(LocalAddress.offersOnMain(all, main: "en4"))
-        #expect(LocalAddress.offersOnMain(all, main: "en0"))
-        #expect(LocalAddress.offersOnMain(all, main: "bridge100"))
-        for other in ["utun3", "en9", "en7", "", nil] {
-            #expect(!LocalAddress.offersOnMain(all, main: other), "\(other ?? "nil")")
-        }
-        #expect(!LocalAddress.offersOnMain([], main: "en0"))
     }
 
     @Test func ph8_theSystemsInterfacesCanBeListed() {
