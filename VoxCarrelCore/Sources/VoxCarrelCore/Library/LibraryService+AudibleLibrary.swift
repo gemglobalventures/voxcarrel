@@ -10,10 +10,33 @@ public struct AudibleLibraryReport: Equatable, Sendable {
     public var alreadyThere = 0
     /// Books whose reading status moved on (to being read, or to finished).
     public var statusChanged = 0
+    /// Books that are begun on Audible whose place there is kept, or kept anew for
+    /// having moved.
+    public var placesKept = 0
 
     public init() {}
 
-    public var changesNothing: Bool { added.isEmpty && marked.isEmpty && statusChanged == 0 }
+    public var changesNothing: Bool { added.isEmpty && marked.isEmpty && statusChanged == 0 && placesKept == 0 }
+}
+
+public enum AudibleLibraryText {
+    /// What marks where the listener had got to. Audible says how far as a share of
+    /// the whole book, so the place is near, not exact.
+    public static let place = "About where you were on Audible"
+}
+
+extension AudibleOwnedBook {
+    /// Where the owner had got to, in seconds from the start: for a book that is begun
+    /// and not finished, whose length Audible gives. Worked out from the share of the
+    /// book heard, so it is near the place and not exactly it.
+    public var placeSeconds: Double? {
+        guard !isFinished, let percent = percentComplete, percent >= 1, percent < 100, let minutes, minutes > 0
+        else { return nil }
+        return (Double(minutes) * 60 * percent / 100).rounded()
+    }
+
+    /// The name the place is kept under, one for each book.
+    var placeSourceId: String { "audible:\(asin.uppercased()):place" }
 }
 
 extension LibraryService {
@@ -75,6 +98,7 @@ extension LibraryService {
                 let moved = Self.movedOn(book.readStatus, to: owned.status)
                 if wasMarked { report.alreadyThere += 1 } else { report.marked.append(book.title) }
                 if moved != nil { report.statusChanged += 1 }
+                if try keepPlace(of: owned, for: id, apply: apply, now: now) { report.placesKept += 1 }
                 guard apply, !wasMarked || moved != nil else { continue }
                 try self.store.modifyBook(id: id) { stored, fileCount in
                     Self.give(copy, to: &stored)
@@ -84,16 +108,44 @@ extension LibraryService {
             } else {
                 report.added.append(owned.title)
                 if owned.status != .unread { report.statusChanged += 1 }
+                if owned.placeSeconds != nil { report.placesKept += 1 }
                 guard apply else { continue }
                 var book = Book(
                     metadata: metadata(for: owned), folderPath: nil, needsAttention: false,
                     dateAdded: owned.purchased ?? now)
                 book.externalCopies = [copy]
                 if owned.status != .unread { Self.set(owned.status, on: &book, at: now) }
-                if let id = try self.store.insert(book, files: []).id { byASIN[owned.asin.uppercased()] = id }
+                if let id = try self.store.insert(book, files: []).id {
+                    byASIN[owned.asin.uppercased()] = id
+                    _ = try keepPlace(of: owned, for: id, apply: true, now: now)
+                }
             }
         }
         return report
+    }
+
+    /// Keeps where the owner had got to on Audible as a mark on the book, under one name
+    /// for the book: a later run moves it and adds no other. A book that is finished
+    /// there, or not begun, has the mark taken off. A place within a minute of the one
+    /// kept is the same place.
+    /// - Returns: Whether the place is new or has moved (with `apply` false, would be).
+    private func keepPlace(of owned: AudibleOwnedBook, for bookId: Int64, apply: Bool, now: Date) throws -> Bool {
+        let name = owned.placeSourceId
+        let kept = try store.highlights(forBook: bookId).first { $0.source == .own && $0.sourceId == name }
+        guard let seconds = owned.placeSeconds else {
+            if apply, kept != nil { try store.apply(highlights: [], removing: [(source: .own, sourceId: name)]) }
+            return false
+        }
+        if let kept, let was = kept.location, abs(was - seconds) < 60 { return false }
+        if apply {
+            try store.apply(
+                highlights: [
+                    Highlight(
+                        bookId: bookId, source: .own, sourceId: name, text: AudibleLibraryText.place,
+                        location: seconds, locationKind: .time, madeAt: now)
+                ], removing: [])
+        }
+        return true
     }
 
     /// The status a book moves on to; nil when what Audible says is no further along.

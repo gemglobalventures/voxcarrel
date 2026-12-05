@@ -208,6 +208,8 @@ import Testing
         // Asked first what it would do: nothing is changed.
         let preview = try f.service.bringInAudibleLibrary(list, store: .us, apply: false)
         #expect(preview.added.count == 3 && preview.marked.isEmpty && preview.statusChanged == 2)
+        // Only the book that is begun and not finished has a place to keep.
+        #expect(preview.placesKept == 1)
         #expect(try f.store.books().isEmpty)
 
         let report = try f.service.bringInAudibleLibrary(list, store: .us, apply: true)
@@ -232,6 +234,23 @@ import Testing
         #expect(try f.store.books().count == 3)
         // The series now feeds Up Next: after the finished one comes the one being read, so nothing more.
         #expect(try f.service.upNext().inProgress.map(\.title) == ["On Target"])
+
+        // The place: 40% of ten hours, kept as one mark on the book being read.
+        let target = try #require(books[1].id)
+        let marks = try f.store.highlights(forBook: target)
+        #expect(marks.map(\.text) == [AudibleLibraryText.place] && marks.first?.location == 14_400)
+        #expect(marks.first?.locationKind == .time)
+        #expect(try f.store.highlights(forBook: try #require(gray.id)).isEmpty)
+        // Further on: the same mark moves, and no other is added.
+        var further = list
+        further[1].percentComplete = 55
+        let moved = try f.service.bringInAudibleLibrary(further, store: .us, apply: true)
+        #expect(moved.placesKept == 1 && !moved.changesNothing)
+        #expect(try f.store.highlights(forBook: target).map(\.location) == [19_800])
+        // Finished there: the mark is taken off.
+        further[1].isFinished = true
+        _ = try f.service.bringInAudibleLibrary(further, store: .us, apply: true)
+        #expect(try f.store.highlights(forBook: target).isEmpty)
     }
 
     @Test func AL8_aBookTheLibraryHasIsMarkedAndKeepsItsOwnDetailsAndItsStatusOnlyMovesOn() throws {

@@ -368,6 +368,7 @@ import VoxCarrelFixtures
             "2 books you already have will be marked as on Audible.",
             "1 is already marked.",
             "3 will have their reading status set from Audible (finished, or being read).",
+            "1 will have its place on Audible kept as a mark, near where you were.",
         ])
         #expect(session.titlesToAdd == ["A New Book", "Another New Book", "A Third New Book"])
         #expect(session.titlesToMark == ["The Lighthouse Keeper", "Night Train to Vostok"])

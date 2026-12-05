@@ -38,6 +38,11 @@ enum AudibleImportText {
                 "\(status) will have \(status == 1 ? "its" : "their") reading status set from Audible "
                     + "(finished, or being read).")
         }
+        let places = report.placesKept
+        if places > 0 {
+            lines.append(
+                "\(places) will have \(places == 1 ? "its" : "their") place on Audible kept as a mark, near where you were.")
+        }
         return lines
     }
 
@@ -50,8 +55,9 @@ enum AudibleImportText {
         case (true, false): return "Added \(books(added))."
         case (false, true): return "Marked \(books(marked)) as on Audible."
         case (false, false):
-            guard report.statusChanged > 0 else { return nothingToDo }
-            return "Set the reading status of \(books(report.statusChanged)) from Audible."
+            if report.statusChanged > 0 { return "Set the reading status of \(books(report.statusChanged)) from Audible." }
+            guard report.placesKept > 0 else { return nothingToDo }
+            return "Kept the place on Audible of \(books(report.placesKept))."
         }
     }
 
