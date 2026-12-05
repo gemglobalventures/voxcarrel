@@ -17,6 +17,10 @@ VoxCarrel organizes your files into a tidy folder layout, writes metadata and co
 
 > **Public beta:** Everything described below works today, verified by ~3,700 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
 
+[![A 30-second demo: a folder of 130 loose files is dropped on VoxCarrel, reviewed, and becomes a sorted library with covers](Screenshots/demo.jpg)](https://voxcarrel.com/)
+
+**[Watch the 30-second demo](https://voxcarrel.com/)** — a folder of 130 loose files, dropped in, reviewed, and sorted with covers.
+
 ![The library as a cover grid, with series shown as stacks of covers and one book open in the inspector](Screenshots/library-grid.png)
 
 | | |
