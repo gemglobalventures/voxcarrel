@@ -194,7 +194,7 @@ struct SendToPhoneSheet: View {
         }
     }
 
-    /// The sentence about the network, and the tick that marks it as the owner's own.
+    /// The sentence about the network.
     private var network: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(state.networkNote)
@@ -202,10 +202,6 @@ struct SendToPhoneSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("send.networkNote")
-            Toggle(SendText.ownNetworkTitle, isOn: ownNetwork)
-                .toggleStyle(.checkbox)
-                .disabled(!state.canMarkOwnNetwork)
-                .accessibilityIdentifier("send.ownNetwork")
         }
     }
 
@@ -223,11 +219,6 @@ struct SendToPhoneSheet: View {
         return Binding(get: { model.sendSquareCover }, set: { model.sendSquareCover = $0 })
     }
 
-    private var ownNetwork: Binding<Bool> {
-        let model = model
-        let isOwn = state.isOwnNetwork
-        return Binding(get: { isOwn }, set: { model.setOwnNetwork($0) })
-    }
 }
 
 /// The link, once one is showing: the QR code while it can be fetched from, what to do
@@ -235,8 +226,37 @@ struct SendToPhoneSheet: View {
 private struct SendLinkView: View {
     let model: AppModel
     let link: SendLinkState
+    /// Whether the phone has been waited for long enough to say what to check.
+    @State private var showsHint = false
+
+    private var isWaiting: Bool { link.isLive && link.statusText == SendText.waiting }
 
     var body: some View {
+        if link.isFinished {
+            // The book has gone: said as an outcome, not as a line of status.
+            VStack(alignment: .center, spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.green)
+                    .accessibilityHidden(true)
+                Text(SendText.sentTitle)
+                    .font(.title3.weight(.semibold))
+                    .accessibilityIdentifier("send.status")
+                Text(SendText.sentHelp)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("send.sentHelp")
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+        } else {
+            live
+        }
+    }
+
+    private var live: some View {
         VStack(alignment: .center, spacing: 10) {
             if link.isLive {
                 // Drawn again only when the link is another one, not at every percent.
@@ -256,6 +276,14 @@ private struct SendLinkView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("send.status")
+            if isWaiting && showsHint {
+                Text(SendText.waitingHint)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("send.waitingHint")
+            }
             if link.isLive {
                 Button("Copy Link") {
                     NSPasteboard.general.clearContents()
@@ -273,6 +301,13 @@ private struct SendLinkView: View {
             }
         }
         .frame(maxWidth: .infinity)
+        // Counted afresh for each link, and only while the phone is waited for.
+        .task(id: "\(link.linkText) \(isWaiting)") {
+            showsHint = false
+            guard isWaiting else { return }
+            try? await Task.sleep(for: .seconds(SendText.waitingHintAfter))
+            if !Task.isCancelled { showsHint = true }
+        }
     }
 }
 

@@ -120,6 +120,16 @@ public enum SendText {
 
     public static let waiting = "Waiting for the phone…"
     public static let sent = "Sent."
+    /// What the sheet says in large once the phone has the whole book.
+    public static let sentTitle = "Sent to your phone"
+    public static let sentHelp =
+        "BookPlayer has the book and is adding it to its library. A long book can take it a minute or two."
+    /// Said under the code when the phone has not been heard from for a while.
+    public static let waitingHint =
+        "Nothing yet? Check that the phone is on the same Wi-Fi as this Mac, and that BookPlayer may use the "
+        + "local network: on the phone, Settings > Privacy & Security > Local Network."
+    /// How long the phone is waited for before the hint is shown.
+    public static let waitingHintAfter: TimeInterval = 15
     public static let expired = "The link has expired."
     public static let shared = "Shared."
     public static let noTemporaryFolder = "VoxCarrel could not make a temporary folder for the copy to send."
@@ -134,7 +144,6 @@ public enum SendText {
     public static let scanHelp =
         "Open your phone's camera and point it at this code. BookPlayer will ask to download the book."
     public static let squareCoverTitle = "Make the cover square for the phone"
-    public static let ownNetworkTitle = "This is my own network"
 
     /// PH24: how far the phone has got, as a whole percent that never passes 100.
     public static func sending(bytesSent: Int64, of total: Int64) -> String {
@@ -154,15 +163,10 @@ public enum SendText {
 
     // MARK: The network
 
-    /// PH27: on a network marked as the owner's.
-    public static let sameNetwork = "Your phone must be on the same network as this Mac."
-    /// PH27: on any other network.
-    public static let otherNetwork = sameNetwork
-        + " Anyone else on this network could see the book being sent. Use the link only on a network you trust."
-
-    public static func networkNote(isOwn: Bool) -> String {
-        isOwn ? sameNetwork : otherNetwork
-    }
+    /// PH27: the phone fetches the book over the local network, where others on it could see it.
+    public static let networkNote =
+        "Your phone must be on the same network as this Mac. Anyone else on this network could see "
+        + "the book being sent. Use the link only on a network you trust."
 
     // MARK: The inspector
 
@@ -182,4 +186,11 @@ public enum SendText {
         if !sameYear { style = style.year() }
         return date.formatted(style)
     }
+}
+
+/// The Send To menu: one heading, and a line for each place a book can be sent.
+public enum SendMenuText {
+    public static let title = "Send To"
+    public static let phone = "Phone…"
+    public static let kindle = "Kindle…"
 }

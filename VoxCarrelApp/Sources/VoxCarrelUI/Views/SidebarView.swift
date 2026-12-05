@@ -111,7 +111,7 @@ struct SidebarView: View {
             // What is untidy about the library: a line for each check that finds
             // something, with how many books it finds. Not shown for a tidy library.
             if model.showsTidy {
-                Section("Tidy") {
+                Section("Tidy", isExpanded: tidyOpen) {
                     ForEach(model.sidebar.tidy) { line in
                         Label(line.check.title, systemImage: line.item.symbol)
                             .lineLimit(1)
@@ -275,6 +275,12 @@ struct SidebarView: View {
         return Binding(
             get: { model.isOpen(group: group) },
             set: { model.setOpen($0, group: group) })
+    }
+
+    /// Whether the Tidy section is open, as the model remembers it.
+    private var tidyOpen: Binding<Bool> {
+        let model = model
+        return Binding(get: { model.isTidyOpen }, set: { model.isTidyOpen = $0 })
     }
 
     private func isExpanded(_ field: BrowseField) -> Binding<Bool> {

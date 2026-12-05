@@ -170,6 +170,7 @@ public final class AppModel {
         storedGroupsBySeries = defaults.object(forKey: Keys.groupsBySeries) as? Bool ?? false
         storedSendSquareCover = defaults.object(forKey: SendKeys.squareCover) as? Bool ?? true
         // G34
+        isTidyClosed = defaults.bool(forKey: Self.tidyClosedKey)
         closedGenreGroups = Set(
             (defaults.array(forKey: GenreKeys.closedGroups) as? [String] ?? []).compactMap(GenreGroup.init))
         // EX4: the model exists now, and each extension is told so, once.
@@ -1692,7 +1693,6 @@ public final class AppModel {
 
     enum SendKeys {
         static let squareCover = "sendSquareCover"
-        static let ownNetworks = "sendOwnNetworks"
     }
 
     @ObservationIgnored let phoneLink: PhoneLinking
@@ -1728,6 +1728,9 @@ public final class AppModel {
 
     /// G34: the groups of the sidebar's tree that the owner has closed. Remembered.
     var closedGenreGroups: Set<GenreGroup>
+    static let tidyClosedKey = "sidebarTidyClosed"
+    /// Whether the sidebar's Tidy section is folded shut. Open until the owner folds it.
+    var isTidyClosed: Bool
     /// G23: Manage Genres; not nil shows the sheet.
     public internal(set) var genreManager: GenreManager?
     /// G14: the preview of "Update files…"; not nil shows the sheet.

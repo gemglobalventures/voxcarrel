@@ -106,10 +106,14 @@ import VoxCarrelCore
         #expect(SendText.failed("  ") == "The book could not be sent.")
     }
 
-    @Test func ph27_theNoteIsStrongerOnANetworkThatIsNotMarked() {
-        #expect(SendText.networkNote(isOwn: true) == "Your phone must be on the same network as this Mac.")
+    @Test func theSendToMenuNamesEachPlaceUnderOneHeading() {
+        #expect(SendMenuText.title == "Send To")
+        #expect(SendMenuText.phone == "Phone…" && SendMenuText.kindle == "Kindle…")
+    }
+
+    @Test func ph27_theNoteSaysWhoElseCouldSee() {
         #expect(
-            SendText.networkNote(isOwn: false)
+            SendText.networkNote
                 == "Your phone must be on the same network as this Mac. Anyone else on this network could see "
                 + "the book being sent. Use the link only on a network you trust.")
     }

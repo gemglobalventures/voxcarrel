@@ -136,6 +136,16 @@ extension AppModel {
     /// Whether the sidebar has anything to list under Tidy.
     public var showsTidy: Bool { !sidebar.tidy.isEmpty }
 
+    /// Whether the sidebar's Tidy section is open. Folding it shut is remembered; its
+    /// heading stays, so that it can be opened again.
+    public var isTidyOpen: Bool {
+        get { !isTidyClosed }
+        set {
+            isTidyClosed = !newValue
+            defaults.set(!newValue, forKey: Self.tidyClosedKey)
+        }
+    }
+
     /// How many books all the checks find between them, a book counted once for each
     /// check that finds it.
     public var tidyCount: Int { sidebar.tidy.reduce(0) { $0 + $1.count } }
