@@ -152,6 +152,19 @@ public struct FileRow: Identifiable, Equatable, Sendable {
         self.allowedRoles = allowedRoles
     }
 
+    /// True for a file of a book kept where its files are, outside the library folder.
+    public var isKeptOutside = false
+
+    /// What is said under a file that cannot be found; nil for one that is there. A
+    /// file kept outside the library may only be on a drive that is not connected, so
+    /// it is not called missing.
+    public var missingText: String? {
+        guard isMissing else { return nil }
+        return isKeptOutside
+            ? "This file cannot be reached: its drive may not be connected."
+            : "This file is missing."
+    }
+
     /// What is wrong with the file's length header, in words; nil when nothing is.
     public var lengthProblemText: String? {
         file.lengthProblem.map(LengthText.problem)
