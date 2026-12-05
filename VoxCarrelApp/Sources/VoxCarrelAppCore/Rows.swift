@@ -9,6 +9,10 @@ public enum SidebarItem: Hashable, Sendable {
     /// Every book owned as a Kindle book. Shown only while the library has one
     /// (`AppModel.showsOnKindle`), and not one of `fixed`.
     case onKindle
+    /// The books owned on Audible that have no audio file here: what is still to be
+    /// brought over. Shown only while there is one and another that has its audio
+    /// (`AppModel.showsNotDownloaded`), and not one of `fixed`.
+    case notDownloaded
     /// The comics: books whose every file to read is a comic's archive. Shown only
     /// while the library has one (`AppModel.showsComics`), and not one of `fixed`.
     case comics
@@ -304,6 +308,8 @@ public struct SidebarData: Equatable, Sendable {
     public var tags: [String] = []
     /// How many books are owned on Kindle.
     public var kindleCount = 0
+    /// How many books owned on Audible have no audio file here.
+    public var notDownloadedCount = 0
     /// The fields the owner has defined for the books of this library, in their order.
     public var fields: [CustomField] = []
     /// How many books are comics. They are not counted among the ebooks.

@@ -56,6 +56,14 @@ struct SidebarView: View {
                             .tag(SidebarItem.comics)
                             .accessibilityIdentifier("sidebar.comics")
                     }
+                    // Under On Audible: what is still to be brought over from there.
+                    if item == .onAudible, model.showsNotDownloaded {
+                        Label(model.title(of: .notDownloaded), systemImage: SidebarItem.notDownloaded.symbol)
+                            .badge(Text("\(model.notDownloadedCount)"))
+                            .tag(SidebarItem.notDownloaded)
+                            .help("Books you own on Audible that have no audio files on this Mac yet")
+                            .accessibilityIdentifier("sidebar.notDownloaded")
+                    }
                     // Under On Audible, only while some book is owned on Kindle.
                     if item == .onAudible, model.showsOnKindle {
                         Label(model.title(of: .onKindle), systemImage: SidebarItem.onKindle.symbol)

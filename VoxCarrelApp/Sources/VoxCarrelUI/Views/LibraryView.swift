@@ -243,6 +243,16 @@ private struct BooksView: View {
                 TidyHeaderStrip(model: model, header: header)
                 Divider()
             }
+            if let progress = model.audibleProgressText {
+                Text(progress)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .accessibilityIdentifier("books.audibleProgress")
+                Divider()
+            }
             if let header = model.personHeader {
                 PersonHeaderStrip(model: model, header: header)
                 Divider()

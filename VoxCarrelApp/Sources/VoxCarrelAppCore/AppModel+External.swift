@@ -121,6 +121,28 @@ extension AppModel {
         sidebar.kindleCount > 0
     }
 
+    /// Whether the sidebar shows Not Downloaded, under On Audible.
+    public var showsNotDownloaded: Bool { sidebar.showsNotDownloaded }
+
+    /// How many books owned on Audible have no audio file here.
+    public var notDownloadedCount: Int { sidebar.notDownloadedCount }
+
+    /// What is said above the books of On Audible and of Not Downloaded once some of
+    /// them have their audio here: "212 of 340 Audible books have their audio on this
+    /// Mac." Nil on any other list, and while none has been brought over.
+    public var audibleProgressText: String? {
+        guard sidebarSelection == .onAudible || sidebarSelection == .notDownloaded else { return nil }
+        let owned = sidebar.counts[.onAudible] ?? 0
+        let here = owned - sidebar.notDownloadedCount
+        guard owned > 0, here > 0 else { return nil }
+        if here == owned {
+            return owned == 1
+                ? "Your 1 Audible book has its audio on this Mac."
+                : "All \(owned) of your Audible books have their audio on this Mac."
+        }
+        return "\(here) of \(owned) Audible books have their audio on this Mac."
+    }
+
     /// Whether the sidebar shows Comics: the library has one.
     public var showsComics: Bool {
         sidebar.comicCount > 0

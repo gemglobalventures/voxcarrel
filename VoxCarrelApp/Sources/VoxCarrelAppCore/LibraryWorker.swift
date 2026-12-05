@@ -369,6 +369,7 @@ public actor LibraryWorker {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         data.audioSeconds = try store.totalAudioSeconds()
         data.kindleCount = try store.books(ownedOn: .kindle).count
+        data.notDownloadedCount = try store.booksOnAudibleNotDownloaded().count
         data.fields = try store.customFields()
         data.comicCount = try store.bookIds(having: .ebook).intersection(try store.comicBookIds()).count
         data.highlightedCount = try store.highlightCounts().count
@@ -782,6 +783,7 @@ public actor LibraryWorker {
             try { comics in try store.books(having: .ebook).filter { comics.contains($0.id ?? 0) } }(try store.comicBookIds())
         case .onAudible: try store.books(ownedOn: .audible)
         case .onKindle: try store.books(ownedOn: .kindle)
+        case .notDownloaded: try store.booksOnAudibleNotDownloaded()
         case .highlights: try service.booksWithHighlights()
         case .unread: try store.books(readStatus: .unread)
         case .inProgress: try store.books(readStatus: .inProgress)

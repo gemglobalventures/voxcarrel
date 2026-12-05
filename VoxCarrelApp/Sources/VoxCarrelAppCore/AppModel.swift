@@ -1928,6 +1928,12 @@ public final class AppModel {
 }
 
 extension SidebarData {
+    /// Whether Not Downloaded has a line: some book owned on Audible has no audio here,
+    /// and some other has. With none brought over yet it would only repeat On Audible.
+    var showsNotDownloaded: Bool {
+        notDownloadedCount > 0 && notDownloadedCount < (counts[.onAudible] ?? 0)
+    }
+
     /// Whether the sidebar has this item to show.
     func contains(_ item: SidebarItem) -> Bool {
         switch item {
@@ -1939,6 +1945,7 @@ extension SidebarData {
         case .shelf(let id): shelves.contains { $0.id == id }
         // Each is shown only while it has books.
         case .onKindle: kindleCount > 0
+        case .notDownloaded: showsNotDownloaded
         case .comics: comicCount > 0
         case .highlights: highlightedCount > 0
         // A check that finds nothing more, and has no book let off it, has no line.

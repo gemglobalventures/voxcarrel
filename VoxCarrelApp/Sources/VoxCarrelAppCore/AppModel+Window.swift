@@ -54,6 +54,7 @@ extension AppModel {
         case .ebooks: "Ebooks"
         case .onAudible: "On Audible"
         case .onKindle: "On Kindle"
+        case .notDownloaded: "Not Downloaded"
         case .comics: "Comics"
         case .highlights: "Highlights"
         case .unread: "Unread"

@@ -54,6 +54,41 @@ private let glassASIN = "B0GLASSTID"
 
     /// The library the demo tool makes, Audible books and all: it opens, every list
     /// counts what it should, and the launch check has nothing to say.
+    /// What is still to be brought over from Audible has a list of its own, and the
+    /// lists say how far the bringing over has got.
+    @Test func theBooksOnAudibleWithNoAudioHereAreListedAndCounted() async throws {
+        let root = try makeTempDir()
+        try DemoContent.makeLibrary(at: root)
+        let h = try Harness(root: root)
+        await h.model.start()
+
+        // Three are owned on Audible; one of them has its audio here.
+        #expect(h.model.sidebar.counts[.onAudible] == 3)
+        #expect(h.model.showsNotDownloaded && h.model.notDownloadedCount == 2)
+        #expect(h.model.title(of: .notDownloaded) == "Not Downloaded")
+        #expect(h.model.audibleProgressText == nil)
+
+        h.model.sidebarSelection = .notDownloaded
+        await h.model.settle()
+        #expect(h.model.rows.map(\.book.title).sorted() == ["Letters from the Ice Shelf", "The Glass Tide"])
+        #expect(h.model.rows.allSatisfy { !$0.hasAudioFile })
+        #expect(h.model.audibleProgressText == "1 of 3 Audible books have their audio on this Mac.")
+
+        h.model.sidebarSelection = .onAudible
+        await h.model.settle()
+        #expect(h.model.rows.count == 3)
+        #expect(h.model.audibleProgressText == "1 of 3 Audible books have their audio on this Mac.")
+    }
+
+    /// With no book of Audible's brought over, the line would only repeat On Audible.
+    @Test func notDownloadedHasNoLineUntilSomeBookHasItsAudio() async throws {
+        let h = try await Harness.demo()
+        #expect(!h.model.showsNotDownloaded)
+        h.model.sidebarSelection = .onAudible
+        await h.model.settle()
+        #expect(h.model.audibleProgressText == nil)
+    }
+
     @Test func theWholeDemoLibraryOpensCleanly() async throws {
         let root = try makeTempDir()
         try DemoContent.makeLibrary(at: root)
