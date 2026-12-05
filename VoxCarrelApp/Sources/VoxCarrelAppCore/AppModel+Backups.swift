@@ -37,18 +37,18 @@ public enum BackupText {
     public static let restoreTitle = "Restore…"
     public static let showTitle = "Show in Finder"
     public static let workingLabel = "Backing up…"
-    public static let restoringLabel = "Restoring the catalogue…"
-    public static let confirmTitle = "Restore the catalogue from this backup?"
+    public static let restoringLabel = "Restoring the library's details…"
+    public static let confirmTitle = "Restore the library's details from this backup?"
     public static let confirmButton = "Restore"
     public static let confirmMessage =
-        "Every book's details, series, shelves, highlights and history go back to what they were then. The catalogue "
-        + "as it is now is kept as a backup first, so this can be taken back. No file is moved or changed: books "
+        "Every book's details, series, shelves, highlights and history go back to what they were then. The details "
+        + "as they are now are kept as a backup first, so this can be taken back. No file is moved or changed: books "
         + "imported, moved or renamed since the backup will be found by the library's check as files it does not know."
 
     public static func last(_ line: BackupLine) -> String { "Last backup: \(line.text)" }
 
     public static func restored(_ line: BackupLine) -> String {
-        "The catalogue is as it was at the backup of \(BackupText.when(line.date)). Run the library's check to find "
+        "The library's details are as they were at the backup of \(BackupText.when(line.date)). Run the library's check to find "
             + "any files that were moved or added since."
     }
 

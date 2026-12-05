@@ -33,7 +33,7 @@ public enum HardcoverSyncText {
     public static let reading = "Reading your Hardcover library and working out what would change…"
     public static let nothing = "Everything is in step. Nothing would change here or on Hardcover."
     public static let noneInScope = "No book is set to be kept in step. Tick books with Book > Keep in Step with Hardcover, or change which books are kept in step in Settings > Accounts."
-    public static let note = "Nothing is changed until you press Apply. Changes on Hardcover are made in your account there; changes here are made in this library's catalogue, and no file is touched."
+    public static let note = "Nothing is changed until you press Apply. Changes on Hardcover are made in your account there; changes here are made in this library's details, and no file is touched."
     public static let applyTitle = "Apply"
     public static let cancelTitle = "Cancel"
     public static let closeTitle = "Close"

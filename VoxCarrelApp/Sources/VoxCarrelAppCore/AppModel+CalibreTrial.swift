@@ -15,12 +15,12 @@ public enum CalibreTrialText {
     public static let banner = "Calibre trial: your calibre library is untouched."
     public static let keepTitle = "Keep This Library…"
     public static let keepHelp =
-        "Choose a new, empty folder for this library. Its catalogue moves there; the books stay in your calibre "
+        "Choose a new, empty folder for this library. Its record of your books moves there; the books stay in your calibre "
         + "library's folder until you bring them in."
     public static let keepPanelMessage = "Choose or make a new, empty folder to keep this library in."
     public static let stopTitle = "Stop Trying"
     public static let stopHelp =
-        "Ends the trial and puts its catalogue in the Trash. Your calibre library stays as it always was."
+        "Ends the trial and puts what it made in the Trash. Your calibre library stays as it always was."
     static let busy = "Setting up the trial…"
     static let keeping = "Moving the library…"
     static let finishFirst = "Finish what is open in the VoxCarrel window first, then try again."
@@ -35,7 +35,7 @@ public enum CalibreTrialText {
         "The trial could not be set up. \(reason)"
     }
     static func notStopped(_ reason: String) -> String {
-        "The trial's catalogue could not be put in the Trash, so the trial goes on. \(reason)"
+        "What the trial made could not be put in the Trash, so the trial goes on. \(reason)"
     }
 }
 

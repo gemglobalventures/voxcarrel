@@ -47,7 +47,7 @@ import VoxCarrelFixtures
         await h.model.settle()
         #expect(h.model.isLibraryOpen && h.model.rows.count == books)
         #expect(h.model.rows.contains { $0.book.title == "Salt Road" })
-        #expect(h.model.alert?.hasPrefix("The catalogue is as it was at the backup of ") == true)
+        #expect(h.model.alert?.hasPrefix("The library's details are as they were at the backup of ") == true)
         // The catalogue that was replaced is kept, so the restore can be taken back.
         #expect(h.model.backups.contains { $0.text.hasSuffix("before restore") })
 

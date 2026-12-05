@@ -62,8 +62,8 @@ public struct SyncedPlace: Equatable, Sendable {
     /// Said once, when such a folder is chosen as the library.
     public var warning: String {
         "This folder is kept in step with other machines by \(name). VoxCarrel works there, with two risks. "
-            + "If the library is open on two Macs at once, or is synced while VoxCarrel is writing, its catalogue "
-            + "can be damaged. And books may be kept in the cloud and not on this Mac: VoxCarrel leaves those "
+            + "If the library is open on two Macs at once, or is synced while VoxCarrel is writing, the library's "
+            + "record of your books can be damaged. And books may be kept in the cloud and not on this Mac: VoxCarrel leaves those "
             + "alone until you open them. A folder that is not synced is safer."
     }
 
