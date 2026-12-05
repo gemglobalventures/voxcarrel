@@ -80,6 +80,60 @@ private let glassASIN = "B0GLASSTID"
         #expect(h.model.audibleProgressText == "1 of 3 Audible books have their audio on this Mac.")
     }
 
+    /// The owner chooses the lists the Library section shows. One that is turned off
+    /// is only not shown, and the choice is kept from one launch to the next.
+    @Test func aListOfTheLibrarySectionIsTurnedOffAndOnInSettings() async throws {
+        let root = try makeTempDir()
+        try DemoContent.makeLibrary(at: root)
+        let h = try Harness(root: root)
+        await h.model.start()
+
+        // Everything is on to begin with, in the sidebar's order; the lists that have
+        // nothing (no watch folder, no Kindle book, no hidden book shown) are not there.
+        let all = h.model.libraryEntries
+        #expect(all.first == .allBooks && all.contains(.upNext) && all.contains(.notDownloaded))
+        #expect(all.firstIndex(of: .onAudible)! + 1 == all.firstIndex(of: .notDownloaded)!)
+        #expect(!all.contains(.inbox) && !all.contains(.hidden))
+        #expect(SidebarItem.choices.allSatisfy { h.model.isInSidebar($0) })
+
+        // Not Downloaded turned off while it is being looked at: the window goes to All
+        // Books, and what is not here is no longer counted above On Audible.
+        h.model.sidebarSelection = .notDownloaded
+        await h.model.settle()
+        h.model.setInSidebar(.notDownloaded, false)
+        await h.model.settle()
+        #expect(h.model.sidebarSelection == .allBooks)
+        #expect(!h.model.libraryEntries.contains(.notDownloaded) && !h.model.showsNotDownloaded)
+        #expect(h.model.libraryEntries.contains(.onAudible))
+        h.model.sidebarSelection = .onAudible
+        await h.model.settle()
+        #expect(h.model.rows.count == 3 && h.model.audibleProgressText == nil)
+        // The books are where they were.
+        #expect(h.model.notDownloadedCount == 2)
+
+        // A list under which others sit goes alone: Ebooks off leaves Comics to its own rule.
+        h.model.setInSidebar(.ebooks, false)
+        h.model.setInSidebar(.unread, false)
+        #expect(!h.model.libraryEntries.contains(.ebooks) && !h.model.libraryEntries.contains(.unread))
+        #expect(h.model.libraryEntries.contains(.comics) == h.model.showsComics)
+
+        // All Books, Inbox and Hidden are not the owner's to turn off here.
+        h.model.setInSidebar(.allBooks, false)
+        h.model.setInSidebar(.inbox, false)
+        #expect(h.model.isInSidebar(.allBooks) && h.model.isInSidebar(.inbox))
+        #expect(h.model.libraryEntries.first == .allBooks)
+
+        let again = h.relaunched()
+        await again.start()
+        #expect(!again.isInSidebar(.notDownloaded) && !again.isInSidebar(.ebooks) && !again.isInSidebar(.unread))
+        #expect(again.isInSidebar(.onAudible))
+        again.setInSidebar(.notDownloaded, true)
+        #expect(again.libraryEntries.contains(.notDownloaded) && again.showsNotDownloaded)
+        let third = h.relaunched()
+        await third.start()
+        #expect(third.isInSidebar(.notDownloaded) && !third.isInSidebar(.ebooks))
+    }
+
     /// With no book of Audible's brought over, the line would only repeat On Audible.
     @Test func notDownloadedHasNoLineUntilSomeBookHasItsAudio() async throws {
         let h = try await Harness.demo()

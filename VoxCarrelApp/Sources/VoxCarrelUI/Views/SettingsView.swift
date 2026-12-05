@@ -15,7 +15,7 @@ struct SettingsView: View {
         width + CGFloat(max(0, tabs - tabsThatFit)) * 72
     }
     /// The app's own tabs, before any that are added to it.
-    static let ownTabs = 6
+    static let ownTabs = 7
 
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -29,6 +29,12 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.tab.general")
                 }
                 .tag("general")
+            SidebarSettings()
+                .tabItem {
+                    Label("Sidebar", systemImage: "sidebar.left")
+                        .accessibilityIdentifier("settings.tab.sidebar")
+                }
+                .tag("sidebar")
             FieldsSettings()
                 .tabItem {
                     Label("Fields", systemImage: "list.bullet.rectangle")
@@ -145,6 +151,35 @@ private struct CatalogueTab: View {
         Form {
             CatalogueSettings(model: model)
             BackupSettings(model: model)
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsView.width)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The lists the sidebar's Library section shows: a switch for each that can be turned off.
+private struct SidebarSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(SidebarItem.choices, id: \.self) { item in
+                    Toggle(isOn: Binding(
+                        get: { model.isInSidebar(item) },
+                        set: { model.setInSidebar(item, $0) })
+                    ) {
+                        Label(model.title(of: item), systemImage: item.symbol)
+                    }
+                    .accessibilityIdentifier("settings.sidebar.\(String(describing: item))")
+                }
+            } header: {
+                Text(SidebarChoiceText.heading)
+            } footer: {
+                Text(SidebarChoiceText.intro + " " + SidebarChoiceText.allBooksNote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .frame(width: SettingsView.width)

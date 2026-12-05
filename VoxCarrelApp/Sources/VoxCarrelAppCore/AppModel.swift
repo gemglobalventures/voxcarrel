@@ -171,6 +171,7 @@ public final class AppModel {
         storedSendSquareCover = defaults.object(forKey: SendKeys.squareCover) as? Bool ?? true
         // G34
         isTidyClosed = defaults.bool(forKey: Self.tidyClosedKey)
+        sidebarOff = Set(defaults.stringArray(forKey: Self.sidebarOffKey) ?? [])
         closedGenreGroups = Set(
             (defaults.array(forKey: GenreKeys.closedGroups) as? [String] ?? []).compactMap(GenreGroup.init))
         // EX4: the model exists now, and each extension is told so, once.
@@ -1731,6 +1732,8 @@ public final class AppModel {
     static let tidyClosedKey = "sidebarTidyClosed"
     /// Whether the sidebar's Tidy section is folded shut. Open until the owner folds it.
     var isTidyClosed: Bool
+    /// The lists of the sidebar's Library section the owner has turned off, by name.
+    var sidebarOff: Set<String>
     /// G23: Manage Genres; not nil shows the sheet.
     public internal(set) var genreManager: GenreManager?
     /// G14: the preview of "Update files…"; not nil shows the sheet.

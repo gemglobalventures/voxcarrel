@@ -122,16 +122,18 @@ extension AppModel {
     }
 
     /// Whether the sidebar shows Not Downloaded, under On Audible.
-    public var showsNotDownloaded: Bool { sidebar.showsNotDownloaded }
+    public var showsNotDownloaded: Bool { sidebar.showsNotDownloaded && isInSidebar(.notDownloaded) }
 
     /// How many books owned on Audible have no audio file here.
     public var notDownloadedCount: Int { sidebar.notDownloadedCount }
 
     /// What is said above the books of On Audible and of Not Downloaded once some of
     /// them have their audio here: "212 of 340 Audible books have their audio on this
-    /// Mac." Nil on any other list, and while none has been brought over.
+    /// Mac." Nil on any other list, while none has been brought over, and when the
+    /// owner has turned Not Downloaded off: what is not here is then not counted.
     public var audibleProgressText: String? {
         guard sidebarSelection == .onAudible || sidebarSelection == .notDownloaded else { return nil }
+        guard isInSidebar(.notDownloaded) else { return nil }
         let owned = sidebar.counts[.onAudible] ?? 0
         let here = owned - sidebar.notDownloadedCount
         guard owned > 0, here > 0 else { return nil }

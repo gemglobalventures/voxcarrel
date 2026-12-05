@@ -13,71 +13,42 @@ struct SidebarView: View {
     @State private var renaming: BookCollection?
     @State private var deleting: BookCollection?
 
+    /// One list of the Library section. Inbox and Up Next show no badge at zero; the
+    /// rest always say how many.
+    @ViewBuilder private func libraryRow(_ item: SidebarItem) -> some View {
+        let row = Label(model.title(of: item), systemImage: item.symbol)
+            .badge(libraryBadge(item))
+            .tag(item)
+            .accessibilityIdentifier("sidebar.\(String(describing: item))")
+        if item == .notDownloaded {
+            row.help("Books you own on Audible that have no audio files on this Mac yet")
+        } else {
+            row
+        }
+    }
+
+    private func libraryBadge(_ item: SidebarItem) -> Text? {
+        func some(_ count: Int) -> Text? { count > 0 ? Text("\(count)") : nil }
+        return switch item {
+        case .inbox: some(model.inboxCount)
+        case .upNext: some(model.upNextCount)
+        case .missingFromSeries: Text("\(model.missingFromSeriesCount)")
+        case .highlights: Text("\(model.highlightedBookCount)")
+        case .comics: Text("\(model.comicCount)")
+        case .notDownloaded: Text("\(model.notDownloadedCount)")
+        case .onKindle: Text("\(model.onKindleCount)")
+        case .hidden: Text("\(model.hiddenBookCount)")
+        default: Text("\(model.sidebar.counts[item] ?? 0)")
+        }
+    }
+
     var body: some View {
         List(selection: selection) {
             Section("Library") {
-                // WF13: first, while there is a watch folder. A count of zero shows no badge.
-                if model.showsInbox {
-                    Label(model.title(of: .inbox), systemImage: SidebarItem.inbox.symbol)
-                        .badge(model.inboxCount)
-                        .tag(SidebarItem.inbox)
-                        .accessibilityIdentifier("sidebar.inbox")
-                }
-                ForEach(SidebarItem.fixed, id: \.self) { item in
-                    Label(model.title(of: item), systemImage: item.symbol)
-                        .badge(Text("\(model.sidebar.counts[item] ?? 0)"))
-                        .tag(item)
-                        .accessibilityIdentifier("sidebar.\(String(describing: item))")
-                    // Up Next is always there, straight under All Books. With no lines it has no badge.
-                    if item == .allBooks {
-                        Label(model.title(of: .upNext), systemImage: SidebarItem.upNext.symbol)
-                            .badge(model.upNextCount)
-                            .tag(SidebarItem.upNext)
-                            .accessibilityIdentifier("sidebar.upNext")
-                        // Only while a checked series lacks a book.
-                        if model.showsMissingFromSeries {
-                            Label(model.title(of: .missingFromSeries), systemImage: SidebarItem.missingFromSeries.symbol)
-                                .badge(Text("\(model.missingFromSeriesCount)"))
-                                .tag(SidebarItem.missingFromSeries)
-                                .accessibilityIdentifier("sidebar.missingFromSeries")
-                        }
-                        // Under it, only while some book has a highlight.
-                        if model.showsHighlights {
-                            Label(model.title(of: .highlights), systemImage: SidebarItem.highlights.symbol)
-                                .badge(Text("\(model.highlightedBookCount)"))
-                                .tag(SidebarItem.highlights)
-                                .accessibilityIdentifier("sidebar.highlights")
-                        }
-                    }
-                    // Under Ebooks, only while the library has a comic.
-                    if item == .ebooks, model.showsComics {
-                        Label(model.title(of: .comics), systemImage: SidebarItem.comics.symbol)
-                            .badge(Text("\(model.comicCount)"))
-                            .tag(SidebarItem.comics)
-                            .accessibilityIdentifier("sidebar.comics")
-                    }
-                    // Under On Audible: what is still to be brought over from there.
-                    if item == .onAudible, model.showsNotDownloaded {
-                        Label(model.title(of: .notDownloaded), systemImage: SidebarItem.notDownloaded.symbol)
-                            .badge(Text("\(model.notDownloadedCount)"))
-                            .tag(SidebarItem.notDownloaded)
-                            .help("Books you own on Audible that have no audio files on this Mac yet")
-                            .accessibilityIdentifier("sidebar.notDownloaded")
-                    }
-                    // Under On Audible, only while some book is owned on Kindle.
-                    if item == .onAudible, model.showsOnKindle {
-                        Label(model.title(of: .onKindle), systemImage: SidebarItem.onKindle.symbol)
-                            .badge(Text("\(model.onKindleCount)"))
-                            .tag(SidebarItem.onKindle)
-                            .accessibilityIdentifier("sidebar.onKindle")
-                    }
-                }
-                // Last, and only while hidden books are being shown.
-                if model.showsHiddenBooks {
-                    Label(model.title(of: .hidden), systemImage: SidebarItem.hidden.symbol)
-                        .badge(Text("\(model.hiddenBookCount)"))
-                        .tag(SidebarItem.hidden)
-                        .accessibilityIdentifier("sidebar.hidden")
+                // The lists that have something to show and that the owner has not
+                // turned off in Settings, in the order the model gives.
+                ForEach(model.libraryEntries, id: \.self) { item in
+                    libraryRow(item)
                 }
             }
 
