@@ -193,4 +193,7 @@ public enum SendMenuText {
     public static let title = "Send To"
     public static let phone = "Phone…"
     public static let kindle = "Kindle…"
+    /// What the menu's lines say when pointed at, each naming what it needs.
+    public static let phoneHelp = "Send this book's audiobook to your phone. For a book with audio files on this Mac."
+    public static let kindleHelp = "Send this book's ebook to your Kindle. For a book with an ebook file on this Mac."
 }

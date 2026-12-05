@@ -1,3 +1,4 @@
+import DemoContent
 import Foundation
 import Testing
 import VoxCarrelFixtures
@@ -44,6 +45,23 @@ import VoxCarrelFixtures
         // A context menu opened on one book is for that book, whatever is selected.
         #expect(h.model.canSendToPhone([id]))
         #expect(!h.model.canSendToPhone([]))
+    }
+
+    @Test func ph20_eachPlaceIsOfferedOnlyForABookWithAFileItCanTake() async throws {
+        // The whole demo library, which has books that are only on Audible.
+        let root = try makeTempDir()
+        try DemoContent.makeLibrary(at: root)
+        let h = try Harness(root: root)
+        await h.model.start()
+        // An audiobook with files here: the phone.
+        let audio = try h.id(Self.lighthouse)
+        #expect(h.model.canSendToPhone([audio]))
+        // An ebook alone: the Kindle, and not the phone.
+        let ebook = try h.id(Self.rivers)
+        #expect(!h.model.canSendToPhone([ebook]) && h.model.canSendToKindle([ebook]))
+        // A book that is only on Audible has no file here: neither.
+        let away = try #require(h.model.rows.first { !$0.hasFiles && $0.id > 0 }?.id)
+        #expect(!h.model.canSendToPhone([away]) && !h.model.canSendToKindle([away]))
     }
 
     @Test func ph20_aRowForABookTheLibraryDoesNotHaveCannotBeSent() async throws {

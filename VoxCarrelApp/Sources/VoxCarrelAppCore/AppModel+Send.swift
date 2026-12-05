@@ -150,7 +150,18 @@ extension AppModel {
     }
 
     /// The same for these books, which need not be the selection: for a context menu.
+    ///
+    /// Offered only for a book with an audio file on this Mac: a book that is only on
+    /// Audible, or is an ebook alone, has nothing a phone's player could be sent.
     public func canSendToPhone(_ ids: Set<Int64>) -> Bool {
+        guard canBeginSend(ids), let id = ids.first, let row = rows.first(where: { $0.id == id }) else { return false }
+        return row.hasFiles && row.hasAudioFile
+    }
+
+    /// Whether a send of any kind can be begun for these books: there is exactly one,
+    /// the library has it, and nothing else is running or open. Says nothing of what
+    /// files the book has.
+    func canBeginSend(_ ids: Set<Int64>) -> Bool {
         // A row that stands for a book the library does not have has an id of zero or less.
         guard ids.count == 1, let id = ids.first, id > 0 else { return false }
         return isLibraryOpen && busyLabel == nil && storedPrompt == nil && sendSession == nil
@@ -172,7 +183,7 @@ extension AppModel {
     /// When it cannot be made no sheet opens and `alert` says why. PH20: a book with
     /// edits that are not saved is not checked until they are (`sendSave`).
     public func beginSendToPhone(for ids: Set<Int64>) async {
-        guard canSendToPhone(ids), let id = ids.first else { return }
+        guard canBeginSend(ids), let id = ids.first else { return }
         var session = SendSession(bookId: id, title: sendTitle(of: id) ?? "")
         if editedBookIds.contains(id) {
             session.needsSave = true
