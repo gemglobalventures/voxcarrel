@@ -16,8 +16,9 @@ public enum SidebarItem: Hashable, Sendable {
     /// The comics: books whose every file to read is a comic's archive. Shown only
     /// while the library has one (`AppModel.showsComics`), and not one of `fixed`.
     case comics
-    /// Every book that has a highlight. Shown only while a book has one
-    /// (`AppModel.showsHighlights`), and not one of `fixed`.
+    /// Every book that has a highlight. Shown whether or not a book has one, so that
+    /// the way to bringing highlights in can be found; not one of `fixed`, since it can
+    /// be switched off.
     case highlights
     /// The books that have one value of a browse field. A genre is one of these:
     /// `.browse(.genre, name)` is the one way a genre is selected.

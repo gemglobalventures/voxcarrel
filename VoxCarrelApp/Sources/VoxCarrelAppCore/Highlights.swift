@@ -169,11 +169,6 @@ extension AppModel {
         highlightCounts[bookId] ?? 0
     }
 
-    /// Whether the sidebar shows Highlights: some book has one.
-    public var showsHighlights: Bool {
-        sidebar.highlightedCount > 0
-    }
-
     /// How many books have a highlight.
     public var highlightedBookCount: Int {
         sidebar.highlightedCount

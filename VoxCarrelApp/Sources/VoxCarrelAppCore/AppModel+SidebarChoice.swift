@@ -51,7 +51,6 @@ extension AppModel {
         switch item {
         case .inbox: showsInbox
         case .missingFromSeries: showsMissingFromSeries
-        case .highlights: showsHighlights
         case .comics: showsComics
         case .notDownloaded: sidebar.showsNotDownloaded
         case .onKindle: showsOnKindle

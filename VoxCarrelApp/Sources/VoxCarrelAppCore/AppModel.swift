@@ -171,6 +171,7 @@ public final class AppModel {
         storedSendSquareCover = defaults.object(forKey: SendKeys.squareCover) as? Bool ?? true
         // G34
         isTidyClosed = defaults.bool(forKey: Self.tidyClosedKey)
+        closedSidebarSections = Set(defaults.stringArray(forKey: Self.sectionsClosedKey) ?? [])
         sidebarOff = Set(defaults.stringArray(forKey: Self.sidebarOffKey) ?? [])
         closedGenreGroups = Set(
             (defaults.array(forKey: GenreKeys.closedGroups) as? [String] ?? []).compactMap(GenreGroup.init))
@@ -1732,6 +1733,9 @@ public final class AppModel {
     static let tidyClosedKey = "sidebarTidyClosed"
     /// Whether the sidebar's Tidy section is folded shut. Open until the owner folds it.
     var isTidyClosed: Bool
+    static let sectionsClosedKey = "sidebarSectionsClosed"
+    /// The other sections of the sidebar the owner has folded shut, by name. Remembered.
+    var closedSidebarSections: Set<String>
     /// The lists of the sidebar's Library section the owner has turned off, by name.
     var sidebarOff: Set<String>
     /// G23: Manage Genres; not nil shows the sheet.
@@ -1950,7 +1954,6 @@ extension SidebarData {
         case .onKindle: kindleCount > 0
         case .notDownloaded: showsNotDownloaded
         case .comics: comicCount > 0
-        case .highlights: highlightedCount > 0
         // A check that finds nothing more, and has no book let off it, has no line.
         case .tidy(let check): tidy.contains { $0.check == check }
         default: true

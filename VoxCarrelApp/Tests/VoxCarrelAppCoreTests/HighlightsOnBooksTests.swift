@@ -322,19 +322,28 @@ import VoxCarrelFixtures
 
     // MARK: The sidebar and the search
 
-    @Test func HL20_highlightsIsInTheSidebarWhileAnyBookHasOne() async throws {
+    // The list is in the sidebar before any book has a highlight, and says then how
+    // highlights are brought in: it is how the way in is found.
+    @Test func HL20_highlightsIsInTheSidebarAndSaysHowToBringThemInWhileNoBookHasOne() async throws {
         let h = try await Harness.demo()
-        #expect(!h.model.showsHighlights && h.model.highlightedBookCount == 0)
+        #expect(h.model.highlightedBookCount == 0)
         #expect(h.model.title(of: .highlights) == "Highlights")
         #expect(!SidebarItem.fixed.contains(.highlights))
+        #expect(h.model.libraryEntries.contains(.highlights))
         h.model.sidebarSelection = .highlights
         await h.model.settle()
         await h.model.reloadAll()
-        #expect(h.model.sidebarSelection == .allBooks)
+        #expect(h.model.sidebarSelection == .highlights && h.titles.isEmpty)
+        #expect(h.model.emptyState == .noHighlights)
+        #expect(EmptyState.noHighlights.title == "No highlights yet")
+        #expect(EmptyState.noHighlights.message.contains("Kindle") && EmptyState.noHighlights.message.contains("Audible"))
+        // Switched off in Settings, it is gone like any other list.
+        h.model.setInSidebar(.highlights, false)
+        #expect(!h.model.libraryEntries.contains(.highlights) && h.model.sidebarSelection == .allBooks)
+        h.model.setInSidebar(.highlights, true)
 
         try await h.highlight("Salt Road", [S.incoming("s1", "Salt."), S.incoming("s2", "Road.")])
         try await h.highlight(Self.rivers, [S.incoming("r1", "A kingfisher, once.", note: "halcyon days")])
-        #expect(h.model.showsHighlights)
         // Books, not highlights.
         #expect(h.model.highlightedBookCount == 2)
         h.model.sidebarSelection = .highlights
@@ -342,7 +351,7 @@ import VoxCarrelFixtures
         #expect(h.titles == [Self.rivers, "Salt Road"])
         #expect(h.model.windowTitle == "Highlights")
 
-        // The last highlight gone, so is the item.
+        // The last highlight gone, the list stays and says how to bring some in.
         let service = try h.service()
         for book in try h.ids([Self.rivers, "Salt Road"]) {
             for highlight in try service.highlights(forBook: book) {
@@ -350,8 +359,20 @@ import VoxCarrelFixtures
             }
         }
         await h.model.reloadAll()
-        #expect(!h.model.showsHighlights)
-        #expect(h.model.sidebarSelection == .allBooks)
+        #expect(h.model.highlightedBookCount == 0)
+        #expect(h.model.sidebarSelection == .highlights && h.model.emptyState == .noHighlights)
+    }
+
+    // Shelves and Genres fold, and what was folded is remembered.
+    @Test func theSidebarsShelvesAndGenresFoldAndAreRemembered() async throws {
+        let h = try await Harness.demo()
+        #expect(SidebarSection.allCases.allSatisfy(h.model.isSidebarSectionOpen))
+        h.model.setSidebarSection(.genres, open: false)
+        #expect(!h.model.isSidebarSectionOpen(.genres) && h.model.isSidebarSectionOpen(.shelves))
+        #expect(h.model.defaults.stringArray(forKey: "sidebarSectionsClosed") == ["genres"])
+        h.model.setSidebarSection(.genres, open: true)
+        #expect(h.model.isSidebarSectionOpen(.genres))
+        #expect(h.model.defaults.stringArray(forKey: "sidebarSectionsClosed") == [])
     }
 
     /// The search leaves highlights out until it is told in Settings to look in them.
@@ -383,7 +404,7 @@ import VoxCarrelFixtures
         #expect(h.titles.contains("Salt Road"))
         h.model.searchText = "Quiet Rivers"
         await h.model.settle()
-        #expect(h.titles.contains(Self.rivers) && h.model.showsHighlights)
+        #expect(h.titles.contains(Self.rivers) && h.model.highlightedBookCount > 0)
 
         // On again, the words of a highlight find their book again.
         h.model.searchFindsHighlights = true

@@ -146,6 +146,18 @@ extension AppModel {
         }
     }
 
+    /// Whether a section of the sidebar that folds, Shelves or Genres, is open. Folding
+    /// one shut is remembered; its heading stays, with its buttons, so that it can be
+    /// opened again and a shelf can still be made.
+    public func isSidebarSectionOpen(_ section: SidebarSection) -> Bool {
+        !closedSidebarSections.contains(section.rawValue)
+    }
+
+    public func setSidebarSection(_ section: SidebarSection, open: Bool) {
+        if open { closedSidebarSections.remove(section.rawValue) } else { closedSidebarSections.insert(section.rawValue) }
+        defaults.set(closedSidebarSections.sorted(), forKey: Self.sectionsClosedKey)
+    }
+
     /// How many books all the checks find between them, a book counted once for each
     /// check that finds it.
     public var tidyCount: Int { sidebar.tidy.reduce(0) { $0 + $1.count } }
@@ -187,4 +199,9 @@ extension AppModel {
         // A check that finds nothing more has no line to stay on.
         if !sidebar.tidy.contains(where: { $0.check == check }) { sidebarSelection = .allBooks }
     }
+}
+
+/// The sections of the sidebar that fold and have a heading of their own making.
+public enum SidebarSection: String, Sendable, CaseIterable {
+    case shelves, genres
 }

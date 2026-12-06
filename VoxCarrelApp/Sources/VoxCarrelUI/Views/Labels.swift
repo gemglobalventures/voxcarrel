@@ -82,6 +82,7 @@ extension EmptyState {
         case .noAudibleBooks: "cloud"
         case .nothingUpNext: SidebarItem.upNext.symbol
         case .noHiddenBooks: SidebarItem.hidden.symbol
+        case .noHighlights: SidebarItem.highlights.symbol
         }
     }
 
@@ -92,6 +93,7 @@ extension EmptyState {
         case .noAudibleBooks: "books.empty.onAudible"
         case .nothingUpNext: "books.empty.upNext"
         case .noHiddenBooks: "books.empty.hidden"
+        case .noHighlights: "books.empty.highlights"
         }
     }
 }

@@ -283,7 +283,7 @@ import VoxCarrelFixtures
         // Nothing has changed.
         #expect(try h.store().books().count == before)
         #expect(try h.store().highlightCounts().isEmpty)
-        #expect(!h.model.showsHighlights)
+        #expect(h.model.highlightedBookCount == 0)
 
         session.cancel()
         #expect(h.model.highlightsImport == nil)
@@ -405,7 +405,7 @@ import VoxCarrelFixtures
         #expect(try store.highlights(forBook: try h.id("Quiet Rivers")).map(\.text) == ["The river."])
         // And the model shows them.
         #expect(h.model.showsOnKindle && h.model.onKindleCount == 2)
-        #expect(h.model.showsHighlights && h.model.highlightedBookCount == 3)
+        #expect(h.model.highlightedBookCount == 3)
         #expect(h.model.highlightCount(for: try h.id("Deep Work")) == 2)
         await h.model.audibleCovers?.value
 

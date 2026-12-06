@@ -279,6 +279,18 @@ private struct BooksView: View {
                 Text(empty.message)
             } actions: {
                 // The words say "choose Import": it is here to be chosen.
+                // The words name the ways highlights come in: two of them are here to be chosen.
+                if empty == .noHighlights {
+                    // One under the other: the second's name is long, and side by side it is cut short.
+                    VStack(spacing: 8) {
+                        Button("Import Highlights…") { model.beginHighlightsImport() }
+                            .disabled(!model.canImportHighlights)
+                            .accessibilityIdentifier("empty.importHighlights")
+                        Button(AppModel.highlightsFileMenuTitle) { Panels.importHighlightsFile(into: model) }
+                            .disabled(!model.canImportHighlights)
+                            .accessibilityIdentifier("empty.importHighlightsFile")
+                    }
+                }
                 if empty == .emptyLibrary {
                     VStack(spacing: 10) {
                         Button("Import…") { Panels.importFiles(into: model) }

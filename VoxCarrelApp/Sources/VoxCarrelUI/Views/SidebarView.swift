@@ -54,7 +54,7 @@ struct SidebarView: View {
 
             // The smart shelves, each with the number of books it holds now. The
             // header has the button that makes one.
-            Section(isExpanded: .constant(true)) {
+            Section(isExpanded: sectionOpen(.shelves)) {
                 ForEach(model.shelves) { shelf in
                     Label(shelf.name, systemImage: shelf.item.symbol)
                         .lineLimit(1)
@@ -83,9 +83,6 @@ struct SidebarView: View {
             } header: {
                 ShelvesHeader(model: model)
             }
-            // The header's own button stands where the button that hides a section would:
-            // the section cannot be folded, by the pointer or by anything else.
-            .collapsible(false)
 
             // What is untidy about the library: a line for each check that finds
             // something, with how many books it finds. Not shown for a tidy library.
@@ -121,7 +118,7 @@ struct SidebarView: View {
 
             // G34–G36: the genres by group, each with its count, then the books that
             // have none. G13, G23, G29: the header has what is done with genres.
-            Section(isExpanded: .constant(true)) {
+            Section(isExpanded: sectionOpen(.genres)) {
                 ForEach(model.genreTree) { group in
                     DisclosureGroup(isExpanded: isOpen(group.group)) {
                         ForEach(group.genres) { genre in
@@ -157,9 +154,6 @@ struct SidebarView: View {
             } header: {
                 GenresHeader(model: model)
             }
-            // The header's own controls stand where the button that hides a section would:
-            // the section cannot be folded, by the pointer or by anything else.
-            .collapsible(false)
 
             Section("Collections") {
                 ForEach(model.sidebar.collections) { collection in
@@ -256,6 +250,12 @@ struct SidebarView: View {
             set: { model.setOpen($0, group: group) })
     }
 
+    /// Whether Shelves or Genres is open, as the model remembers it.
+    private func sectionOpen(_ section: SidebarSection) -> Binding<Bool> {
+        let model = model
+        return Binding(get: { model.isSidebarSectionOpen(section) }, set: { model.setSidebarSection(section, open: $0) })
+    }
+
     /// Whether the Tidy section is open, as the model remembers it.
     private var tidyOpen: Binding<Bool> {
         let model = model
@@ -302,8 +302,8 @@ private struct ShelvesHeader: View {
             .accessibilityLabel("New Smart Shelf")
             .accessibilityIdentifier("sidebar.shelves.new")
         }
-        // Clear of the list's scroll bar, which is drawn over the header's end when it shows.
-        .padding(.trailing, 14)
+        // Clear of the button that folds the section, which the list draws at the header's end.
+        .padding(.trailing, 26)
     }
 }
 
@@ -350,8 +350,8 @@ private struct GenresHeader: View {
             .accessibilityLabel("Genres")
             .accessibilityIdentifier("sidebar.genres.menu")
         }
-        // Clear of the list's scroll bar, which is drawn over the header's end when it shows.
-        .padding(.trailing, 14)
+        // Clear of the button that folds the section, which the list draws at the header's end.
+        .padding(.trailing, 26)
     }
 }
 
