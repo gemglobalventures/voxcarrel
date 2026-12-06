@@ -682,8 +682,10 @@ public struct BookScanner {
     /// file is dropped. A file is a copy of another when the two hold the same sound
     /// or text, tags aside (`ContentPrint`), or failing a print of that kind are byte
     /// for byte the same. Only files that could be the same are read through: those
-    /// that share the cheap part of a content print, or a size. The parts of one book
-    /// are never copies of one another, and a file kept in iCloud and not here is not
+    /// that share the cheap part of a content print, or a size, with a file of another
+    /// book. The parts of one book are never copies of one another, so files that
+    /// share these only among themselves are not read: the parts of an audiobook cut
+    /// to one length are often one size. A file kept in iCloud and not here is not
     /// read.
     static func withoutCopies(
         _ candidates: [CandidateBook], isOnThisMac: (URL) -> Bool = BookScanner.isOnThisMac
@@ -692,17 +694,17 @@ public struct BookScanner {
         let smallest = 4096
         func size(_ url: URL) -> Int? { (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
 
-        // What each file could be told by, and how many files share it.
+        // What each file could be told by, and how many books have a file with it.
         var keys: [String: ContentPrint.Key] = [:]
-        var shared: [String: Int] = [:]
-        var sizes: [Int: Int] = [:]
-        for candidate in candidates {
+        var shared: [String: Set<Int>] = [:]
+        var sizes: [Int: Set<Int>] = [:]
+        for (index, candidate) in candidates.enumerated() {
             for file in candidate.files {
                 guard let bytes = size(file.url), bytes >= smallest, isOnThisMac(file.url) else { continue }
-                sizes[bytes, default: 0] += 1
+                sizes[bytes, default: []].insert(index)
                 if let key = ContentPrint.key(of: file.url) {
                     keys[file.url.path] = key
-                    shared[key.prefix, default: 0] += 1
+                    shared[key.prefix, default: []].insert(index)
                 }
             }
         }
@@ -711,10 +713,10 @@ public struct BookScanner {
         func marks(of url: URL) -> [String] {
             guard let bytes = size(url), bytes >= smallest, isOnThisMac(url) else { return [] }
             var found: [String] = []
-            if let key = keys[url.path], shared[key.prefix, default: 0] > 1, let print = key.full() {
+            if let key = keys[url.path], shared[key.prefix, default: []].count > 1, let print = key.full() {
                 found.append("content:" + print)
             }
-            if sizes[bytes, default: 0] > 1, let print = fingerprint(of: url) { found.append("bytes:" + print) }
+            if sizes[bytes, default: []].count > 1, let print = fingerprint(of: url) { found.append("bytes:" + print) }
             return found
         }
 
