@@ -212,7 +212,7 @@ extension LibraryService {
     /// A copy of a library file that can be changed whatever the original allows.
     private static func copyForSending(_ file: URL, to copy: URL) throws {
         let fm = FileManager.default
-        try fm.copyItem(at: file, to: copy)
+        try fm.copyFile(at: file, to: copy)
         try? fm.setAttributes([.immutable: false], ofItemAtPath: copy.path)
         try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: copy.path)
     }

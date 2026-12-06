@@ -36,8 +36,9 @@ enum SafeFileUpdate {
         // the same extension, because the format libraries choose a parser by it.
         let copy = folder.appendingPathComponent(".voxcarrel-\(UUID().uuidString).\(url.pathExtension)")
         do {
-            // On APFS this is an instant copy-on-write clone; elsewhere a full copy.
-            try fm.copyItem(at: url, to: copy)
+            // On APFS this is an instant copy-on-write clone; elsewhere a full copy, and
+            // on a share that refuses an attribute, a copy of what it takes.
+            try fm.copyFile(at: url, to: copy)
             try change(copy)
             try verify(copy)
             _ = try fm.replaceItemAt(url, withItemAt: copy)

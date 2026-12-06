@@ -636,7 +636,7 @@ public final class LibraryService {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "\(UUID().uuidString).orig"
         let copy = folder.appendingPathComponent(name)
-        try fm.copyItem(at: url, to: copy)
+        try fm.copyFile(at: url, to: copy)
         // The copy is the library's own: a lock copied with it would stop it being
         // put back or cleared away. Its date is the file's, so that the file put back
         // is the file that was.
@@ -688,7 +688,7 @@ public final class LibraryService {
         // On another, a copy beside the file first, under a working copy's name.
         let beside = url.deletingLastPathComponent()
             .appendingPathComponent(".voxcarrel-\(UUID().uuidString).\(url.pathExtension)")
-        if (try? FileManager.default.copyItem(at: kept, to: beside)) != nil {
+        if (try? FileManager.default.copyFile(at: kept, to: beside)) != nil {
             before.setTime(ofFileAt: beside)
             if rename(beside.path, url.path) == 0 { return true }
             try? FileManager.default.removeItem(at: beside)

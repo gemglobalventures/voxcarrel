@@ -151,7 +151,7 @@ extension LibraryService {
             .appendingPathComponent("voxcarrel-before-repair-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
         let kept = aside.appendingPathComponent(url.lastPathComponent)
-        try FileManager.default.copyItem(at: url, to: kept)
+        try FileManager.default.copyFile(at: url, to: kept)
 
         let outcome: EpubRepair.Outcome
         do {
