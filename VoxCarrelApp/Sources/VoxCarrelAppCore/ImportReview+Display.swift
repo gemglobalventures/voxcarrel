@@ -376,6 +376,14 @@ extension ImportReview {
     public static let copiedFromCalibre =
         "Copied from your calibre library, which is left as it is. Changes you make here are not made there."
 
+    /// What is said while dropped files are read, before the review.
+    public static let readingFiles = "Reading files…"
+
+    /// The same once there are enough files for a count to mean something.
+    public static func filesRead(_ done: Int, of total: Int) -> String {
+        "\(readingFiles) \(done.formatted()) of \(total.formatted())"
+    }
+
     /// What is said when every file that was read is in the library already.
     public static func allAlreadyInLibrary(_ files: Int) -> String {
         files == 1

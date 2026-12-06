@@ -32,6 +32,25 @@ import VoxCarrelFixtures
         #expect(h.model.alert == nil)
     }
 
+    /// How far the reading has got is said only while the reading is still going.
+    @Test func theCountOfFilesReadIsSaidOnlyWhileReading() async throws {
+        let h = try await Harness.empty()
+        h.model.sayFilesRead(20, of: 900)
+        #expect(h.model.busyLabel == nil)
+
+        h.model.busyLabel = ImportReview.readingFiles
+        h.model.sayFilesRead(20, of: 900)
+        #expect(h.model.busyLabel == "Reading files… 20 of 900")
+        h.model.sayFilesRead(340, of: 900)
+        #expect(h.model.busyLabel == "Reading files… 340 of 900")
+
+        // A word that comes late, when something else has begun, changes nothing.
+        h.model.busyLabel = "Importing 4 books…"
+        h.model.sayFilesRead(360, of: 900)
+        #expect(h.model.busyLabel == "Importing 4 books…")
+        h.model.busyLabel = nil
+    }
+
     /// A19, A20: the scan becomes a review, with the remembered copy setting and every destination worked out.
     @Test func beginningScansAndOpensTheReview() async throws {
         let h = try await Harness.empty()

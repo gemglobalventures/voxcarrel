@@ -415,6 +415,35 @@ import VoxCarrelFixtures
         #expect(f.service.scan(own).alreadyInLibrary.isEmpty)
     }
 
+    @Test func CI16_manyFilesAreCountedAsTheyAreHeldAgainstTheLibrarys() throws {
+        let f = try LibraryFixture().knowsFilesAgain()
+        let first = try f.makeEPUB("Shelf/First.epub")
+        let candidate = try #require(f.service.scan([first]).candidates.first)
+        _ = try f.service.importItems([ImportItem(candidate: candidate)], options: ImportOptions(mode: .copy))
+
+        // Forty books the library lacks, one of them the size the library's file was.
+        let folder = f.inbox.appendingPathComponent("Many")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let size = try #require(try first.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        for number in 1...40 {
+            let bytes = number == 7 ? size : 6000 + number
+            try Data(repeating: UInt8(number), count: bytes)
+                .write(to: folder.appendingPathComponent("Ann Author - Book \(number).epub"))
+        }
+
+        var said: [[Int]] = []
+        let result = f.service.scan([folder]) { done, total in said.append([done, total]) }
+        #expect(said == [[20, 40], [40, 40]])
+        // The same size is not the same file.
+        #expect(result.alreadyInLibrary.isEmpty)
+        #expect(result.candidates.count == 40)
+
+        // A handful of files says nothing.
+        said = []
+        _ = f.service.scan([first]) { done, total in said.append([done, total]) }
+        #expect(said.isEmpty)
+    }
+
     // MARK: An ebook's subjects
 
     @Test func CI18_anEbooksSubjectsThatAreNotGenresAreLeftOut() throws {

@@ -343,7 +343,7 @@ extension AppModel {
     /// is one book there, as it is here.
     private func review(_ arrivals: [InboxArrival]) async {
         // FL12: the import itself would be refused.
-        guard !arrivals.isEmpty, review == nil, filesCanChange, let worker = await begin("Reading files…")
+        guard !arrivals.isEmpty, review == nil, filesCanChange, let worker = await begin(ImportReview.readingFiles)
         else { return }
         do {
             let seeds = try await worker.prepareImport(candidates: arrivals.map(\.candidate))

@@ -73,15 +73,26 @@ extension AppModel {
         }
     }
 
+    /// Says how far the reading before a review has got, while it is still going: a
+    /// word that comes late, after the reading has ended, changes nothing.
+    func sayFilesRead(_ done: Int, of total: Int) {
+        guard let label = busyLabel, label.hasPrefix(ImportReview.readingFiles) else { return }
+        busyLabel = ImportReview.filesRead(done, of: total)
+    }
+
     /// - Parameter untracked: True when the files are those the launch check found
     ///   loose in the library folder.
     private func beginImport(_ urls: [URL], untracked: Bool) async {
         // FL12: the import itself would be refused.
         guard !urls.isEmpty, review == nil, !layoutChangeIsUnresolved,
-              let worker = await begin("Reading files…")
+              let worker = await begin(ImportReview.readingFiles)
         else { return }
         do {
-            let scan = try await untracked ? worker.prepareImport(untracked: urls) : worker.prepareImport(urls)
+            let said: @Sendable (Int, Int) -> Void = { [weak self] done, total in
+                Task { @MainActor in self?.sayFilesRead(done, of: total) }
+            }
+            let scan = try await untracked
+                ? worker.prepareImport(untracked: urls, progress: said) : worker.prepareImport(urls, progress: said)
             if scan.seeds.isEmpty, !scan.alreadyInLibrary.isEmpty {
                 alert = ImportReview.allAlreadyInLibrary(scan.alreadyInLibrary.count)
             } else if scan.seeds.isEmpty {
