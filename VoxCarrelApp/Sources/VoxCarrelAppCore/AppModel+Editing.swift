@@ -264,12 +264,33 @@ extension AppModel {
 
     /// The same for these books, which need not be the selection. Does nothing when
     /// none of them has a file that can be repaired.
+    ///
+    /// A file left where it is, outside the library, is not otherwise changed: when
+    /// any of the files is one, it is asked first (`PendingPrompt.repairOutside`).
     public func repairLengthHeaders(for ids: Set<Int64>) async {
+        await repairLengthHeaders(for: ids, askedAboutOutside: false)
+    }
+
+    /// Goes on with the repair that was asked about.
+    public func confirmRepairOutside() async {
+        guard busyLabel == nil, case .repairOutside(let ids, _) = storedPrompt else { return }
+        storedPrompt = nil
+        await repairLengthHeaders(for: Set(ids), askedAboutOutside: true)
+    }
+
+    private func repairLengthHeaders(for ids: Set<Int64>, askedAboutOutside: Bool) async {
         // SV7, FL12
         guard !holdsMissing(ids), filesCanChange else { return }
         let ids = ordered(ids)
-        let files = rows.filter { ids.contains($0.id) }.map(\.repairableLengthFiles).reduce(0, +)
+        let chosen = rows.filter { ids.contains($0.id) }
+        let files = chosen.map(\.repairableLengthFiles).reduce(0, +)
         guard !ids.isEmpty, files > 0 else { return }
+        let outside = chosen.filter(\.book.keptOutside).map(\.repairableLengthFiles).reduce(0, +)
+        if outside > 0, !askedAboutOutside {
+            guard busyLabel == nil, storedPrompt == nil else { return }
+            storedPrompt = .repairOutside(ids: ids, files: outside)
+            return
+        }
         let titles = Dictionary(rows.map { ($0.id, $0.book.title) }) { first, _ in first }
         await perform(files == 1 ? "Repairing 1 file…" : "Repairing \(files) files…") { worker in
             let summary = UserMessage.repairSummary(

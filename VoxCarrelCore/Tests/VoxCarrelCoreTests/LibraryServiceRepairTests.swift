@@ -27,6 +27,26 @@ import VoxCarrelFixtures
 
     // MARK: Repair
 
+    /// The one change made to a book kept where its files are, and only when asked for.
+    @Test func aBookKeptOutsideTheLibraryIsRepairedWhereItIsAndUndoPutsItBack() async throws {
+        let f = try F()
+        let id = try f.importWrongHeaderBook()
+        try f.store.setKeptOutside(true, bookIds: [id])
+        let before = try contents(f, id)
+
+        let outcomes = try f.service.repairLengthHeaders(for: [id])
+
+        #expect(problems(outcomes.first) == [])
+        #expect(try f.service.undoLabel() == "Repair length headers in 3 files")
+        #expect(try f.store.files(bookId: id).allSatisfy { $0.lengthProblem == nil })
+        #expect(try contents(f, id) != before)
+        #expect(try f.store.book(id: id)?.keptOutside == true)
+        #expect(noWorkingCopies(f))
+
+        try f.service.undoLast()
+        #expect(try contents(f, id) == before)
+    }
+
     @Test func repairingABookRewritesEveryWrongHeaderAsOneOperation() async throws {
         let f = try F()
         let id = try f.importWrongHeaderBook()

@@ -51,6 +51,11 @@ public enum PendingPrompt: Equatable {
     /// Whether to unlink the Audible account. Answered with
     /// `AppModel.confirmUnlinkAudible`, or dismissed by setting `prompt` to nil.
     case unlinkAudible(deviceName: String?)
+    /// Whether to repair length headers in files that were left where they are, outside
+    /// the library: the one change made to such a file, so it is asked first. `files`:
+    /// how many files would be rewritten where they are. Answered with
+    /// `AppModel.confirmRepairOutside`, or dismissed by setting `prompt` to nil.
+    case repairOutside(ids: [Int64], files: Int)
 }
 
 public enum UnsavedChoice: Sendable {
