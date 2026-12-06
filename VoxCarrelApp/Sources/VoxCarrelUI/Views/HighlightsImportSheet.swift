@@ -75,10 +75,23 @@ struct HighlightsImportSheet: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text(session.sourcesTitle)
-                ForEach(Array(session.sources.enumerated()), id: \.offset) { index, source in
-                    Label(source, systemImage: "checkmark")
-                        .font(.callout)
-                        .accessibilityIdentifier("highlights.import.source.\(index)")
+                if session.choosesSources {
+                    ForEach(Array(session.offered.enumerated()), id: \.offset) { index, source in
+                        Toggle(
+                            source.title,
+                            isOn: Binding(
+                                get: { session.isTicked(source) },
+                                set: { session.setTicked(source, $0) }))
+                            .toggleStyle(.checkbox)
+                            .font(.callout)
+                            .accessibilityIdentifier("highlights.import.source.\(index)")
+                    }
+                } else {
+                    ForEach(Array(session.sources.enumerated()), id: \.offset) { index, source in
+                        Label(source, systemImage: "checkmark")
+                            .font(.callout)
+                            .accessibilityIdentifier("highlights.import.source.\(index)")
+                    }
                 }
             }
             Text(session.note)

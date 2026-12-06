@@ -194,6 +194,42 @@ import VoxCarrelFixtures
         #expect(session.canStart)
     }
 
+    @Test func withTwoSourcesEitherCanBeLeftUnreadAndThatIsRemembered() async throws {
+        let h = try await withToken()
+        try h.link()
+        h.audible.readwiseHolds([])
+        h.model.beginHighlightsImport()
+        var session = try #require(h.model.highlightsImport)
+        #expect(session.choosesSources && session.offered == [.readwise, .audible])
+        #expect(session.isTicked(.readwise) && session.isTicked(.audible))
+        session.setTicked(.audible, false)
+        session.setTicked(.readwise, false)
+        // With nothing ticked there is nothing to read.
+        #expect(!session.canStart)
+        session.setTicked(.readwise, true)
+        #expect(session.canStart)
+        session.start()
+        await session.reading?.value
+        #expect(session.phase == .review)
+        // Audible was not asked for anything.
+        #expect(!h.audible.asked.isEmpty && h.audible.asked.allSatisfy { $0.url?.host == "readwise.io" })
+        // Once it has read, the choice is no longer changed.
+        session.setTicked(.audible, true)
+        #expect(!session.isTicked(.audible))
+        session.cancel()
+
+        h.model.beginHighlightsImport()
+        session = try #require(h.model.highlightsImport)
+        #expect(session.isTicked(.readwise) && !session.isTicked(.audible))
+        session.cancel()
+
+        // The only source there is is always read, whatever was unticked.
+        h.model.removeReadwiseToken()
+        h.model.beginHighlightsImport()
+        session = try #require(h.model.highlightsImport)
+        #expect(!session.choosesSources && session.isTicked(.audible) && session.canStart)
+    }
+
     @Test func HL25_whileItReadsItSaysWhatItIsReading() async throws {
         #expect(T.readingReadwise == "Reading from Readwise…")
         #expect(T.readingMarks(12, of: 217) == "Reading marks from Audible, 12 of 217…")
