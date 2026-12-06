@@ -201,6 +201,19 @@ public final class LibraryStore: Sendable {
         error is DatabaseError
     }
 
+    /// What kind of trouble an error of the database itself is, so that it can be said
+    /// truthfully; nil for an error that is not the database's.
+    public static func databaseProblem(_ error: Error) -> DatabaseProblem? {
+        guard let error = error as? DatabaseError else { return nil }
+        switch error.resultCode {
+        case .SQLITE_BUSY, .SQLITE_LOCKED: return .inUse
+        case .SQLITE_READONLY, .SQLITE_CANTOPEN, .SQLITE_IOERR, .SQLITE_FULL, .SQLITE_PERM, .SQLITE_AUTH:
+            return .notReached
+        case .SQLITE_CORRUPT, .SQLITE_NOTADB, .SQLITE_FORMAT: return .damaged
+        default: return .refused
+        }
+    }
+
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1") { db in

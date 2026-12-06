@@ -346,6 +346,23 @@ import VoxCarrelFixtures
         #expect(text == "The library's database could not be read. It may be damaged, or not a VoxCarrel library.")
     }
 
+    /// Only a database that is damaged is said to be: one in use elsewhere, one that
+    /// cannot be reached and one that refused a change are each said as what they are.
+    @Test func eachKindOfDatabaseTroubleIsSaidAsWhatItIs() {
+        #expect(LibraryStore.databaseProblem(LibraryError.nothingToUndo) == nil)
+        let texts = DatabaseProblem.allCases.map { UserMessage.text(for: $0) }
+        #expect(Set(texts).count == texts.count)
+        #expect(UserMessage.text(for: .damaged).contains("may be damaged"))
+        for kind in [DatabaseProblem.inUse, .notReached] {
+            #expect(!UserMessage.text(for: kind).contains("damaged"))
+        }
+        #expect(UserMessage.text(for: .inUse).contains("another copy of VoxCarrel"))
+        #expect(UserMessage.text(for: .refused).contains("does not mean the library is damaged"))
+        for text in texts {
+            for word in ["SQL", "sqlite", "error 5", "constraint"] { #expect(!text.contains(word)) }
+        }
+    }
+
     // MARK: Lookup
 
     /// K2: what a lookup source's failure is called, naming the source.
