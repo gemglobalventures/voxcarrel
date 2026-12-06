@@ -9,11 +9,16 @@ public enum SidebarItem: Hashable, Sendable {
     /// Every book owned as a Kindle book. Shown only while the library has one
     /// (`AppModel.showsOnKindle`), and not one of `fixed`.
     case onKindle
+    /// The books owned on Audible that have no audio file here: what is still to be
+    /// brought over. Shown only while there is one and another that has its audio
+    /// (`AppModel.showsNotDownloaded`), and not one of `fixed`.
+    case notDownloaded
     /// The comics: books whose every file to read is a comic's archive. Shown only
     /// while the library has one (`AppModel.showsComics`), and not one of `fixed`.
     case comics
-    /// Every book that has a highlight. Shown only while a book has one
-    /// (`AppModel.showsHighlights`), and not one of `fixed`.
+    /// Every book that has a highlight. Shown whether or not a book has one, so that
+    /// the way to bringing highlights in can be found; not one of `fixed`, since it can
+    /// be switched off.
     case highlights
     /// The books that have one value of a browse field. A genre is one of these:
     /// `.browse(.genre, name)` is the one way a genre is selected.
@@ -146,6 +151,19 @@ public struct FileRow: Identifiable, Equatable, Sendable {
         self.name = name
         self.isMissing = isMissing
         self.allowedRoles = allowedRoles
+    }
+
+    /// True for a file of a book kept where its files are, outside the library folder.
+    public var isKeptOutside = false
+
+    /// What is said under a file that cannot be found; nil for one that is there. A
+    /// file kept outside the library may only be on a drive that is not connected, so
+    /// it is not called missing.
+    public var missingText: String? {
+        guard isMissing else { return nil }
+        return isKeptOutside
+            ? "This file cannot be reached: its drive may not be connected."
+            : "This file is missing."
     }
 
     /// What is wrong with the file's length header, in words; nil when nothing is.
@@ -304,6 +322,8 @@ public struct SidebarData: Equatable, Sendable {
     public var tags: [String] = []
     /// How many books are owned on Kindle.
     public var kindleCount = 0
+    /// How many books owned on Audible have no audio file here.
+    public var notDownloadedCount = 0
     /// The fields the owner has defined for the books of this library, in their order.
     public var fields: [CustomField] = []
     /// How many books are comics. They are not counted among the ebooks.

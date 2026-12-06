@@ -277,6 +277,9 @@ func layoutTree(_ root: URL) -> [String] {
     @Test func aSavedLayoutThatCannotBeReadIsSaidAndCanBeReplaced() async throws {
         let h = try await Harness.demo()
         #expect(h.model.layoutUnreadableText == nil)
+        // The pattern is written from a second connection: the model's own work behind
+        // the window is let finish first, so that the two do not write at once.
+        await h.model.settle()
         try h.store().setFolderPatternText("{Auther}/{Title")
         await h.model.reloadAll()
         #expect(h.model.layoutUnreadableText
@@ -297,6 +300,7 @@ func layoutTree(_ root: URL) -> [String] {
         #expect(h.model.layoutUnreadableText == nil)
 
         // Another library has its own.
+        await h.model.settle()
         try h.store().setFolderPatternText("{Auther}/{Title")
         await h.model.reloadAll()
         #expect(h.model.layoutUnreadableText != nil)

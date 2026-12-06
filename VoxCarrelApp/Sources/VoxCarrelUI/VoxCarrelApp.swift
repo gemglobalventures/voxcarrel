@@ -68,17 +68,6 @@ struct AppCommands: Commands {
         CommandMenu("Library") {
             GenreCommandItems(model: model, updateTitle: "Update Genre Tags in Files…", prefix: "menu.library")
             Divider()
-            AudibleCommandItem(model: model)
-            KindleCommandItem(model: model)
-            Button(AudiobookshelfImportText.menuTitle) { model.beginAudiobookshelfImport() }
-                .disabled(!model.canImportFromAudiobookshelf)
-                .accessibilityIdentifier("menu.library.audiobookshelfImport")
-            Button(HeldText.libroFmMenuTitle) { Panels.bringInHeldList(into: model) }
-                .disabled(!model.canBringInHeldList)
-                .accessibilityIdentifier("menu.library.heldList")
-            Button(HeldText.listMenuTitle) { Panels.bringInListFile(into: model) }
-                .disabled(!model.canBringInHeldList)
-                .accessibilityIdentifier("menu.library.listFile")
             HighlightsCommandItem(model: model)
             HardcoverCommandItem(model: model)
             Divider()
@@ -88,6 +77,8 @@ struct AppCommands: Commands {
             Button(FileCheckText.menuTitle) { Task { await model.checkFiles() } }
                 .disabled(!model.canCheckFiles)
                 .accessibilityIdentifier("menu.library.checkFiles")
+            Divider()
+            BackupCommandItems(model: model)
         }
         CommandGroup(after: .help) {
             Button(DemoLibraryText.commandTitle) { Task { await model.openDemoLibrary() } }
@@ -127,7 +118,7 @@ private struct AudibleCommandItem: View {
     let model: AppModel
 
     var body: some View {
-        Button(model.audibleMenuTitle) {
+        Button(ImportMenuText.short(model.audibleMenuTitle)) {
             model.audibleMenuCommand()
         }
         .disabled(!model.canUseAudibleMenu)
@@ -141,7 +132,7 @@ private struct KindleCommandItem: View {
     let model: AppModel
 
     var body: some View {
-        Button(model.kindleMenuTitle) {
+        Button(ImportMenuText.short(model.kindleMenuTitle)) {
             model.beginKindleImport()
         }
         .disabled(!model.canImportKindleLibrary)
@@ -151,6 +142,23 @@ private struct KindleCommandItem: View {
 
 /// Bringing in highlights from Readwise and the marks made on Audible. With neither set
 /// up its sheet says what is needed, so that the way in can be found.
+/// A backup of the library's details, and going back to one, from the menu.
+private struct BackupCommandItems: View {
+    let model: AppModel
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button(BackupText.menuBackUpTitle) { Task { await model.backUpNow(saying: true) } }
+            .disabled(!model.canBackUp)
+            .accessibilityIdentifier("menu.library.backUp")
+        Button(BackupText.menuRestoreTitle) {
+            if model.beginRestoreFromMenu() { openSettings() }
+        }
+        .disabled(!model.canRestoreBackup)
+        .accessibilityIdentifier("menu.library.restore")
+    }
+}
+
 private struct HardcoverCommandItem: View {
     let model: AppModel
 
@@ -218,11 +226,26 @@ private struct ImportCommand: View {
         .keyboardShortcut("i", modifiers: .command)
         .disabled(!model.canImport)
         .accessibilityIdentifier("menu.file.import")
-        Button(AppModel.calibreImportMenuTitle) {
-            Panels.importCalibreLibrary(into: model)
+        // A library kept somewhere else, each under a name without the submenu's own words.
+        Menu(ImportMenuText.submenuTitle) {
+            Button(ImportMenuText.short(AppModel.calibreImportMenuTitle)) {
+                Panels.importCalibreLibrary(into: model)
+            }
+            .disabled(!model.canImport)
+            .accessibilityIdentifier("menu.file.importCalibre")
+            AudibleCommandItem(model: model)
+            KindleCommandItem(model: model)
+            Button(ImportMenuText.short(AudiobookshelfImportText.menuTitle)) { model.beginAudiobookshelfImport() }
+                .disabled(!model.canImportFromAudiobookshelf)
+                .accessibilityIdentifier("menu.library.audiobookshelfImport")
+            Button(ImportMenuText.short(HeldText.libroFmMenuTitle)) { Panels.bringInHeldList(into: model) }
+                .disabled(!model.canBringInHeldList)
+                .accessibilityIdentifier("menu.library.heldList")
+            Button(ImportMenuText.short(HeldText.listMenuTitle)) { Panels.bringInListFile(into: model) }
+                .disabled(!model.canBringInHeldList)
+                .accessibilityIdentifier("menu.library.listFile")
         }
-        .disabled(!model.canImport)
-        .accessibilityIdentifier("menu.file.importCalibre")
+        .accessibilityIdentifier("menu.file.importFrom")
         // The selected arrivals, or all of them when none is selected.
         Button("Review Inbox…") {
             Task { await model.reviewInbox() }

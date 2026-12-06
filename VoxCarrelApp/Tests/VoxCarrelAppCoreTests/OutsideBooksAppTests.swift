@@ -43,6 +43,9 @@ import VoxCarrelFixtures
         let away = try #require(h.model.rows.first { $0.id == row.id })
         #expect(away.isOutOfReach && away.outsideText?.contains("the drive may not be connected") == true)
         #expect(!away.book.needsAttention && away.warningText == nil)
+        // The inspector does not call its file missing either: it may only be away.
+        let awayFile = try #require(try await h.model.worker?.detail(bookId: row.id)?.files.first)
+        #expect(awayFile.isMissing && awayFile.missingText == "This file cannot be reached: its drive may not be connected.")
         try FileManager.default.moveItem(at: parked, to: file)
         await h.model.reloadAll()
         await h.model.settle()

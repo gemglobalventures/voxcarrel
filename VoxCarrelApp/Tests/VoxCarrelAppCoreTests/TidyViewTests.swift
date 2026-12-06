@@ -9,6 +9,21 @@ import VoxCarrelFixtures
 /// books off it.
 @MainActor
 @Suite struct TidyViewTests {
+    @Test func foldingTheTidySectionShutIsRememberedAcrossLaunches() async throws {
+        let h = try await Harness.demo()
+        #expect(h.model.showsTidy && h.model.isTidyOpen)
+        h.model.isTidyOpen = false
+        // Folded, not gone: the heading stays to open it by.
+        #expect(h.model.showsTidy && !h.model.isTidyOpen)
+        let again = h.relaunched()
+        await again.start()
+        #expect(!again.isTidyOpen)
+        again.isTidyOpen = true
+        let third = h.relaunched()
+        await third.start()
+        #expect(third.isTidyOpen)
+    }
+
     @Test func aCheckListsItsBooksAndLetsThemOff() async throws {
         let h = try await Harness.demo()
         // The demo library has a book with no author, one with no year, and several

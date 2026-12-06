@@ -170,6 +170,9 @@ public final class AppModel {
         storedGroupsBySeries = defaults.object(forKey: Keys.groupsBySeries) as? Bool ?? false
         storedSendSquareCover = defaults.object(forKey: SendKeys.squareCover) as? Bool ?? true
         // G34
+        isTidyClosed = defaults.bool(forKey: Self.tidyClosedKey)
+        closedSidebarSections = Set(defaults.stringArray(forKey: Self.sectionsClosedKey) ?? [])
+        sidebarOff = Set(defaults.stringArray(forKey: Self.sidebarOffKey) ?? [])
         closedGenreGroups = Set(
             (defaults.array(forKey: GenreKeys.closedGroups) as? [String] ?? []).compactMap(GenreGroup.init))
         // EX4: the model exists now, and each extension is told so, once.
@@ -1692,7 +1695,6 @@ public final class AppModel {
 
     enum SendKeys {
         static let squareCover = "sendSquareCover"
-        static let ownNetworks = "sendOwnNetworks"
     }
 
     @ObservationIgnored let phoneLink: PhoneLinking
@@ -1728,6 +1730,14 @@ public final class AppModel {
 
     /// G34: the groups of the sidebar's tree that the owner has closed. Remembered.
     var closedGenreGroups: Set<GenreGroup>
+    static let tidyClosedKey = "sidebarTidyClosed"
+    /// Whether the sidebar's Tidy section is folded shut. Open until the owner folds it.
+    var isTidyClosed: Bool
+    static let sectionsClosedKey = "sidebarSectionsClosed"
+    /// The other sections of the sidebar the owner has folded shut, by name. Remembered.
+    var closedSidebarSections: Set<String>
+    /// The lists of the sidebar's Library section the owner has turned off, by name.
+    var sidebarOff: Set<String>
     /// G23: Manage Genres; not nil shows the sheet.
     public internal(set) var genreManager: GenreManager?
     /// G14: the preview of "Update files…"; not nil shows the sheet.
@@ -1812,6 +1822,8 @@ public final class AppModel {
     public internal(set) var audibleImport: AudibleImportSession?
     /// The tab the Settings window shows: one of the app's own by its name, or an extension's by its `id`.
     public var settingsTab = "general"
+    /// Whether Settings shows its list of backups to restore from.
+    public var isChoosingBackup = false
     /// Import from Audiobookshelf, while its sheet is up.
     public internal(set) var audiobookshelfImport: AudiobookshelfImportSession?
     /// How a file is fetched from a server to this Mac. Tests put their own in its place.
@@ -1923,6 +1935,12 @@ public final class AppModel {
 }
 
 extension SidebarData {
+    /// Whether Not Downloaded has a line: some book owned on Audible has no audio here,
+    /// and some other has. With none brought over yet it would only repeat On Audible.
+    var showsNotDownloaded: Bool {
+        notDownloadedCount > 0 && notDownloadedCount < (counts[.onAudible] ?? 0)
+    }
+
     /// Whether the sidebar has this item to show.
     func contains(_ item: SidebarItem) -> Bool {
         switch item {
@@ -1934,8 +1952,8 @@ extension SidebarData {
         case .shelf(let id): shelves.contains { $0.id == id }
         // Each is shown only while it has books.
         case .onKindle: kindleCount > 0
+        case .notDownloaded: showsNotDownloaded
         case .comics: comicCount > 0
-        case .highlights: highlightedCount > 0
         // A check that finds nothing more, and has no book let off it, has no line.
         case .tidy(let check): tidy.contains { $0.check == check }
         default: true

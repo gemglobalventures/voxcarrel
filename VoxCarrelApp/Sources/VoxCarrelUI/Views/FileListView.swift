@@ -38,7 +38,9 @@ private struct FileItem: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(file.name)
-                .foregroundStyle(file.isMissing ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+                .foregroundStyle(
+                    file.isMissing
+                        ? (file.isKeptOutside ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red)) : AnyShapeStyle(.primary))
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .fixedSize(horizontal: false, vertical: true)
@@ -81,10 +83,10 @@ private struct FileItem: View {
             }
             .controlSize(.small)
 
-            if file.isMissing {
-                Text("This file is missing.")
+            if let missing = file.missingText {
+                Text(missing)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(file.isKeptOutside ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
                     .accessibilityIdentifier("inspector.file.\(file.id).missing")
             }
             if let problem = file.file.writeProblem {

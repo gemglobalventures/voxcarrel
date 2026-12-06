@@ -26,14 +26,12 @@ final class FakeSleepGuard: SleepGuarding {
     }
 }
 
-/// A `LocalNetworkReading` that reads nothing: a test says which network the Mac is on.
+/// A `LocalNetworkReading` that reads nothing: a test says which addresses the Mac has.
 @MainActor
 final class FakeNetwork: LocalNetworkReading {
     var localAddresses = ["192.168.1.20"]
-    var network: NetworkIdentity? = NetworkIdentity(router: "192.168.1.1", hardware: "a4:5e:60:c1:02:9f", name: "Home")
 
     func addresses() -> [String] { localAddresses }
-    func identity() -> NetworkIdentity? { network }
 }
 
 /// What a folder holds, to tell whether anything in it was changed: each file's path,

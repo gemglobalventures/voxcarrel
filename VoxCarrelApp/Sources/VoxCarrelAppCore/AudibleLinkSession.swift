@@ -178,7 +178,7 @@ public final class AudibleLinkSession {
     }
 
     /// What to say under it: where the library is brought in from.
-    public let doneNote = "To bring in your books, choose Import Audible Library from the Library menu."
+    public let doneNote = "To bring in your books, choose \(ImportMenuText.audiblePath)."
 
     /// "Done" once linked, "Cancel" until then.
     public var closeTitle: String {

@@ -17,6 +17,10 @@ VoxCarrel organizes your files into a tidy folder layout, writes metadata and co
 
 > **Version 1.0:** Everything described below works today, verified by ~3,800 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
 
+[![A 30-second demo: a folder of 130 loose files is dropped on VoxCarrel, reviewed, and becomes a sorted library with covers](Screenshots/demo.jpg)](https://voxcarrel.com/)
+
+**[Watch the 30-second demo](https://voxcarrel.com/)** — a folder of 130 loose files, dropped in, reviewed, and sorted with covers.
+
 ![The library as a cover grid, with series shown as stacks of covers and one book open in the inspector](Screenshots/library-grid.png)
 
 | | |
@@ -80,10 +84,10 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **Try your Calibre library first:** **Try Your Calibre Library…** on the welcome screen catalogues a Calibre library where it is, with nothing in it moved, copied or changed. Keep the result as your library in a folder you choose, or stop and nothing is left behind.
 - **Watch folders:** Point at `Downloads` or any folder; new files wait in an Inbox until you review them.
 - **Audible & Kindle libraries:** Link your Amazon account to see the books you own there alongside local files. Books you already have are marked, not added twice.
-- **Libro.fm:** **Library ▸ Books from a Libro.fm File…** reads the list saved from your Libro.fm Library page: books you have are marked as bought there (with their ISBNs), the rest are added as entries, and you see the counts first. DRM-free audio downloaded from Libro.fm imports like any other file and is marked as bought there automatically.
-- **Audiobookshelf:** **Library ▸ Import from Audiobookshelf…** signs in to your own server, lists its books against your library, and brings in the ones you lack with their files, details and covers. What you have heard comes with them: started and finished status with their dates, your bookmarks, and where you had got to, kept as highlights at their times. Run it again any time: nothing is brought in twice, and nothing on the server is changed.
+- **Libro.fm:** **File ▸ Import From ▸ Libro.fm File…** reads the list saved from your Libro.fm Library page: books you have are marked as bought there (with their ISBNs), the rest are added as entries, and you see the counts first. DRM-free audio downloaded from Libro.fm imports like any other file and is marked as bought there automatically.
+- **Audiobookshelf:** **File ▸ Import From ▸ Audiobookshelf…** signs in to your own server, lists its books against your library, and brings in the ones you lack with their files, details and covers. What you have heard comes with them: started and finished status with their dates, your bookmarks, and where you had got to, kept as highlights at their times. Run it again any time: nothing is brought in twice, and nothing on the server is changed.
 - **Books held anywhere else:** Use **Also Held On…** in the inspector to mark a book as held, or **Book ▸ Add Book Held Elsewhere…** to add one you have no files of, on Apple Books, Google Play Books, Kobo, Nook, Chirp, Everand, Spotify, Libby, Hoopla, BorrowBox, cloudLibrary, or a place you name—purchased, included with a subscription, borrowed until a date, or saved. VoxCarrel signs in to none of these; it records what you tell it.
-- **Books from a list:** **Library ▸ Books from a List File…** reads any CSV with a `Title` column (optionally `Author`, `Series`, `Number`, `ISBN`, `Format`, `Place`, `How`), or a Goodreads export, asks where those books are held, and shows what would be marked and added before anything changes—handy for completing a series from books you keep in other apps.
+- **Books from a list:** **File ▸ Import From ▸ List File…** reads any CSV with a `Title` column (optionally `Author`, `Series`, `Number`, `ISBN`, `Format`, `Place`, `How`), or a Goodreads export, asks where those books are held, and shows what would be marked and added before anything changes—handy for completing a series from books you keep in other apps.
 
 <details>
 <summary>More importing details (deduplication, iCloud, upgrade swaps)</summary>

@@ -401,7 +401,7 @@ public struct ImportReview: Equatable, Sendable {
 
     public static let leaveInPlaceTitle = "Leave the files where they are"
     public static let leaveInPlaceHelp =
-        "The books are added to the catalogue and nothing is moved, copied or written. Their details are kept in "
+        "The books are added to the library and nothing is moved, copied or written. Their details are kept in "
         + "VoxCarrel alone. Bring them into the library later with Book > Bring into the Library."
 
     // MARK: Readiness

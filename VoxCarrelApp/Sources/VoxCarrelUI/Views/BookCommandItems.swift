@@ -175,19 +175,27 @@ struct BookCommandItems: View {
 
         Divider()
 
-        // Send to phone plan: for one audiobook; the sheet says what stands in the way.
-        Button("Send to Phone…") {
-            Task { await model.beginSendToPhone(for: books) }
+        // Every place a book can be sent to, under one heading: a new one is a line here.
+        Menu(SendMenuText.title) {
+            // Send to phone plan: for one audiobook; the sheet says what stands in the way.
+            Button(SendMenuText.phone) {
+                Task { await model.beginSendToPhone(for: books) }
+            }
+            .disabled(!model.canSendToPhone(books))
+            .help(SendMenuText.phoneHelp)
+            .accessibilityIdentifier("\(prefix).sendToPhone")
+            // For one book with an ebook on this Mac: handed to Amazon's own app, or put in
+            // a message to the Kindle's address. An alert says what stands in the way.
+            Button(SendMenuText.kindle) {
+                Task { await model.sendToKindle(for: books) }
+            }
+            .disabled(!model.canSendToKindle(books))
+            .help(SendMenuText.kindleHelp)
+            .accessibilityIdentifier("\(prefix).sendToKindle")
         }
-        .disabled(!model.canSendToPhone(books))
-        .accessibilityIdentifier("\(prefix).sendToPhone")
-        // For one book with an ebook on this Mac: handed to Amazon's own app, or put in
-        // a message to the Kindle's address. An alert says what stands in the way.
-        Button(KindleText.commandTitle) {
-            Task { await model.sendToKindle(for: books) }
-        }
-        .disabled(!model.canSendToKindle(books))
-        .accessibilityIdentifier("\(prefix).sendToKindle")
+        // Nothing to send of a book with no file here: the whole menu is dimmed.
+        .disabled(!model.canSendToPhone(books) && !model.canSendToKindle(books))
+        .accessibilityIdentifier("\(prefix).sendTo")
 
         // Merge books plan: entries that are one book become one. Always in the Book
         // menu; in a context menu when it is for several books.

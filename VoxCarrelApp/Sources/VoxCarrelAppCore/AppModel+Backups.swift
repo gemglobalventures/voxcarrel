@@ -20,27 +20,35 @@ public struct BackupLine: Equatable, Identifiable, Sendable {
 public enum BackupText {
     public static let heading = "Backups"
     public static let intro =
-        "A copy of the catalogue (every book's details, series, shelves, highlights and history) is kept on this "
-        + "Mac each day the library is opened, and before a change of folder layout, a merge or a large import. "
-        + "The last \(CatalogueBackups.kept) are kept. The books' own files are not in a backup."
+        "A backup holds the library's details: every book's details, series, shelves, highlights and history. "
+        + "It does not hold the books' own files: keep those safe with Time Machine or a copy of your own. "
+        + "One is made on this Mac each day the library is opened, and before a change of folder layout, "
+        + "a merge or a large import. The last \(CatalogueBackups.kept) are kept."
+    /// The Library menu's two, which say what a backup holds without the word "catalogue".
+    public static let menuBackUpTitle = "Back Up Library Details Now"
+    public static let menuRestoreTitle = "Restore Library Details…"
+    /// Said after a backup asked for from the menu.
+    public static let done =
+        "The library's details are backed up: every book's details, series, shelves, highlights and history. "
+        + "Your book files are not part of this backup: keep those safe with Time Machine or a copy of your own."
     public static let none = "No backup has been made yet."
     public static let demo = "The demo library is not backed up."
     public static let backUpNowTitle = "Back Up Now"
     public static let restoreTitle = "Restore…"
     public static let showTitle = "Show in Finder"
     public static let workingLabel = "Backing up…"
-    public static let restoringLabel = "Restoring the catalogue…"
-    public static let confirmTitle = "Restore the catalogue from this backup?"
+    public static let restoringLabel = "Restoring the library's details…"
+    public static let confirmTitle = "Restore the library's details from this backup?"
     public static let confirmButton = "Restore"
     public static let confirmMessage =
-        "Every book's details, series, shelves, highlights and history go back to what they were then. The catalogue "
-        + "as it is now is kept as a backup first, so this can be taken back. No file is moved or changed: books "
+        "Every book's details, series, shelves, highlights and history go back to what they were then. The details "
+        + "as they are now are kept as a backup first, so this can be taken back. No file is moved or changed: books "
         + "imported, moved or renamed since the backup will be found by the library's check as files it does not know."
 
     public static func last(_ line: BackupLine) -> String { "Last backup: \(line.text)" }
 
     public static func restored(_ line: BackupLine) -> String {
-        "The catalogue is as it was at the backup of \(BackupText.when(line.date)). Run the library's check to find "
+        "The library's details are as they were at the backup of \(BackupText.when(line.date)). Run the library's check to find "
             + "any files that were moved or added since."
     }
 
@@ -154,13 +162,28 @@ extension AppModel {
     static let largeImport = 20
 
     /// Makes a backup now. One that cannot be made says why in `alert`.
-    public func backUpNow() async {
+    ///
+    /// `saying`: for the menu, which has no list of backups beside it to show that one
+    /// was made: says what was backed up, and that the books' files were not.
+    public func backUpNow(saying: Bool = false) async {
         guard canBackUp else { return }
         let folder = backupsFolder
         await perform(BackupText.workingLabel) { worker in
             try await worker.backUp(in: folder)
         }
         await readBackups()
+        if saying, alert == nil {
+            alert = BackupText.done
+        }
+    }
+
+    /// Restore from the menu: Settings is turned to the tab the backups are on and its
+    /// list of them is asked for. True when Settings should be opened.
+    public func beginRestoreFromMenu() -> Bool {
+        guard canRestoreBackup else { return false }
+        settingsTab = "catalogue"
+        isChoosingBackup = true
+        return true
     }
 
     /// Shows the folder this library's backups are in.

@@ -1,3 +1,4 @@
+import DemoContent
 import Foundation
 import Testing
 import VoxCarrelFixtures
@@ -44,6 +45,23 @@ import VoxCarrelFixtures
         // A context menu opened on one book is for that book, whatever is selected.
         #expect(h.model.canSendToPhone([id]))
         #expect(!h.model.canSendToPhone([]))
+    }
+
+    @Test func ph20_eachPlaceIsOfferedOnlyForABookWithAFileItCanTake() async throws {
+        // The whole demo library, which has books that are only on Audible.
+        let root = try makeTempDir()
+        try DemoContent.makeLibrary(at: root)
+        let h = try Harness(root: root)
+        await h.model.start()
+        // An audiobook with files here: the phone.
+        let audio = try h.id(Self.lighthouse)
+        #expect(h.model.canSendToPhone([audio]))
+        // An ebook alone: the Kindle, and not the phone.
+        let ebook = try h.id(Self.rivers)
+        #expect(!h.model.canSendToPhone([ebook]) && h.model.canSendToKindle([ebook]))
+        // A book that is only on Audible has no file here: neither.
+        let away = try #require(h.model.rows.first { !$0.hasFiles && $0.id > 0 }?.id)
+        #expect(!h.model.canSendToPhone([away]) && !h.model.canSendToKindle([away]))
     }
 
     @Test func ph20_aRowForABookTheLibraryDoesNotHaveCannotBeSent() async throws {
@@ -821,7 +839,6 @@ import VoxCarrelFixtures
 
     @Test func ph24_theLinkIsNeverWrittenToThePreferencesTheCatalogueOrAMessage() async throws {
         let (h, id) = try await sending()
-        h.model.setOwnNetwork(true)
         await h.model.showPhoneLink()
         let offer = try #require(h.phoneLink.offer)
         h.phoneLink.fire(.started(bytesTotal: 10))
@@ -831,7 +848,6 @@ import VoxCarrelFixtures
 
         let secrets = [offer.token, offer.httpURL.absoluteString, offer.bookPlayerLink.absoluteString, "bookplayer:"]
         let preferences = h.defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("send") }
-        #expect(!preferences.isEmpty)
         let kept = "\(preferences) \(try h.sent(id)) \(h.model.alert ?? "") \(String(describing: h.model.result))"
         for secret in secrets {
             #expect(!kept.contains(secret))
@@ -1186,120 +1202,16 @@ import VoxCarrelFixtures
 
     // MARK: PH27 The network
 
-    @Test func ph27_aNetworkThatIsNotMarkedGetsTheStrongerNote() async throws {
+    @Test func ph27_theNoteSaysWhoElseCouldSeeTheBookAndNothingIsRememberedOfTheNetwork() async throws {
         let (h, _) = try await sending()
         let sheet = try #require(h.model.sendSheet)
-        #expect(!sheet.isOwnNetwork)
-        #expect(sheet.canMarkOwnNetwork)
         #expect(
             sheet.networkNote
                 == "Your phone must be on the same network as this Mac. Anyone else on this network could see "
                 + "the book being sent. Use the link only on a network you trust.")
-        // Never a refusal.
+        // Never a refusal, and no network is kept in the preferences.
         #expect(sheet.canShowLink)
-    }
-
-    @Test func ph27_markingTheNetworkIsRememberedForThatNetworkOnly() async throws {
-        let (h, _) = try await sending()
-
-        h.model.setOwnNetwork(true)
-
-        #expect(h.model.sendSheet?.isOwnNetwork == true)
-        #expect(h.model.sendSheet?.networkNote == "Your phone must be on the same network as this Mac.")
-        await h.model.cancelSendToPhone()
-
-        // After quitting and opening the app again, on the same network.
-        let again = h.relaunched()
-        await again.start()
-        again.click(try h.id(Self.lighthouse), modifiers: [])
-        await again.settle()
-        await again.beginSendToPhone()
-        #expect(again.sendSheet?.isOwnNetwork == true)
-        await again.cancelSendToPhone()
-
-        // On another network the mark does not hold.
-        h.network.network = NetworkIdentity(router: "10.0.0.1", hardware: "00:11:22:33:44:55", name: "Cafe")
-        await again.beginSendToPhone()
-        #expect(again.sendSheet?.isOwnNetwork == false)
-        #expect(again.sendSheet?.networkNote == SendText.otherNetwork)
-        await again.cancelSendToPhone()
-
-        // Nor on one that only shares the router's address.
-        h.network.network = NetworkIdentity(router: "192.168.1.1", hardware: "a4:5e:60:c1:02:9f", name: "Hotel")
-        await again.beginSendToPhone()
-        #expect(again.sendSheet?.isOwnNetwork == false)
-        await again.cancelSendToPhone()
-
-        // Back home, and the mark can be taken off.
-        h.network.network = NetworkIdentity(router: "192.168.1.1", hardware: "a4:5e:60:c1:02:9f", name: "Home")
-        await again.beginSendToPhone()
-        #expect(again.sendSheet?.isOwnNetwork == true)
-        again.setOwnNetwork(false)
-        #expect(again.sendSheet?.isOwnNetwork == false)
-        #expect(again.sendSheet?.networkNote == SendText.otherNetwork)
-        #expect((h.defaults.array(forKey: "sendOwnNetworks") as? [String]) == [])
-    }
-
-    /// Most routers of one make have the same address: "192.168.1.1" alone says little.
-    @Test func ph27_anotherNetworkWhoseRouterHasTheSameAddressIsNotTheOwners() async throws {
-        let h = try await Harness.demo()
-        h.network.network = NetworkIdentity(router: "192.168.1.1", hardware: "a4:5e:60:c1:02:9f")
-        try await h.beginSend(Self.lighthouse)
-        h.model.setOwnNetwork(true)
-        #expect(h.model.sendSheet?.isOwnNetwork == true)
-        await h.model.cancelSendToPhone()
-
-        // Elsewhere: the same address, another router, and no name to be read.
-        h.network.network = NetworkIdentity(router: "192.168.1.1", hardware: "00:11:22:33:44:55")
-        await h.model.beginSendToPhone()
-        #expect(h.model.sendSheet?.isOwnNetwork == false)
-        #expect(h.model.sendSheet?.networkNote == SendText.otherNetwork)
-        await h.model.cancelSendToPhone()
-
-        // At home again.
-        h.network.network = NetworkIdentity(router: "192.168.1.1", hardware: "a4:5e:60:c1:02:9f")
-        await h.model.beginSendToPhone()
-        #expect(h.model.sendSheet?.isOwnNetwork == true)
-    }
-
-    /// A mark kept before the router's hardware address was part of it is not honoured.
-    @Test func ph27_aMarkThatNamesOnlyTheRoutersAddressIsNotHonoured() async throws {
-        let h = try await Harness.demo()
-        h.defaults.set(["192.168.1.1", "192.168.1.1\tHome"], forKey: "sendOwnNetworks")
-        try await h.beginSend(Self.lighthouse)
-        #expect(h.model.sendSheet?.isOwnNetwork == false)
-        #expect(h.model.sendSheet?.networkNote == SendText.otherNetwork)
-    }
-
-    @Test func ph27_aNetworkKnownOnlyByItsRouterIsMarkedByThat() async throws {
-        let h = try await Harness.demo()
-        h.network.network = NetworkIdentity(router: "192.168.4.1", hardware: "0c:8d:db:10:20:30")
-        try await h.beginSend(Self.lighthouse)
-        #expect(h.model.sendSheet?.canMarkOwnNetwork == true)
-
-        h.model.setOwnNetwork(true)
-
-        #expect(h.model.sendSheet?.isOwnNetwork == true)
-        #expect(h.defaults.array(forKey: "sendOwnNetworks") as? [String] == ["192.168.4.1\t0c:8d:db:10:20:30"])
-        // Marked twice, it is kept once.
-        h.model.setOwnNetwork(true)
-        #expect(h.defaults.array(forKey: "sendOwnNetworks") as? [String] == ["192.168.4.1\t0c:8d:db:10:20:30"])
-    }
-
-    @Test func ph27_aNetworkThatCannotBeToldApartIsNeverTreatedAsMarked() async throws {
-        let h = try await Harness.demo()
-        h.network.network = nil
-        try await h.beginSend(Self.lighthouse)
-        #expect(h.model.sendSheet?.canMarkOwnNetwork == false)
-        #expect(h.model.sendSheet?.isOwnNetwork == false)
-
-        h.model.setOwnNetwork(true)
-
-        #expect(h.model.sendSheet?.isOwnNetwork == false)
-        #expect(h.model.sendSheet?.networkNote == SendText.otherNetwork)
         #expect(h.defaults.object(forKey: "sendOwnNetworks") == nil)
-        // The link is still offered: the warning is all there is.
-        #expect(h.model.sendSheet?.canShowLink == true)
     }
 
     @Test func ph27_theNetworkIsLookedAtAgainWhenALinkIsAskedFor() async throws {

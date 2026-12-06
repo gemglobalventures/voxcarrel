@@ -120,7 +120,7 @@ extension AppModel {
     /// Decided from the rows as they were last read: the library is not asked until the
     /// command is chosen, and says then exactly what there is to send.
     public func canSendToKindle(_ ids: Set<Int64>) -> Bool {
-        guard ids.count == 1, let id = ids.first, id > 0, canSendToPhone(ids),
+        guard ids.count == 1, let id = ids.first, id > 0, canBeginSend(ids),
               let row = rows.first(where: { $0.id == id })
         else { return false }
         return row.hasFiles && row.hasEbookFile

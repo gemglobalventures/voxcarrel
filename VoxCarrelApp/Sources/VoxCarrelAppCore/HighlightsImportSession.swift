@@ -10,6 +10,18 @@ public struct AudibleMarkedBook: Equatable, Sendable {
     public var asin: String
 }
 
+/// A place Import Highlights reads from over the network, once it is set up.
+public enum HighlightsSource: String, Sendable, CaseIterable {
+    case readwise, audible
+
+    public var title: String {
+        switch self {
+        case .readwise: HighlightsImportText.readwiseSource
+        case .audible: HighlightsImportText.audibleSource
+        }
+    }
+}
+
 /// Everything Import Highlights says about what it reads, would do, and did.
 enum HighlightsImportText {
     /// The most titles a list shows.
@@ -155,7 +167,8 @@ extension UserMessage {
 ///
 /// Nothing is asked of anyone until `start()`. Then the highlights are read from
 /// Readwise, and the marks made while listening from Audible, and what bringing them in
-/// would do is worked out and shown. Nothing in this library changes until `apply()`,
+/// would do is worked out and shown. With both set up, either can be left unread.
+/// Nothing in this library changes until `apply()`,
 /// and nothing at Readwise or Audible changes at all.
 @MainActor @Observable
 public final class HighlightsImportSession {
@@ -190,6 +203,8 @@ public final class HighlightsImportSession {
         account = nil
         self.prepared = prepared
         sources = [source]
+        offered = []
+        unticked = []
         problem = nil
     }
 
@@ -199,12 +214,17 @@ public final class HighlightsImportSession {
         self.token = token
         self.account = account
         prepared = nil
-        var sources: [String] = []
-        if token != nil { sources.append(HighlightsImportText.readwiseSource) }
-        if account != nil { sources.append(HighlightsImportText.audibleSource) }
-        self.sources = sources
-        problem = sources.isEmpty ? HighlightsImportText.noSource : nil
+        var offered: [HighlightsSource] = []
+        if token != nil { offered.append(.readwise) }
+        if account != nil { offered.append(.audible) }
+        self.offered = offered
+        sources = offered.map(\.title)
+        unticked = Set((model.defaults.stringArray(forKey: Self.untickedKey) ?? []).compactMap(HighlightsSource.init))
+        problem = offered.isEmpty ? HighlightsImportText.noSource : nil
     }
+
+    /// Where the sources that were unticked are remembered.
+    static let untickedKey = "highlightsSourcesNotRead"
 
     public let title = "Import Highlights"
     public let startTitle = "Read Highlights"
@@ -214,6 +234,25 @@ public final class HighlightsImportSession {
     public let note = HighlightsImportText.note
     /// What will be read, a line for each source there is.
     public let sources: [String]
+    /// The sources that are set up, in the order they are read; none for a file.
+    public let offered: [HighlightsSource]
+    /// The sources the owner has chosen not to read. Remembered.
+    private var unticked: Set<HighlightsSource>
+
+    /// Whether there is a choice to make: only with more than one source set up.
+    public var choosesSources: Bool { offered.count > 1 }
+
+    /// Whether a source will be read. The only one there is always is.
+    public func isTicked(_ source: HighlightsSource) -> Bool {
+        offered.contains(source) && (!choosesSources || !unticked.contains(source))
+    }
+
+    /// Ticks or unticks a source, before anything is read, and remembers it.
+    public func setTicked(_ source: HighlightsSource, _ ticked: Bool) {
+        guard phase == .ready, choosesSources, offered.contains(source) else { return }
+        if ticked { unticked.remove(source) } else { unticked.insert(source) }
+        model.defaults.set(unticked.map(\.rawValue).sorted(), forKey: Self.untickedKey)
+    }
 
     public private(set) var phase = Phase.ready
     /// Why there is nothing to read, or why it could not be read; nil otherwise.
@@ -228,7 +267,7 @@ public final class HighlightsImportSession {
     // MARK: Reading
 
     public var canStart: Bool {
-        phase == .ready && !sources.isEmpty
+        phase == .ready && !sources.isEmpty && (prepared != nil || offered.contains(where: isTicked))
     }
 
     /// Reads the highlights from each source, then asks this library what bringing
@@ -253,8 +292,10 @@ public final class HighlightsImportSession {
             }
             return
         }
+        let token = isTicked(.readwise) ? token : nil
+        let account = isTicked(.audible) ? account : nil
+        let worker = worker
         progressText = token == nil ? nil : HighlightsImportText.readingReadwise
-        let (token, account, worker) = (token, account, worker)
         let transport = model.audibleTransport
         let wait = model.readwiseWait
         reading = Task { [weak self] in

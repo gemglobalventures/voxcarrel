@@ -15,7 +15,7 @@ public struct PersonHeader: Equatable, Sendable {
     public let renameTitle = "Rename…"
     public var renamePrompt: String { "Write “\(name)” as:" }
     public let renameNote =
-        "Every book that names them is changed, in the catalogue and in its files. Give the name another "
+        "Every book that names them is changed, in the library and in its files. Give the name another "
         + "person here already has to make the two one. Edit > Undo takes it back."
 }
 

@@ -12,6 +12,7 @@ extension SidebarItem {
         case .ebooks: "book"
         case .onAudible: ExternalKind.audible.symbol
         case .onKindle: ExternalKind.kindle.symbol
+        case .notDownloaded: "icloud.and.arrow.down"
         case .comics: "book.pages"
         case .highlights: "highlighter"
         case .unread: "circle"
@@ -81,6 +82,7 @@ extension EmptyState {
         case .noAudibleBooks: "cloud"
         case .nothingUpNext: SidebarItem.upNext.symbol
         case .noHiddenBooks: SidebarItem.hidden.symbol
+        case .noHighlights: SidebarItem.highlights.symbol
         }
     }
 
@@ -91,6 +93,7 @@ extension EmptyState {
         case .noAudibleBooks: "books.empty.onAudible"
         case .nothingUpNext: "books.empty.upNext"
         case .noHiddenBooks: "books.empty.hidden"
+        case .noHighlights: "books.empty.highlights"
         }
     }
 }

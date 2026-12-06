@@ -44,12 +44,9 @@ public struct SendSheetState: Equatable, Sendable {
     public var canShowLink: Bool
     /// Why no link is offered though the book can be sent; nil when one is.
     public var linkUnavailableText: String?
-    /// The sentence about the network, stronger when it is not marked as the owner's.
+    /// The sentence about the network.
     public var networkNote: String
-    public var isOwnNetwork: Bool
-    /// Whether the network can be told from others, so that it can be marked.
-    public var canMarkOwnNetwork: Bool
-    /// Whether the sentence about the network and its tick are shown: not once the
+    /// Whether the sentence about the network is shown: not once the
     /// book has gone by a link, when there is nothing left for them to be about.
     public var showsNetwork = true
     /// "Shared." once a share has gone through; nil otherwise.
@@ -103,9 +100,6 @@ struct SendSession {
     var canRepair = false
     /// The network as it was when last looked at.
     var hasAddress = false
-    var network: NetworkIdentity?
-    /// PH27: whether the owner has marked that network as their own.
-    var isOwnNetwork = false
     /// Every temporary folder made for this send, to be removed when it closes.
     var folders: [URL] = []
     var coversNotSquared = 0
@@ -156,7 +150,18 @@ extension AppModel {
     }
 
     /// The same for these books, which need not be the selection: for a context menu.
+    ///
+    /// Offered only for a book with an audio file on this Mac: a book that is only on
+    /// Audible, or is an ebook alone, has nothing a phone's player could be sent.
     public func canSendToPhone(_ ids: Set<Int64>) -> Bool {
+        guard canBeginSend(ids), let id = ids.first, let row = rows.first(where: { $0.id == id }) else { return false }
+        return row.hasFiles && row.hasAudioFile
+    }
+
+    /// Whether a send of any kind can be begun for these books: there is exactly one,
+    /// the library has it, and nothing else is running or open. Says nothing of what
+    /// files the book has.
+    func canBeginSend(_ ids: Set<Int64>) -> Bool {
         // A row that stands for a book the library does not have has an id of zero or less.
         guard ids.count == 1, let id = ids.first, id > 0 else { return false }
         return isLibraryOpen && busyLabel == nil && storedPrompt == nil && sendSession == nil
@@ -178,7 +183,7 @@ extension AppModel {
     /// When it cannot be made no sheet opens and `alert` says why. PH20: a book with
     /// edits that are not saved is not checked until they are (`sendSave`).
     public func beginSendToPhone(for ids: Set<Int64>) async {
-        guard canSendToPhone(ids), let id = ids.first else { return }
+        guard canBeginSend(ids), let id = ids.first else { return }
         var session = SendSession(bookId: id, title: sendTitle(of: id) ?? "")
         if editedBookIds.contains(id) {
             session.needsSave = true
@@ -269,9 +274,7 @@ extension AppModel {
             canShowLink: free && session.hasAddress,
             linkUnavailableText: sendable && !session.hasAddress
                 ? PhoneLinkError.noLocalAddress.errorDescription : nil,
-            networkNote: SendText.networkNote(isOwn: session.isOwnNetwork),
-            isOwnNetwork: session.isOwnNetwork,
-            canMarkOwnNetwork: session.network != nil,
+            networkNote: SendText.networkNote,
             showsNetwork: session.link?.phase != .finished,
             shareNote: session.shared ? SendText.shared : nil,
             link: session.link.map(Self.linkState),
@@ -345,32 +348,11 @@ extension AppModel {
 
     // MARK: PH27 The network
 
-    /// The Mac's own networks, as the owner marked them.
-    private var ownNetworks: [NetworkIdentity] {
-        (defaults.array(forKey: SendKeys.ownNetworks) as? [String] ?? []).compactMap(NetworkIdentity.init(stored:))
-    }
-
     /// Looks at the network as it is now, for the open send.
     private func readSendNetwork() {
         guard var session = sendSession else { return }
         session.hasAddress = !network.addresses().isEmpty
-        session.network = network.identity()
-        // With no identity readable the network is never treated as marked.
-        session.isOwnNetwork = session.network.map { now in ownNetworks.contains { $0.matches(now) } } ?? false
         sendSession = session
-    }
-
-    /// PH27: marks the network the Mac is on now as the owner's own, or takes the mark
-    /// off. Remembered for that network. Does nothing when the network cannot be told
-    /// from others.
-    public func setOwnNetwork(_ own: Bool) {
-        guard sendSession != nil else { return }
-        readSendNetwork()
-        guard let identity = sendSession?.network else { return }
-        var marked = ownNetworks.filter { !$0.matches(identity) }
-        if own { marked.append(identity) }
-        defaults.set(marked.map(\.stored), forKey: SendKeys.ownNetworks)
-        sendSession?.isOwnNetwork = own
     }
 
     // MARK: PH23 Sharing

@@ -989,6 +989,17 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// The books owned on Audible that have no audio file in the library: what is
+    /// still to be brought over from there. A book with only an ebook here is one.
+    public func booksOnAudibleNotDownloaded() throws -> [Book] {
+        // Real files only: a book counts as an audiobook for being owned there, too.
+        let withAudio = try dbQueue.read { db in
+            Set(try Int64.fetchAll(
+                db, sql: "SELECT DISTINCT bookId FROM bookFile WHERE bookId IS NOT NULL AND role = 'audio'"))
+        }
+        return try books(ownedOn: .audible).filter { !withAudio.contains($0.id ?? 0) }
+    }
+
     /// Books whose title, authors, narrators, series, tags or genres contain words
     /// starting with every word of `text`. A word may also be found in a book's value
     /// for one of the owner's own fields that holds a line of text, names, one of a

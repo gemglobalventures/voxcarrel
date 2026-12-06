@@ -277,16 +277,8 @@ public enum LocalAddress {
             .map(\.address).filter { seen.insert($0).inserted }
     }
 
-    /// Whether the first candidate, which is where a link is offered, is an address of
-    /// the interface named `main`.
-    static func offersOnMain(_ interfaces: [NetworkInterface], main: String?) -> Bool {
-        guard let main, let first = candidates(from: interfaces, main: main).first else { return false }
-        return interfaces.contains { $0.name == main && $0.address == first }
-    }
-
     /// The candidates among this Mac's interfaces as they are now. The first is on the
-    /// network of the Mac's main connection whenever that has one: the network whose
-    /// router `SystemLocalNetwork` knows it by.
+    /// network of the Mac's main connection whenever that has one.
     public static func current() -> [String] {
         candidates(from: systemInterfaces(), main: DefaultRoute.current()?.interface)
     }

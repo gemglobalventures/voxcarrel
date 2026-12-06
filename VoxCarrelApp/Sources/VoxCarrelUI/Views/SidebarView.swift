@@ -13,69 +13,48 @@ struct SidebarView: View {
     @State private var renaming: BookCollection?
     @State private var deleting: BookCollection?
 
+    /// One list of the Library section. Inbox and Up Next show no badge at zero; the
+    /// rest always say how many.
+    @ViewBuilder private func libraryRow(_ item: SidebarItem) -> some View {
+        let row = Label(model.title(of: item), systemImage: item.symbol)
+            .badge(libraryBadge(item))
+            .tag(item)
+            .accessibilityIdentifier("sidebar.\(String(describing: item))")
+        if item == .notDownloaded {
+            row.help("Books you own on Audible that have no audio files on this Mac yet")
+        } else {
+            row
+        }
+    }
+
+    private func libraryBadge(_ item: SidebarItem) -> Text? {
+        func some(_ count: Int) -> Text? { count > 0 ? Text("\(count)") : nil }
+        return switch item {
+        case .inbox: some(model.inboxCount)
+        case .upNext: some(model.upNextCount)
+        case .missingFromSeries: Text("\(model.missingFromSeriesCount)")
+        case .highlights: Text("\(model.highlightedBookCount)")
+        case .comics: Text("\(model.comicCount)")
+        case .notDownloaded: Text("\(model.notDownloadedCount)")
+        case .onKindle: Text("\(model.onKindleCount)")
+        case .hidden: Text("\(model.hiddenBookCount)")
+        default: Text("\(model.sidebar.counts[item] ?? 0)")
+        }
+    }
+
     var body: some View {
         List(selection: selection) {
             Section("Library") {
-                // WF13: first, while there is a watch folder. A count of zero shows no badge.
-                if model.showsInbox {
-                    Label(model.title(of: .inbox), systemImage: SidebarItem.inbox.symbol)
-                        .badge(model.inboxCount)
-                        .tag(SidebarItem.inbox)
-                        .accessibilityIdentifier("sidebar.inbox")
-                }
-                ForEach(SidebarItem.fixed, id: \.self) { item in
-                    Label(model.title(of: item), systemImage: item.symbol)
-                        .badge(Text("\(model.sidebar.counts[item] ?? 0)"))
-                        .tag(item)
-                        .accessibilityIdentifier("sidebar.\(String(describing: item))")
-                    // Up Next is always there, straight under All Books. With no lines it has no badge.
-                    if item == .allBooks {
-                        Label(model.title(of: .upNext), systemImage: SidebarItem.upNext.symbol)
-                            .badge(model.upNextCount)
-                            .tag(SidebarItem.upNext)
-                            .accessibilityIdentifier("sidebar.upNext")
-                        // Only while a checked series lacks a book.
-                        if model.showsMissingFromSeries {
-                            Label(model.title(of: .missingFromSeries), systemImage: SidebarItem.missingFromSeries.symbol)
-                                .badge(Text("\(model.missingFromSeriesCount)"))
-                                .tag(SidebarItem.missingFromSeries)
-                                .accessibilityIdentifier("sidebar.missingFromSeries")
-                        }
-                        // Under it, only while some book has a highlight.
-                        if model.showsHighlights {
-                            Label(model.title(of: .highlights), systemImage: SidebarItem.highlights.symbol)
-                                .badge(Text("\(model.highlightedBookCount)"))
-                                .tag(SidebarItem.highlights)
-                                .accessibilityIdentifier("sidebar.highlights")
-                        }
-                    }
-                    // Under Ebooks, only while the library has a comic.
-                    if item == .ebooks, model.showsComics {
-                        Label(model.title(of: .comics), systemImage: SidebarItem.comics.symbol)
-                            .badge(Text("\(model.comicCount)"))
-                            .tag(SidebarItem.comics)
-                            .accessibilityIdentifier("sidebar.comics")
-                    }
-                    // Under On Audible, only while some book is owned on Kindle.
-                    if item == .onAudible, model.showsOnKindle {
-                        Label(model.title(of: .onKindle), systemImage: SidebarItem.onKindle.symbol)
-                            .badge(Text("\(model.onKindleCount)"))
-                            .tag(SidebarItem.onKindle)
-                            .accessibilityIdentifier("sidebar.onKindle")
-                    }
-                }
-                // Last, and only while hidden books are being shown.
-                if model.showsHiddenBooks {
-                    Label(model.title(of: .hidden), systemImage: SidebarItem.hidden.symbol)
-                        .badge(Text("\(model.hiddenBookCount)"))
-                        .tag(SidebarItem.hidden)
-                        .accessibilityIdentifier("sidebar.hidden")
+                // The lists that have something to show and that the owner has not
+                // turned off in Settings, in the order the model gives.
+                ForEach(model.libraryEntries, id: \.self) { item in
+                    libraryRow(item)
                 }
             }
 
             // The smart shelves, each with the number of books it holds now. The
             // header has the button that makes one.
-            Section(isExpanded: .constant(true)) {
+            Section(isExpanded: sectionOpen(.shelves)) {
                 ForEach(model.shelves) { shelf in
                     Label(shelf.name, systemImage: shelf.item.symbol)
                         .lineLimit(1)
@@ -104,14 +83,11 @@ struct SidebarView: View {
             } header: {
                 ShelvesHeader(model: model)
             }
-            // The header's own button stands where the button that hides a section would:
-            // the section cannot be folded, by the pointer or by anything else.
-            .collapsible(false)
 
             // What is untidy about the library: a line for each check that finds
             // something, with how many books it finds. Not shown for a tidy library.
             if model.showsTidy {
-                Section("Tidy") {
+                Section("Tidy", isExpanded: tidyOpen) {
                     ForEach(model.sidebar.tidy) { line in
                         Label(line.check.title, systemImage: line.item.symbol)
                             .lineLimit(1)
@@ -142,7 +118,7 @@ struct SidebarView: View {
 
             // G34–G36: the genres by group, each with its count, then the books that
             // have none. G13, G23, G29: the header has what is done with genres.
-            Section(isExpanded: .constant(true)) {
+            Section(isExpanded: sectionOpen(.genres)) {
                 ForEach(model.genreTree) { group in
                     DisclosureGroup(isExpanded: isOpen(group.group)) {
                         ForEach(group.genres) { genre in
@@ -178,9 +154,6 @@ struct SidebarView: View {
             } header: {
                 GenresHeader(model: model)
             }
-            // The header's own controls stand where the button that hides a section would:
-            // the section cannot be folded, by the pointer or by anything else.
-            .collapsible(false)
 
             Section("Collections") {
                 ForEach(model.sidebar.collections) { collection in
@@ -277,6 +250,18 @@ struct SidebarView: View {
             set: { model.setOpen($0, group: group) })
     }
 
+    /// Whether Shelves or Genres is open, as the model remembers it.
+    private func sectionOpen(_ section: SidebarSection) -> Binding<Bool> {
+        let model = model
+        return Binding(get: { model.isSidebarSectionOpen(section) }, set: { model.setSidebarSection(section, open: $0) })
+    }
+
+    /// Whether the Tidy section is open, as the model remembers it.
+    private var tidyOpen: Binding<Bool> {
+        let model = model
+        return Binding(get: { model.isTidyOpen }, set: { model.isTidyOpen = $0 })
+    }
+
     private func isExpanded(_ field: BrowseField) -> Binding<Bool> {
         Binding(
             get: { expanded.contains(field) },
@@ -317,8 +302,8 @@ private struct ShelvesHeader: View {
             .accessibilityLabel("New Smart Shelf")
             .accessibilityIdentifier("sidebar.shelves.new")
         }
-        // Clear of the list's scroll bar, which is drawn over the header's end when it shows.
-        .padding(.trailing, 14)
+        // Clear of the button that folds the section, which the list draws at the header's end.
+        .padding(.trailing, 26)
     }
 }
 
@@ -365,8 +350,8 @@ private struct GenresHeader: View {
             .accessibilityLabel("Genres")
             .accessibilityIdentifier("sidebar.genres.menu")
         }
-        // Clear of the list's scroll bar, which is drawn over the header's end when it shows.
-        .padding(.trailing, 14)
+        // Clear of the button that folds the section, which the list draws at the header's end.
+        .padding(.trailing, 26)
     }
 }
 
