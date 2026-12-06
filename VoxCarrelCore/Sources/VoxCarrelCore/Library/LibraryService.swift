@@ -258,7 +258,7 @@ public final class LibraryService {
         for file in try store.filesLackingContentPrint(limit: limit * 4) {
             guard done < limit, let id = file.id else { break }
             let url = store.url(for: file)
-            guard FileManager.default.fileExists(atPath: url.path), BookScanner.isOnThisMac(url), !isKeptElsewhere(url)
+            guard DriveProbe.shared.answers(url), FileManager.default.fileExists(atPath: url.path), BookScanner.isOnThisMac(url), !isKeptElsewhere(url)
             else { continue }
             try store.setContentPrint(ContentPrint.of(url) ?? "", forFile: id)
             done += 1

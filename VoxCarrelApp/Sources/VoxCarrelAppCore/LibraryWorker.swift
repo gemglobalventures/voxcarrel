@@ -600,14 +600,15 @@ public actor LibraryWorker {
             var row = FileRow(
                 id: id, file: file, url: url, name: url.lastPathComponent,
                 // A file on a drive that is away is not a missing file.
-                isMissing: store.booksAreReachable && !FileManager.default.fileExists(atPath: url.path),
+                isMissing: store.booksAreReachable && DriveProbe.shared.answers(url)
+                    && !FileManager.default.fileExists(atPath: url.path),
                 // A file of a format this version does not know stays what it is.
                 allowedRoles: file.format.isKnown ? FileRow.allowedRoles(for: file.format) : [file.role])
             row.isKeptOutside = book.keptOutside
             return row
         }
         let firstAudio = files.first { $0.role == .audio }.map { store.url(for: $0) }
-        let chapters = firstAudio.flatMap { try? FileMetadataIO().read($0).chapters } ?? []
+        let chapters = firstAudio.flatMap { DriveProbe.shared.answers($0) ? try? FileMetadataIO().read($0).chapters : nil } ?? []
         var collectionIds = Set<Int64>()
         for collection in try store.collections() {
             guard let id = collection.id else { continue }
@@ -854,7 +855,11 @@ public actor LibraryWorker {
         row.highlightCount = highlights
         // Only for a book kept outside: its files are looked for where they were left.
         if book.keptOutside {
-            row.isOutOfReach = files.contains { !FileManager.default.fileExists(atPath: store.url(for: $0).path) }
+            // A drive that does not answer is not asked about each file: it is away.
+            row.isOutOfReach = files.contains {
+                let url = store.url(for: $0)
+                return !DriveProbe.shared.answers(url) || !FileManager.default.fileExists(atPath: url.path)
+            }
         }
         return row
     }

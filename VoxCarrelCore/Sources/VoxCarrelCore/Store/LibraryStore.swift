@@ -51,6 +51,8 @@ public final class LibraryStore: Sendable {
     /// Whether the folder the books are in can be reached now: false while the drive
     /// it is on is disconnected.
     public var booksAreReachable: Bool {
+        // A drive that is mounted and does not answer is away, and is not waited for.
+        guard DriveProbe.shared.answers(libraryRoot) else { return false }
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: libraryRoot.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
