@@ -350,6 +350,11 @@ extension PendingPrompt {
         if case .unlinkAudible = self { "Unlink" } else { nil }
     }
 
+    /// What the button that repairs files left outside the library says; nil for any other question.
+    public var repairOutsideTitle: String? {
+        if case .repairOutside = self { "Repair" } else { nil }
+    }
+
     /// The question, as the dialog's heading.
     public var title: String {
         switch self {
@@ -369,6 +374,10 @@ extension PendingPrompt {
             return "Delete the shelf \"\(name)\"?"
         case .unlinkAudible:
             return "Unlink your Audible account?"
+        case .repairOutside(_, let files):
+            return files == 1
+                ? "Repair 1 file where it is, outside the library?"
+                : "Repair \(files) files where they are, outside the library?"
         }
     }
 
@@ -424,6 +433,12 @@ extension PendingPrompt {
             let device = deviceName?.trimmedOrNil.map { "the device \"\($0)\"" } ?? "the device"
             return "VoxCarrel asks Amazon to remove \(device) from your account, and forgets its keys. The "
                 + "books already brought in stay in your library."
+        case .repairOutside(_, let files):
+            return (files == 1 ? "This file was" : "These files were")
+                + " left where " + (files == 1 ? "it is" : "they are")
+                + " when the book was added, and VoxCarrel does not otherwise change "
+                + (files == 1 ? "it" : "them") + ". Repairing rewrites the length header in the file itself. "
+                + "Undo puts the file back exactly as it was."
         }
     }
 }

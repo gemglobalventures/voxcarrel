@@ -140,6 +140,32 @@ extension AppModel {
         }
     }
 
+    /// While the library is open: looks every few seconds at the places where books
+    /// are kept outside it, and when one has gone or come back reads the list again,
+    /// so that the mark on those books is right without the library being reopened.
+    /// Stops when another library is opened.
+    func watchOutsidePlaces(with worker: LibraryWorker) {
+        Task { [weak self] in
+            var known = try? await worker.outsidePlacesReached()
+            while true {
+                try? await Task.sleep(nanoseconds: Self.outsidePollNanoseconds)
+                // The model is not held while the places are asked: a look that is
+                // waiting must not keep a model alive that has been let go.
+                guard self?.worker === worker else { return }
+                guard let now = try? await worker.outsidePlacesReached(), now != known else { continue }
+                guard let self, self.worker === worker else { return }
+                // Not while something is being done: the next look will do.
+                guard self.busyLabel == nil else { continue }
+                known = now
+                await self.outsidePlacesChanged()
+            }
+        }
+    }
+
+    /// How often the places books are kept outside the library are looked at. Tests
+    /// make it short.
+    nonisolated(unsafe) static var outsidePollNanoseconds: UInt64 = 5_000_000_000
+
     /// How often a drive that is away is looked for. Tests make it short.
     nonisolated(unsafe) static var awayPollNanoseconds: UInt64 = 4_000_000_000
 }

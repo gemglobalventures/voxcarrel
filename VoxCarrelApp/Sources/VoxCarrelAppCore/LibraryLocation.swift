@@ -132,7 +132,7 @@ public struct LibraryLocation {
 
     public func status() -> LibraryStatus {
         guard let url else { return .notChosen }
-        if Self.isWritableFolder(url) { return .available(url) }
+        if DriveProbe.shared.answers(url), Self.isWritableFolder(url) { return .available(url) }
         // The books' drive is away, but the catalogue is on this Mac: the library can
         // still be opened and looked through.
         return CatalogueHome.find(forRoot: url, in: CatalogueHome.standardFolder) != nil ? .available(url) : .unavailable(url)

@@ -79,6 +79,10 @@ import VoxCarrelFixtures
         var withAuthor = fullBook()
         withAuthor.needsAttention = true
         #expect(detail(withAuthor, files: [file(1, missing: true)]).attentionReasons == ["Some files are missing"])
+        // A book left where its files are, with its drive away: not called missing.
+        var outside = file(1, missing: true)
+        outside.isKeptOutside = true
+        #expect(detail(fullBook(), files: [outside]).attentionReasons == [BookDetail.outOfReachReason])
         // Flagged, and nothing known to be wrong yet (the files are still being read): nothing is said.
         #expect(detail(withAuthor).attentionReasons.isEmpty)
         // A blank author is no author.

@@ -302,8 +302,7 @@ private struct ShelvesHeader: View {
             .accessibilityLabel("New Smart Shelf")
             .accessibilityIdentifier("sidebar.shelves.new")
         }
-        // Clear of the button that folds the section, which the list draws at the header's end.
-        .padding(.trailing, 26)
+        // The list keeps room of its own, past the header's end, for the button that folds the section.
     }
 }
 
@@ -350,8 +349,7 @@ private struct GenresHeader: View {
             .accessibilityLabel("Genres")
             .accessibilityIdentifier("sidebar.genres.menu")
         }
-        // Clear of the button that folds the section, which the list draws at the header's end.
-        .padding(.trailing, 26)
+        // The list keeps room of its own, past the header's end, for the button that folds the section.
     }
 }
 

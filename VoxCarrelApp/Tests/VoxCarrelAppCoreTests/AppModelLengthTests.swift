@@ -21,7 +21,7 @@ import VoxCarrelFixtures
     /// - Parameter asRecordedBefore: The book is recorded as an earlier version did: with
     ///   the stated lengths added up, and nothing known about its headers.
     func library(
-        _ parts: [Options] = [wrong, wrong], asRecordedBefore: Bool = false
+        _ parts: [Options] = [wrong, wrong], asRecordedBefore: Bool = false, leftInPlace: Bool = false
     ) throws -> (h: Harness, id: Int64) {
         let root = try makeTempDir()
         let inbox = try makeTempDir()
@@ -35,7 +35,7 @@ import VoxCarrelFixtures
         let store = try LibraryStore(libraryRoot: root)
         let candidate = CandidateBook(files: urls.map { CandidateFile(url: $0, role: .audio) }, metadata: tags)
         let result = try LibraryService(store: store).importItems(
-            [ImportItem(candidate: candidate)], options: ImportOptions())
+            [ImportItem(candidate: candidate)], options: ImportOptions(leavesInPlace: leftInPlace))
         guard case .imported(let id, _) = try #require(result.outcomes.first) else {
             throw CocoaError(.fileReadUnknown)
         }
@@ -127,6 +127,38 @@ import VoxCarrelFixtures
         #expect(detail.files.map(\.lengthProblemText) == Array(
             repeating: "Length header is wrong: the file says 3s but holds 30s. Some players will stop early.",
             count: 2))
+    }
+
+    /// A file left where it is, outside the library, is not otherwise changed: the
+    /// repair is offered, and asked about before it is done.
+    @Test func repairingABookKeptOutsideTheLibraryIsAskedFirst() async throws {
+        let (h, id) = try library(leftInPlace: true)
+        await h.model.start()
+        let row = try #require(h.model.rows.first { $0.id == id })
+        #expect(row.repairableLengthFiles == 2)
+        try await h.select("Long Book")
+        #expect(h.detail?.showsRepairLength == true)
+
+        await h.model.repairLengthHeaders()
+        #expect(h.model.prompt == .repairOutside(ids: [id], files: 2))
+        #expect(h.model.prompt?.title == "Repair 2 files where they are, outside the library?")
+        #expect(h.model.prompt?.message == "These files were left where they are when the book was added, "
+            + "and VoxCarrel does not otherwise change them. Repairing rewrites the length header in the file "
+            + "itself. Undo puts the file back exactly as it was.")
+        // Nothing is done until it is answered.
+        #expect(h.model.rows.first { $0.id == id }?.repairableLengthFiles == 2)
+
+        // Cancel leaves the files as they are.
+        h.model.prompt = nil
+        #expect(h.model.rows.first { $0.id == id }?.repairableLengthFiles == 2)
+
+        await h.model.repairLengthHeaders()
+        await h.model.confirmRepairOutside()
+        #expect(h.model.prompt == nil)
+        let after = try #require(h.model.rows.first { $0.id == id })
+        #expect(after.lengthProblemFiles == 0)
+        #expect(after.book.keptOutside)
+        #expect(h.model.undoLabel == "Repair length headers in 2 files")
     }
 
     @Test func oneFileIsSaidInTheSingularAndAHealthyBookShowsNothing() async throws {

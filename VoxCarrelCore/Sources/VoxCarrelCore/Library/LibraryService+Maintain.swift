@@ -415,6 +415,9 @@ extension LibraryService {
             for spelling in rootSpellings where path.hasPrefix(spelling) {
                 return rootResolved + "/" + path.dropFirst(spelling.count).lowercased()
             }
+            // A file on a drive that does not answer is taken as it is written: working
+            // out its links would wait on the drive for every file there.
+            guard DriveProbe.shared.answers(url) else { return path.lowercased() }
             return Self.comparablePath(url)
         }
         var recovered: [Int64] = []

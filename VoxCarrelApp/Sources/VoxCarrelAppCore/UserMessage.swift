@@ -48,9 +48,25 @@ public enum UserMessage {
         case let error as LibraryStoreError: error.errorDescription ?? error.localizedDescription
         default:
             // The database's own errors are written for programmers.
-            LibraryStore.isDatabaseError(error)
-                ? "The library's database could not be read. It may be damaged, or not a VoxCarrel library."
-                : error.localizedDescription
+            LibraryStore.databaseProblem(error).map(text(for:)) ?? error.localizedDescription
+        }
+    }
+
+    /// The database's own trouble, said by its kind: only a database that is damaged is
+    /// said to be.
+    public static func text(for problem: DatabaseProblem) -> String {
+        switch problem {
+        case .inUse:
+            "The library is being used by another copy of VoxCarrel, or by another app, just now. "
+                + "Close it there, then try again."
+        case .notReached:
+            "The library's database could not be opened or written. Check that its drive is connected and "
+                + "has room, and that its folder can be written to."
+        case .damaged:
+            "The library's database could not be read. It may be damaged, or not a VoxCarrel library."
+        case .refused:
+            "That could not be done: the library would not accept the change. This does not mean the library "
+                + "is damaged. If it happens again, choose Help ▸ Report a Problem."
         }
     }
 

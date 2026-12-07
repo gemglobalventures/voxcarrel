@@ -283,6 +283,21 @@ private struct Questions: ViewModifier {
                 Text(model.prompt?.message ?? "")
             }
             .confirmationDialog(
+                model.prompt?.title ?? "", isPresented: isAsking(repairOutside), titleVisibility: .visible
+            ) {
+                Button(model.prompt?.repairOutsideTitle ?? "") {
+                    Task { await model.confirmRepairOutside() }
+                }
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("prompt.repairOutside.repair")
+                Button("Cancel", role: .cancel) {
+                    model.prompt = nil
+                }
+                .accessibilityIdentifier("prompt.repairOutside.cancel")
+            } message: {
+                Text(model.prompt?.message ?? "")
+            }
+            .confirmationDialog(
                 model.prompt?.title ?? "", isPresented: isAsking(unlinkAudible), titleVisibility: .visible
             ) {
                 Button(model.prompt?.unlinkAudibleTitle ?? "", role: .destructive) {
@@ -318,6 +333,10 @@ private struct Questions: ViewModifier {
 
     private var deleteShelf: Bool {
         model.prompt?.deleteShelfTitle != nil
+    }
+
+    private var repairOutside: Bool {
+        model.prompt?.repairOutsideTitle != nil
     }
 
     private var stopLayoutRecovery: Bool {

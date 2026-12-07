@@ -173,11 +173,15 @@ public final class LibraryService {
     /// Scans dropped files and folders using the real tags inside them. What the tags
     /// leave out is guessed from names, read with the authors and titles the library
     /// already has (`knownNames()`).
-    public func scan(_ urls: [URL]) -> ScanResult {
+    ///
+    /// - Parameter progress: Told, as the files found are held against the library's,
+    ///   how many have been and how many there are: at every twentieth file, so a
+    ///   handful of files says nothing.
+    public func scan(_ urls: [URL], progress: ((_ done: Int, _ total: Int) -> Void)? = nil) -> ScanResult {
         // G19: what a file's genre tag comes to is for the library's list to say.
         let reader = LibraryTagReader { [self] url in inLibrary(try metadataIO.readMetadata(at: url), from: url) }
         var result = BookScanner(reader: reader, known: (try? knownNames()) ?? .none).scan(urls)
-        setAsideWhatTheLibraryHolds(in: &result)
+        setAsideWhatTheLibraryHolds(in: &result, progress: progress)
         return result
     }
 
@@ -189,7 +193,12 @@ public final class LibraryService {
     /// library file is opened. A file kept in iCloud and not here is not read, and a
     /// file that is itself the library's is no copy of it. Nothing is set aside in a
     /// library that was told not to (`LibraryStore.knowsFilesAgain`).
-    func setAsideWhatTheLibraryHolds(in result: inout ScanResult) {
+    ///
+    /// A file is read through only when a library file could be the same: one that
+    /// shares the cheap measure of its content print, or was its size when it arrived.
+    func setAsideWhatTheLibraryHolds(
+        in result: inout ScanResult, progress: ((_ done: Int, _ total: Int) -> Void)? = nil
+    ) {
         guard (try? store.knowsFilesAgain()) ?? true,
               let arrived = try? store.arrivedPrints(), let contents = try? store.contentPrints(),
               !arrived.isEmpty || !contents.isEmpty, let rows = try? store.allFiles()
@@ -197,17 +206,27 @@ public final class LibraryService {
         let own = Set(rows.filter { $0.bookId != nil }.map { Self.comparablePath(store.url(for: $0)) })
         // Only a file whose cheap measure a library file shares is read through.
         let prefixes = Set(contents.compactMap(ContentPrint.prefix(of:)))
+        // A print of a file's bytes begins with its size (`BookScanner.fingerprint`).
+        let arrivedSizes = Set(arrived.keys.compactMap { $0.split(separator: ":").first.flatMap { Int($0) } })
+        let total = result.candidates.reduce(0) { $0 + $1.files.count }
+        var done = 0
         func isHeld(_ url: URL) -> Bool {
             if let key = ContentPrint.key(of: url) {
                 if prefixes.contains(key.prefix), let print = key.full(), contents.contains(print) { return true }
             }
-            guard !arrived.isEmpty, let print = BookScanner.fingerprint(of: url) else { return false }
+            guard !arrived.isEmpty else { return false }
+            if let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, !arrivedSizes.contains(bytes) {
+                return false
+            }
+            guard let print = BookScanner.fingerprint(of: url) else { return false }
             return arrived[print] != nil
         }
         var kept: [CandidateBook] = []
         for var candidate in result.candidates {
             var files: [CandidateFile] = []
             for file in candidate.files {
+                done += 1
+                if done % 20 == 0 { progress?(done, total) }
                 guard !own.contains(Self.comparablePath(file.url)), BookScanner.isOnThisMac(file.url), isHeld(file.url)
                 else {
                     files.append(file)
@@ -239,7 +258,7 @@ public final class LibraryService {
         for file in try store.filesLackingContentPrint(limit: limit * 4) {
             guard done < limit, let id = file.id else { break }
             let url = store.url(for: file)
-            guard FileManager.default.fileExists(atPath: url.path), BookScanner.isOnThisMac(url), !isKeptElsewhere(url)
+            guard DriveProbe.shared.answers(url), FileManager.default.fileExists(atPath: url.path), BookScanner.isOnThisMac(url), !isKeptElsewhere(url)
             else { continue }
             try store.setContentPrint(ContentPrint.of(url) ?? "", forFile: id)
             done += 1
@@ -617,7 +636,7 @@ public final class LibraryService {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "\(UUID().uuidString).orig"
         let copy = folder.appendingPathComponent(name)
-        try fm.copyItem(at: url, to: copy)
+        try fm.copyFile(at: url, to: copy)
         // The copy is the library's own: a lock copied with it would stop it being
         // put back or cleared away. Its date is the file's, so that the file put back
         // is the file that was.
@@ -669,7 +688,7 @@ public final class LibraryService {
         // On another, a copy beside the file first, under a working copy's name.
         let beside = url.deletingLastPathComponent()
             .appendingPathComponent(".voxcarrel-\(UUID().uuidString).\(url.pathExtension)")
-        if (try? FileManager.default.copyItem(at: kept, to: beside)) != nil {
+        if (try? FileManager.default.copyFile(at: kept, to: beside)) != nil {
             before.setTime(ofFileAt: beside)
             if rename(beside.path, url.path) == 0 { return true }
             try? FileManager.default.removeItem(at: beside)

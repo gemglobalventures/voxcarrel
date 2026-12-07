@@ -268,7 +268,7 @@ public struct Organiser {
                 }
                 do {
                     if hop.copy {
-                        try fm.copyItem(at: hop.from, to: hop.to)
+                        try fm.copyFile(at: hop.from, to: hop.to)
                         // The copy is ours: a lock copied from the original would stop
                         // its tags being written and the copy being removed again.
                         Self.clearUserImmutable(hop.to)

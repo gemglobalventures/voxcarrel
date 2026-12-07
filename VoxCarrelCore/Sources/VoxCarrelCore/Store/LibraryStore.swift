@@ -51,6 +51,8 @@ public final class LibraryStore: Sendable {
     /// Whether the folder the books are in can be reached now: false while the drive
     /// it is on is disconnected.
     public var booksAreReachable: Bool {
+        // A drive that is mounted and does not answer is away, and is not waited for.
+        guard DriveProbe.shared.answers(libraryRoot) else { return false }
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: libraryRoot.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
@@ -199,6 +201,19 @@ public final class LibraryStore: Sendable {
     /// written for programmers and should not be shown as it is.
     public static func isDatabaseError(_ error: Error) -> Bool {
         error is DatabaseError
+    }
+
+    /// What kind of trouble an error of the database itself is, so that it can be said
+    /// truthfully; nil for an error that is not the database's.
+    public static func databaseProblem(_ error: Error) -> DatabaseProblem? {
+        guard let error = error as? DatabaseError else { return nil }
+        switch error.resultCode {
+        case .SQLITE_BUSY, .SQLITE_LOCKED: return .inUse
+        case .SQLITE_READONLY, .SQLITE_CANTOPEN, .SQLITE_IOERR, .SQLITE_FULL, .SQLITE_PERM, .SQLITE_AUTH:
+            return .notReached
+        case .SQLITE_CORRUPT, .SQLITE_NOTADB, .SQLITE_FORMAT: return .damaged
+        default: return .refused
+        }
     }
 
     static var migrator: DatabaseMigrator {
@@ -1030,6 +1045,14 @@ public final class LibraryStore: Sendable {
     public func files(bookId: Int64) throws -> [BookFile] {
         try dbQueue.read { db in
             try BookFile.filter(Column("bookId") == bookId).order(Column("position")).fetchAll(db)
+        }
+    }
+
+    /// One file of each book whose files are kept outside the library folder: its
+    /// path, which is a whole one. Enough to ask whether the place they are in is there.
+    public func oneOutsideFilePerBook() throws -> [String] {
+        try dbQueue.read { db in
+            try String.fetchAll(db, sql: "SELECT MIN(path) FROM bookFile WHERE path LIKE '/%' GROUP BY bookId")
         }
     }
 
