@@ -486,6 +486,7 @@ public final class AppModel {
         isCheckingLibrary = false
         // Another library was opened while this one was being checked: the rest is not for it.
         guard self.worker === worker else { return }
+        watchOutsidePlaces(with: worker)
         // The drive is here: what was changed while it was away is written into the files.
         await catchUpHeldEdits(with: worker)
         guard self.worker === worker else { return }
@@ -830,6 +831,14 @@ public final class AppModel {
         } catch {
             show(error)
         }
+    }
+
+    /// A place where books are kept outside the library has gone or come back: the
+    /// rows are read again for their marks, and the book in the inspector for its
+    /// files. Edits being made are kept.
+    func outsidePlacesChanged() async {
+        await reloadRows()
+        await refreshInspector()
     }
 
     /// Reads everything again after the library may have changed: sidebar, undo label,

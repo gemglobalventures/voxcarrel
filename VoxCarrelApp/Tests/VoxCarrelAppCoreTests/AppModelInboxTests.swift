@@ -877,6 +877,34 @@ import VoxCarrelFixtures
         #expect(h.model.review?.entries.map(\.candidate.metadata.title) == ["Quiet Rivers"])
     }
 
+    /// A book left where it is gets its mark when its place goes, and loses it when
+    /// the place is back, with the library open all the while.
+    @Test func aBookLeftWhereItIsIsMarkedWhenItsPlaceGoesAndComesBack() async throws {
+        AppModel.outsidePollNanoseconds = 30_000_000
+        defer { AppModel.outsidePollNanoseconds = 5_000_000_000 }
+        let (h, folder) = try await watching()
+        try drop(Self.ebook, into: folder)
+        await arrive(h)
+        await h.model.reviewInbox()
+        h.model.updateReview { $0.leavesInPlace = true }
+        await h.model.confirmImport()
+        await h.model.settle()
+        #expect(h.model.rows.first?.isOutOfReach == false)
+
+        func mark(becomes wanted: Bool) async throws -> Bool {
+            for _ in 0..<200 where h.model.rows.first?.isOutOfReach != wanted {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            return h.model.rows.first?.isOutOfReach == wanted
+        }
+        let file = folder.appendingPathComponent(Self.ebook)
+        let parked = folder.deletingLastPathComponent().appendingPathComponent("Parked-\(UUID().uuidString).epub")
+        try FileManager.default.moveItem(at: file, to: parked)
+        #expect(try await mark(becomes: true))
+        try FileManager.default.moveItem(at: parked, to: file)
+        #expect(try await mark(becomes: false))
+    }
+
     /// An arrival can be added where it is: it is catalogued in its watch folder, kept
     /// outside the library, and is no longer an arrival although its file has not moved.
     @Test func anArrivalCanBeLeftWhereItIs() async throws {

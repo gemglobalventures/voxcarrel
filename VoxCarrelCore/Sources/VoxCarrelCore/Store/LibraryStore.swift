@@ -1048,6 +1048,14 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// One file of each book whose files are kept outside the library folder: its
+    /// path, which is a whole one. Enough to ask whether the place they are in is there.
+    public func oneOutsideFilePerBook() throws -> [String] {
+        try dbQueue.read { db in
+            try String.fetchAll(db, sql: "SELECT MIN(path) FROM bookFile WHERE path LIKE '/%' GROUP BY bookId")
+        }
+    }
+
     /// One file row by its id. Ids are replaced whenever a book's file list is rewritten,
     /// so fetch them afresh after each operation.
     public func file(id: Int64) throws -> BookFile? {

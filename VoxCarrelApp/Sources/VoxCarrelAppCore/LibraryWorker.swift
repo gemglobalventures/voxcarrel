@@ -55,6 +55,11 @@ public actor LibraryWorker {
         service.store.booksAreReachable
     }
 
+    /// Whether each place that books are kept outside the library can be reached now.
+    public func outsidePlacesReached() throws -> [String: Bool] {
+        try service.outsidePlacesReached()
+    }
+
     /// How many books have changes waiting for their files.
     public func heldEditCount() throws -> Int {
         try service.heldEditCount()

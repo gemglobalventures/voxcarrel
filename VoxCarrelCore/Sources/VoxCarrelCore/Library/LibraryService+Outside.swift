@@ -21,6 +21,21 @@ extension LibraryService {
         try store.books().filter(\.keptOutside).compactMap(\.id).sorted()
     }
 
+    /// Whether each place that books are kept outside the library can be reached now.
+    /// A place is a drive, asked once whatever number of books it holds, or, for a book
+    /// on this Mac's own disk, one of its files. Cheap enough to ask every few seconds:
+    /// when the answer changes, the marks on those books are out of date.
+    public func outsidePlacesReached() throws -> [String: Bool] {
+        var reached: [String: Bool] = [:]
+        for path in try store.oneOutsideFilePerBook() {
+            let place = DriveProbe.drive(of: path) ?? path
+            if reached[place] != nil { continue }
+            // A drive that is mounted and does not answer is away, and is not waited for.
+            reached[place] = DriveProbe.shared.answers(path: place) && FileManager.default.fileExists(atPath: place)
+        }
+        return reached
+    }
+
     /// Brings books that are kept outside into the library: their files are filed
     /// under the library's folder layout and given the catalogue's details and cover.
     /// `.copy` leaves the originals where they were; `.move` takes them. One operation,
