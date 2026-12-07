@@ -83,11 +83,20 @@ extension BookDetail {
             // book belongs in is another book's. (What the layout needs is said above.)
             if !lacksAuthor, others.isEmpty, let unfiledReason { reasons.append(unfiledReason) }
         }
-        if files.contains(where: \.isMissing) {
+        let unfound = files.filter(\.isMissing)
+        // A file left where it was, outside the library, may only be on a drive that
+        // is not connected: it is not called missing, and the book can still be edited.
+        if unfound.contains(where: { !$0.isKeptOutside }) {
             reasons.append("Some files are missing")
+        } else if !unfound.isEmpty {
+            reasons.append(Self.outOfReachReason)
         }
         return reasons
     }
+
+    /// What is said of a book kept outside the library whose files cannot be found.
+    public static let outOfReachReason =
+        "Its files cannot be reached: the drive may not be connected. Changes you make are kept in the library"
 
     /// N4: whether any file's tags could not be written, so that writing them again is offered.
     public var showsRewriteTags: Bool {
