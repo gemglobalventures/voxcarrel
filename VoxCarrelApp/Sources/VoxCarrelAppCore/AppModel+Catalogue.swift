@@ -149,8 +149,11 @@ extension AppModel {
             var known = try? await worker.outsidePlacesReached()
             while true {
                 try? await Task.sleep(nanoseconds: Self.outsidePollNanoseconds)
-                guard let self, self.worker === worker else { return }
+                // The model is not held while the places are asked: a look that is
+                // waiting must not keep a model alive that has been let go.
+                guard self?.worker === worker else { return }
                 guard let now = try? await worker.outsidePlacesReached(), now != known else { continue }
+                guard let self, self.worker === worker else { return }
                 // Not while something is being done: the next look will do.
                 guard self.busyLabel == nil else { continue }
                 known = now
