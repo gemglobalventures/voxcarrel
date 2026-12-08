@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import VoxCarrelCore
 
-/// HL1–HL16: highlights, where they come from, and how they reach a book.
+/// HL1–HL18: highlights, where they come from, and how they reach a book.
 @Suite struct HighlightTests {
     typealias F = LibraryFixture
     typealias FakeTransport = AudibleLibraryTests.FakeTransport
@@ -391,5 +391,43 @@ import Testing
             [kindleBook("Book", "B1", [incoming("1", "Stay hungry, stay foolish."), incoming("7", "my own words typed in here by hand")])], apply: true)
         #expect(more.joined == 1 && more.added == 0)
         #expect(try f.service.highlights(forBook: id).count == 2)
+    }
+
+    @Test func HL17_aSourceThatSaysAllItHasOfABookAtOnceIsKeptExactly() throws {
+        let f = try F()
+        _ = try f.service.bringInHighlights([audibleBook("Heard", "B0AUD", [mark("c1", at: 50)])], apply: true)
+        let id = try #require(try f.store.books().first?.id)
+        let first = try f.service.keepHighlights([mark("7/100", at: 100), mark("7/200", at: 200, note: "Mine")], from: .player, ofBook: id)
+        #expect(first.added == 2 && first.removed == 0)
+        // Words written out here stay while the player still gives none, and its title is the note.
+        let kept = try #require(try f.service.highlights(forBook: id).first { $0.sourceId == "7/100" }?.id)
+        #expect(try f.service.writeOutWords("  What was heard.  ", onHighlight: kept))
+        let again = try f.service.keepHighlights(
+            [mark("7/100", at: 100, note: "Renamed"), mark("7/200", at: 200, note: "Mine")], from: .player, ofBook: id)
+        #expect(again.changed == 1 && again.unchanged == 1)
+        var now = try f.service.highlights(forBook: id)
+        let renamed = try #require(now.first { $0.sourceId == "7/100" })
+        #expect(renamed.text == "What was heard." && renamed.note == "Renamed")
+        // One the player no longer has goes; the Audible mark is not the player's to take.
+        let less = try f.service.keepHighlights([mark("7/200", at: 200, note: "Mine")], from: .player, ofBook: id)
+        #expect(less.removed == 1)
+        now = try f.service.highlights(forBook: id)
+        #expect(Set(now.map(\.sourceId)) == ["c1", "7/200"])
+        #expect(try f.service.keepHighlights([mark("7/200", at: 200, note: "Mine")], from: .player, ofBook: id).changesNothing)
+        #expect(throws: LibraryError.self) { try f.service.keepHighlights([], from: .player, ofBook: 9_999) }
+    }
+
+    @Test func HL18_wordsAreWrittenOutOnlyForAMarkThatHasNone() throws {
+        let f = try F()
+        _ = try f.service.bringInHighlights([audibleBook("Heard", "B0AUD", [mark("c1", at: 50), mark("c2", at: 90, text: "Its own.")])], apply: true)
+        let id = try #require(try f.store.books().first?.id)
+        let marks = try f.service.highlights(forBook: id)
+        let bare = try #require(marks.first { $0.sourceId == "c1" }?.id), worded = try #require(marks.first { $0.sourceId == "c2" }?.id)
+        #expect(try !f.service.writeOutWords("   ", onHighlight: bare))
+        #expect(try !f.service.writeOutWords("Something else.", onHighlight: worded))
+        #expect(try f.service.writeOutWords("Heard here.", onHighlight: bare))
+        #expect(try !f.service.writeOutWords("Heard again.", onHighlight: bare))
+        let after = try f.service.highlights(forBook: id)
+        #expect(after.map(\.text) == ["Heard here.", "Its own."])
     }
 }
