@@ -146,9 +146,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 
 ## Roadmap
 
-Planned roughly in order (subject to feedback from real libraries):
-
-- [ ] Find scattered books across your Mac and network drives
+What is planned, and in what order, is in [ROADMAP.md](ROADMAP.md).
 
 Have a real-world library edge case or feature idea? [Open an issue](https://github.com/gemglobalventures/voxcarrel/issues).
 
