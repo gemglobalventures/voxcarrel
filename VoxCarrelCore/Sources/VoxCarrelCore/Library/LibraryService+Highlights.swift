@@ -42,6 +42,69 @@ extension LibraryService {
         }
     }
 
+    /// Makes a book's highlights from one source exactly these, for a source that says
+    /// all it has of a book at once: one it did not have is added, one it had is brought
+    /// up to date, and one of that source the book has that is not among them is
+    /// removed. Words written out here for a mark that came with none are kept while
+    /// the source still gives none, and so is a note where the source gives none.
+    /// Highlights of other sources are not touched. Done again with the same list, it
+    /// changes nothing.
+    /// - Throws: `LibraryError.bookNotFound`.
+    @discardableResult
+    public func keepHighlights(_ given: [IncomingHighlight], from source: HighlightSource, ofBook bookId: Int64) throws
+        -> HighlightsReport
+    {
+        guard try store.book(id: bookId) != nil else { throw LibraryError.bookNotFound(bookId) }
+        var report = HighlightsReport()
+        try store.dbQueue.write { db in
+            var had: [String: Highlight] = [:]
+            for highlight in try Highlight.fetchAll(
+                db, sql: "SELECT * FROM highlight WHERE bookId = ? AND source = ?", arguments: [bookId, source.rawValue]) {
+                had[highlight.sourceId] = highlight
+            }
+            var seen = Set<String>()
+            for incoming in given where !incoming.isDeleted && seen.insert(incoming.sourceId).inserted {
+                var highlight = Self.highlight(incoming, source: source, bookId: bookId)
+                if let before = had.removeValue(forKey: incoming.sourceId) {
+                    highlight.id = before.id
+                    if HighlightMatch.key(highlight.text).isEmpty { highlight.text = before.text }
+                    if highlight.note == nil { highlight.note = before.note }
+                    if highlight == before {
+                        report.unchanged += 1
+                    } else {
+                        try highlight.update(db)
+                        report.changed += 1
+                    }
+                } else {
+                    // Its id there is the source's own: one kept under it on another book is moved here.
+                    try db.execute(
+                        sql: "DELETE FROM highlight WHERE source = ? AND sourceId = ?", arguments: [source.rawValue, incoming.sourceId])
+                    try highlight.insert(db)
+                    report.added += 1
+                }
+            }
+            for gone in had.values {
+                guard let id = gone.id else { continue }
+                try db.execute(sql: "DELETE FROM highlight WHERE id = ?", arguments: [id])
+                report.removed += 1
+            }
+        }
+        return report
+    }
+
+    /// Gives a mark that came with no words the words found for it here, such as what
+    /// was heard at its moment. A highlight that has words keeps them: true only when
+    /// these were written.
+    @discardableResult
+    public func writeOutWords(_ text: String, onHighlight id: Int64) throws -> Bool {
+        let tidy = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tidy.isEmpty else { return false }
+        return try store.dbQueue.write { db in
+            try db.execute(sql: "UPDATE highlight SET text = ? WHERE id = ? AND trim(text) = ''", arguments: [tidy, id])
+            return db.changesCount > 0
+        }
+    }
+
     /// Removes a highlight from the library. One that came from elsewhere is not
     /// removed there, and comes back when that source is brought in again.
     public func deleteHighlight(id: Int64) throws {
