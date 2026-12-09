@@ -4,7 +4,7 @@ import Testing
 @testable import VoxCarrelCore
 import VoxCarrelFixtures
 
-/// RO1–RO4: a catalogue opened for reading only.
+/// RO1–RO5: a catalogue opened for reading only.
 @Suite struct ReadOnlyStoreTests {
     typealias F = LibraryFixture
 
@@ -55,5 +55,24 @@ import VoxCarrelFixtures
         let before = try Data(contentsOf: file)
         #expect(throws: LibraryStoreError.catalogueNeedsOpening) { _ = try LibraryStore(readingOnly: folder) }
         #expect(try Data(contentsOf: file) == before)
+    }
+
+    // RO5: the library's own store waits for a read that is under way, rather than failing
+    // to write. A player asking for its list while a bookmark was being kept was told
+    // the library was in use (9 Dec).
+    @Test func RO5_aWriteWaitsForAReadUnderWay() async throws {
+        let f = try F()
+        let id = try f.importNew([try f.makeEPUB("one.epub")], F.meta("Salt Road", "Ines Calloway"))
+        let reader = try LibraryStore(readingOnly: f.root)
+        let reading = Task.detached {
+            try reader.dbQueue.read { db in
+                _ = try Row.fetchAll(db, sql: "SELECT * FROM book")
+                Thread.sleep(forTimeInterval: 0.6)
+            }
+        }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        _ = try f.store.modifyBook(id: id) { book, _ in book.rating = 3 }
+        try await reading.value
+        #expect(try reader.book(id: id)?.rating == 3)
     }
 }
