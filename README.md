@@ -5,7 +5,7 @@
 A modern replacement for Calibre that treats audiobooks and ebooks as equals—with comics and manga beside them, and **one entry per book** regardless of how many formats you own it in.
 
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple)](https://github.com/gemglobalventures/voxcarrel/releases)
-[![Latest Release](https://img.shields.io/github/v/release/gemglobalventures/voxcarrel?include_prereleases&label=beta)](https://github.com/gemglobalventures/voxcarrel/releases)
+[![Latest Release](https://img.shields.io/github/v/release/gemglobalventures/voxcarrel?label=release)](https://github.com/gemglobalventures/voxcarrel/releases)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-blue.svg)](LICENSE)
 [![Website](https://img.shields.io/badge/web-voxcarrel.com-4c1)](https://voxcarrel.com)
 
@@ -15,7 +15,7 @@ A modern replacement for Calibre that treats audiobooks and ebooks as equals—w
 
 VoxCarrel organizes your files into a tidy folder layout, writes metadata and covers directly into the files, and looks books up online. It manages files you already own; it is not a store or a downloader.
 
-> **Public beta:** Everything described below works today, verified by ~3,700 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
+> **Version 1.0:** Everything described below works today, verified by ~3,800 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
 
 [![A 30-second demo: a folder of 130 loose files is dropped on VoxCarrel, reviewed, and becomes a sorted library with covers](Screenshots/demo.jpg)](https://voxcarrel.com/)
 
