@@ -140,6 +140,25 @@ extension AppModel {
         }
     }
 
+    /// While the library is open with its drive here: looks every few seconds whether
+    /// the drive has gone. When it has, the library is away from then on, as though it
+    /// had been opened so, and is opened afresh when the drive is back, which gives the
+    /// files what was changed meanwhile. Stops when another library is opened.
+    func watchForBooksLeaving(with worker: LibraryWorker) {
+        Task { [weak self] in
+            while true {
+                try? await Task.sleep(nanoseconds: Self.awayPollNanoseconds)
+                // The model is not held while the drive is asked, as below.
+                guard self?.worker === worker else { return }
+                if await worker.booksAreReachable() { continue }
+                guard let self, self.worker === worker, !self.libraryIsAway else { return }
+                self.libraryIsAway = true
+                self.waitForBooksToReturn(with: worker)
+                return
+            }
+        }
+    }
+
     /// While the library is open: looks every few seconds at the places where books
     /// are kept outside it, and when one has gone or come back reads the list again,
     /// so that the mark on those books is right without the library being reopened.
@@ -166,6 +185,7 @@ extension AppModel {
     /// make it short.
     nonisolated(unsafe) static var outsidePollNanoseconds: UInt64 = 5_000_000_000
 
-    /// How often a drive that is away is looked for. Tests make it short.
+    /// How often the library's drive is looked at: for its going while the library is
+    /// open, and for its return while it is away. Tests make it short.
     nonisolated(unsafe) static var awayPollNanoseconds: UInt64 = 4_000_000_000
 }

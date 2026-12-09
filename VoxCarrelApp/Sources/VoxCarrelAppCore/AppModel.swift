@@ -487,6 +487,7 @@ public final class AppModel {
         // Another library was opened while this one was being checked: the rest is not for it.
         guard self.worker === worker else { return }
         watchOutsidePlaces(with: worker)
+        watchForBooksLeaving(with: worker)
         // The drive is here: what was changed while it was away is written into the files.
         await catchUpHeldEdits(with: worker)
         guard self.worker === worker else { return }
