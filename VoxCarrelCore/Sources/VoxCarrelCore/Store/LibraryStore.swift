@@ -32,7 +32,7 @@ public final class LibraryStore: Sendable {
     /// may be on a drive that is not there now.
     public init(libraryRoot: URL, catalogueIn home: URL) throws {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        let queue = try DatabaseQueue(path: home.appendingPathComponent(Self.databaseFileName).path)
+        let queue = try DatabaseQueue(path: home.appendingPathComponent(Self.databaseFileName).path, configuration: Self.writing)
         try Self.migrator.migrate(queue)
         self.libraryRoot = LibraryLayout.canonicalFolder(libraryRoot)
         catalogueHome = home
@@ -84,11 +84,7 @@ public final class LibraryStore: Sendable {
         let home = CatalogueHome.find(forRoot: libraryRoot, in: libraries)
         let file = (home ?? root).appendingPathComponent(Self.databaseFileName)
         guard FileManager.default.fileExists(atPath: file.path) else { throw LibraryStoreError.noCatalogue }
-        var configuration = Configuration()
-        configuration.readonly = true
-        // The app may be writing: wait a little for it instead of failing at once.
-        configuration.busyMode = .timeout(5)
-        let queue = try DatabaseQueue(path: file.path, configuration: configuration)
+        let queue = try Self.openForReading(file)
         guard try queue.read({ db in try Self.migrator.hasCompletedMigrations(db) }) else {
             throw LibraryStoreError.catalogueNeedsOpening
         }
@@ -111,10 +107,40 @@ public final class LibraryStore: Sendable {
         if let drive = Self.unmountedDrive(of: libraryRoot) { throw LibraryStoreError.driveNotConnected(drive) }
         try FileManager.default.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
         let root = LibraryLayout.canonicalFolder(libraryRoot)
-        let queue = try DatabaseQueue(path: root.appendingPathComponent(Self.databaseFileName).path)
+        let queue = try DatabaseQueue(path: root.appendingPathComponent(Self.databaseFileName).path, configuration: Self.writing)
         try keepCopyBeforeGenres(of: queue, in: root, today: today, copy: copyBeforeGenres)
         try migrator.migrate(queue)
         return Opened(root: root, queue: queue)
+    }
+
+    /// Opens a catalogue to be read and never written. Where the file can be written, it
+    /// is opened as a writer is and refuses writes itself: a catalogue opened read-only
+    /// holds its lock so that a writer in the same app cannot take its own, and fails as
+    /// though the disk could not be written (a player's bookmark kept while the player
+    /// asked for its list, 9 Dec). Elsewhere, on a disk that cannot be written, it is
+    /// opened read-only.
+    static func openForReading(_ file: URL) throws -> DatabaseQueue {
+        var configuration = Configuration()
+        // The app may be writing: wait a little for it instead of failing at once.
+        configuration.busyMode = .timeout(5)
+        if FileManager.default.isWritableFile(atPath: file.path) {
+            var reading = configuration
+            reading.prepareDatabase { db in db.add(transactionObserver: RefusesWrites(), extent: .databaseLifetime) }
+            return try DatabaseQueue(path: file.path, configuration: reading)
+        }
+        configuration.readonly = true
+        return try DatabaseQueue(path: file.path, configuration: configuration)
+    }
+
+    /// How the library's own store opens its catalogue. What serves the library to other
+    /// devices reads it from another connection at the same time; a write begun while
+    /// such a read is under way waits for it, rather than failing at once as though the
+    /// library could not be written (a player's bookmark kept while the player asked for
+    /// its list, 9 Dec).
+    static var writing: Configuration {
+        var configuration = Configuration()
+        configuration.busyMode = .timeout(5)
+        return configuration
     }
 
     /// The name of the drive a folder is on, when the folder is under `/Volumes` and
@@ -1584,4 +1610,16 @@ extension LibraryStore {
                 .order(Column("sentAt").desc, Column("id").desc).fetchAll(db)
         }.compactMap(\.record)
     }
+}
+
+/// Refuses every change to the catalogue it watches: each is undone as it would be kept.
+/// A transaction that only reads is let through.
+private final class RefusesWrites: TransactionObserver {
+    struct Refused: Error {}
+    private var changed = false
+    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { true }
+    func databaseDidChange(with event: DatabaseEvent) { changed = true }
+    func databaseWillCommit() throws { if changed { throw Refused() } }
+    func databaseDidCommit(_ db: Database) { changed = false }
+    func databaseDidRollback(_ db: Database) { changed = false }
 }
