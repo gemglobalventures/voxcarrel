@@ -13,7 +13,9 @@ public enum BookLink {
         else { return nil }
         let path = url.path
         guard path.hasPrefix("/") else { return nil }
-        let digits = path.dropFirst()
+        var digits = path.dropFirst()
+        // One slash at the end is the same link.
+        if digits.hasSuffix("/") { digits = digits.dropLast() }
         // Plain digits only, so a sign, a second part or a dot-dot never counts.
         guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
             let id = Int64(digits), id > 0

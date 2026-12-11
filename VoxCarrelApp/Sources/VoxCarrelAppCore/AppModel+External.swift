@@ -336,13 +336,30 @@ extension AppModel {
     /// link that is not a book's, so that it can go to whatever else takes links.
     public func openBookLink(_ url: URL) async -> Bool {
         guard let id = BookLink.bookId(from: url) else { return false }
+        // A link that starts the app comes before the library has been looked for: it
+        // waits, and the latest one is the one that is opened.
+        guard hasTriedLibrary else {
+            heldBookLink = url
+            return true
+        }
+        guard isLibraryOpen else {
+            alert = "Open a library to see that book."
+            return true
+        }
         let book = (try? await worker?.detail(bookId: id))??.row.book
-        guard isLibraryOpen, let book, !book.isHidden || showsHiddenBooks else {
+        guard let book, !book.isHidden || showsHiddenBooks else {
             alert = "That book is not in this library."
             return true
         }
         await show(book: id, elseIn: book.isHidden ? .hidden : .onAudible)
         return true
+    }
+
+    /// Takes up the held book link, now that the library has been looked for.
+    func openHeldBookLink() {
+        guard let url = heldBookLink else { return }
+        heldBookLink = nil
+        spawn { _ = await self.openBookLink(url) }
     }
 
     /// Selects the book, first making sure it is among the books shown: when it is not,

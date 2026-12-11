@@ -344,6 +344,7 @@ public final class AppModel {
         defer {
             hasTriedLibrary = true
             importHeldFiles()
+            openHeldBookLink()
         }
         // PH26: a send was of a book of the library shown before.
         endSend()
@@ -1418,6 +1419,9 @@ public final class AppModel {
     /// A26: files the app was asked to open that are waiting for the library to open, or
     /// for an operation to end.
     @ObservationIgnored var heldFiles: [URL] = []
+    /// A book link the app was asked to open before the library had been looked for; it
+    /// is opened once it has.
+    @ObservationIgnored var heldBookLink: URL?
 
     // MARK: Inbox
 
