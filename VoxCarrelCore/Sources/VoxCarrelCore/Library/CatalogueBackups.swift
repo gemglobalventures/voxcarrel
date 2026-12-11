@@ -122,6 +122,17 @@ extension LibraryStore {
         }
     }
 
+    /// The id this library has been given, read without writing anything: nil when it
+    /// has not been given one yet, as nothing is made here. For a catalogue opened only
+    /// to be read, and for a reader that should not wait its turn as a writer would.
+    public func keptLibraryId() throws -> String? {
+        try dbQueue.read { db in
+            let kept = try String.fetchOne(
+                db, sql: "SELECT value FROM librarySetting WHERE key = ?", arguments: [Self.libraryIdSetting])
+            return kept?.isEmpty == false ? kept : nil
+        }
+    }
+
     /// Writes a whole copy of the catalogue to `url`, which must not exist.
     func copyCatalogue(to url: URL) throws {
         try dbQueue.writeWithoutTransaction { db in try Self.copyWhole(db, to: url.path) }

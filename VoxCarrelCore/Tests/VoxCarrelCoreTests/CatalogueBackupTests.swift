@@ -3,7 +3,7 @@ import Testing
 @testable import VoxCarrelCore
 import VoxCarrelFixtures
 
-/// CB1–CB5: dated copies of the catalogue, kept away from the library, and restoring one.
+/// CB1 to CB6: dated copies of the catalogue, kept away from the library, and restoring one.
 @Suite struct CatalogueBackupTests {
     typealias F = LibraryFixture
 
@@ -78,6 +78,18 @@ import VoxCarrelFixtures
         let backup = try f.service.backUpCatalogue(to: try makeTempDir(), now: day(0))
         #expect(CatalogueBackups.libraryId(of: backup.url) == id)
         #expect(try F().store.libraryId() != id)
+    }
+
+    // CB6: the id kept is read without writing: none kept is nil and makes none, and a
+    // catalogue opened only to be read gives its id as well.
+    @Test func CB6_theKeptIdIsReadWithoutMakingOne() throws {
+        let f = try F()
+        #expect(try f.store.keptLibraryId() == nil)
+        #expect(try LibraryStore(readingOnly: f.store.libraryRoot).keptLibraryId() == nil)
+        #expect(try f.store.keptLibraryId() == nil)
+        let id = try f.store.libraryId()
+        #expect(try f.store.keptLibraryId() == id)
+        #expect(try LibraryStore(readingOnly: f.store.libraryRoot).keptLibraryId() == id)
     }
 
     // CB5: a restore puts the catalogue back as it was, after keeping the one it
