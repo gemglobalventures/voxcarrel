@@ -227,4 +227,6 @@ Indebted to [calibre](https://calibre-ebook.com) by Kovid Goyal—VoxCarrel cont
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/K7Q12B3BHJ)
 
+<a href="https://alternativeto.net/software/voxcarrel/about/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://voxcarrel.com/alternativeto-dark.svg"><img src="https://voxcarrel.com/alternativeto-light.svg" alt="VoxCarrel on AlternativeTo" width="171" height="58"></picture></a>
+
 Released under the [GNU Affero General Public License v3.0](LICENSE). Copyright © 2026 Gem Global Ventures.
