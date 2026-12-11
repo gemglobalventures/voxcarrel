@@ -332,8 +332,11 @@ extension AppModel {
 
     /// Takes a link that names a book: the book is shown and selected. A book that is not
     /// in the open library, or is hidden while hidden books are not being shown, leaves the
-    /// sidebar and the selection as they are, and `alert` says so. Returns false for a
-    /// link that is not a book's, so that it can go to whatever else takes links.
+    /// sidebar and the selection as they are, and `alert` says so. A link never takes the
+    /// inspector away from unsaved edits: the unsaved-changes question is put first, as
+    /// for a click on another book, and while a question is waiting the link does nothing.
+    /// Returns false for a link that is not a book's, so that it can go to whatever else
+    /// takes links.
     public func openBookLink(_ url: URL) async -> Bool {
         guard let id = BookLink.bookId(from: url) else { return false }
         // A link that starts the app comes before the library has been looked for: it
@@ -342,38 +345,57 @@ extension AppModel {
             heldBookLink = url
             return true
         }
+        await openLinkedBook(id)
+        return true
+    }
+
+    /// Shows and selects the book a link names, once the library has been looked for.
+    private func openLinkedBook(_ id: Int64) async {
         guard isLibraryOpen else {
             alert = "Open a library to see that book."
-            return true
+            return
         }
         let book = (try? await worker?.detail(bookId: id))??.row.book
         guard let book, !book.isHidden || showsHiddenBooks else {
             alert = "That book is not in this library."
-            return true
+            return
         }
-        await show(book: id, elseIn: book.isHidden ? .hidden : .onAudible)
-        return true
+        // The book being edited is already there to be seen, and over a question that
+        // is waiting nothing more is asked.
+        if hasUnsavedChanges, selection == [id] || storedPrompt != nil { return }
+        await show(book: id, elseIn: book.isHidden ? .hidden : .allBooks)
     }
 
-    /// Takes up the held book link, now that the library has been looked for.
+    /// Takes up the held book link, now that the library's books can be shown. It is
+    /// taken up once: a second call finds nothing held.
     func openHeldBookLink() {
         guard let url = heldBookLink else { return }
         heldBookLink = nil
-        spawn { _ = await self.openBookLink(url) }
+        guard let id = BookLink.bookId(from: url) else { return }
+        spawn { await self.openLinkedBook(id) }
     }
 
     /// Selects the book, first making sure it is among the books shown: when it is not,
-    /// the sidebar moves to On Audible, and a search that still hides it is cleared.
+    /// the sidebar moves to `list`, and a search that still hides it is cleared. With
+    /// unsaved edits the selection is asked for, as a click asks for it, and the edits
+    /// stay until the question is answered.
     func show(book id: Int64, elseIn list: SidebarItem = .onAudible) async {
         if !rows.contains(where: { $0.id == id }) {
             sidebarSelection = list
             await latestReload?.value
+            // Moving the sidebar would have taken the edited book away, and that is
+            // being asked about: the search is left as it is.
+            if hasUnsavedChanges, storedPrompt != nil { return }
         }
         if !rows.contains(where: { $0.id == id }), !searchText.isEmpty {
             searchText = ""
             await latestReload?.value
         }
         guard rows.contains(where: { $0.id == id }) else { return }
+        if hasUnsavedChanges {
+            requestSelection([id], anchor: id)
+            return
+        }
         applySelection([id], anchor: id)
         await latestInspectorRefresh?.value
     }

@@ -482,6 +482,9 @@ public final class AppModel {
             isOpening = false
             busyLabel = nil
             isCheckingLibrary = true
+            // A link that started the app shows its book now, as the owner may look
+            // through the books now, and not only once the check is over.
+            openHeldBookLink()
         }
         await runLibraryCheck(with: worker)
         isCheckingLibrary = false

@@ -4,7 +4,7 @@ import VoxCarrelFixtures
 
 @testable import VoxCarrelAppCore
 
-/// Links that name a book, voxcarrel://book/<id>. BL1 to BL6.
+/// Links that name a book, voxcarrel://book/<id>. BL1 to BL14.
 @MainActor
 @Suite struct BookLinkTests {
     @Test func BL1_aBookLinkGivesItsId() throws {
@@ -83,5 +83,76 @@ import VoxCarrelFixtures
         #expect(await h.model.openBookLink(BookLink.url(forBook: id)))
         #expect(h.model.alert == "That book is not in this library.")
         #expect(h.model.selection.isEmpty)
+    }
+
+    /// The book the link names is somewhere other than the edited one.
+    private func another(_ h: Harness, than edited: Int64) throws -> Int64 {
+        try #require(h.model.rows.map(\.id).first { $0 != edited })
+    }
+
+    @Test func BL10_aLinkToAnotherBookAsksBeforeLeavingUnsavedEdits() async throws {
+        let h = try await Harness.demo()
+        let edited = try await h.edit("Quiet Rivers", newTitle: "Quieter Rivers")
+        let other = try another(h, than: edited)
+        #expect(await h.model.openBookLink(BookLink.url(forBook: other)))
+        await h.model.settle()
+        #expect(h.model.prompt == .unsavedChanges)
+        #expect(h.model.selection == [edited])
+        #expect(h.draft?.title == "Quieter Rivers")
+        #expect(h.draft?.isDirty == true)
+    }
+
+    @Test func BL11_aLinkToABookNotShownAsksBeforeLeavingUnsavedEdits() async throws {
+        let h = try await Harness.demo()
+        let edited = try await h.edit("Quiet Rivers", newTitle: "Quieter Rivers")
+        let other = try another(h, than: edited)
+        h.model.searchText = "Quiet Rivers"
+        await h.model.settle()
+        #expect(!h.model.rows.contains { $0.id == other })
+        #expect(h.model.prompt == nil)
+        #expect(await h.model.openBookLink(BookLink.url(forBook: other)))
+        await h.model.settle()
+        #expect(h.model.prompt == .unsavedChanges)
+        #expect(h.model.selection == [edited])
+        #expect(h.draft?.title == "Quieter Rivers")
+        #expect(h.draft?.isDirty == true)
+    }
+
+    @Test func BL12_aLinkToTheBookBeingEditedChangesNothing() async throws {
+        let h = try await Harness.demo()
+        let edited = try await h.edit("Quiet Rivers", newTitle: "Quieter Rivers")
+        #expect(await h.model.openBookLink(BookLink.url(forBook: edited)))
+        await h.model.settle()
+        #expect(h.model.prompt == nil)
+        #expect(h.model.selection == [edited])
+        #expect(h.draft?.title == "Quieter Rivers")
+    }
+
+    @Test func BL13_aLinkWhileTheUnsavedQuestionIsUpDoesNothing() async throws {
+        let h = try await Harness.demo()
+        let edited = try await h.edit("Quiet Rivers", newTitle: "Quieter Rivers")
+        let other = try another(h, than: edited)
+        h.model.requestSelection([other], anchor: other)
+        #expect(h.model.prompt == .unsavedChanges)
+        let list = h.model.sidebarSelection
+        #expect(await h.model.openBookLink(BookLink.url(forBook: other)))
+        await h.model.settle()
+        #expect(h.model.prompt == .unsavedChanges)
+        #expect(h.model.selection == [edited])
+        #expect(h.model.sidebarSelection == list)
+        #expect(h.draft?.title == "Quieter Rivers")
+    }
+
+    @Test func BL14_aBookNotInTheListShownIsFoundInAllBooks() async throws {
+        let h = try await Harness.demo()
+        h.model.sidebarSelection = .ebooks
+        await h.model.settle()
+        let shown = Set(h.model.rows.map(\.id))
+        let book = try #require(try h.store().books().first { !shown.contains($0.id ?? 0) && !$0.isHidden })
+        let id = try #require(book.id)
+        #expect(await h.model.openBookLink(BookLink.url(forBook: id)))
+        await h.model.settle()
+        #expect(h.model.selection == [id])
+        #expect(h.model.sidebarSelection == .allBooks)
     }
 }
