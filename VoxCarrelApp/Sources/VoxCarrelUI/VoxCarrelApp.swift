@@ -320,8 +320,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Finder: imported like a drop on the window, which is where the review is shown.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let model = Self.model else { return }
+        // A link to a book is the app's own, and is taken first.
+        let links = urls.filter { BookLink.bookId(from: $0) != nil }
+        if !links.isEmpty {
+            MainWindow.show()
+            Task {
+                for link in links { _ = await model.openBookLink(link) }
+            }
+        }
         // What something added to the app takes as its own is not a book to import.
-        let books = urls.filter { !model.extensions.took($0) }
+        let books = urls.filter { BookLink.bookId(from: $0) == nil && !model.extensions.took($0) }
         guard !books.isEmpty else { return }
         MainWindow.show()
         Task { await model.openFiles(books) }

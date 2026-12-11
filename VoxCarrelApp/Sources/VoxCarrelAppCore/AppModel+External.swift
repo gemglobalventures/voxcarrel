@@ -330,6 +330,21 @@ extension AppModel {
         return true
     }
 
+    /// Takes a link that names a book: the book is shown and selected. A book that is not
+    /// in the open library, or is hidden while hidden books are not being shown, leaves the
+    /// sidebar and the selection as they are, and `alert` says so. Returns false for a
+    /// link that is not a book's, so that it can go to whatever else takes links.
+    public func openBookLink(_ url: URL) async -> Bool {
+        guard let id = BookLink.bookId(from: url) else { return false }
+        let book = (try? await worker?.detail(bookId: id))??.row.book
+        guard isLibraryOpen, let book, !book.isHidden || showsHiddenBooks else {
+            alert = "That book is not in this library."
+            return true
+        }
+        await show(book: id, elseIn: book.isHidden ? .hidden : .onAudible)
+        return true
+    }
+
     /// Selects the book, first making sure it is among the books shown: when it is not,
     /// the sidebar moves to On Audible, and a search that still hides it is cleared.
     func show(book id: Int64, elseIn list: SidebarItem = .onAudible) async {
