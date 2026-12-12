@@ -23,6 +23,13 @@ extension AppModel {
         return draft.appOnlyMarkers(hasCover: detail.row.coverURL != nil)
     }
 
+    /// The lines of the "Read" list for the one inspected book; empty when one book is not
+    /// what is inspected.
+    public var readingsOfSelected: [ReadingLine] {
+        guard case .one(let detail, _) = inspecting else { return [] }
+        return detail.readings.map { ReadingLine($0) }
+    }
+
     /// N3
     public var draftCover: DraftCover {
         guard case .one(let detail, let draft) = inspecting else { return .none }
@@ -240,5 +247,27 @@ extension BulkDraft {
         let isBlank = field.takesSeveral ? NameListText.names(from: value).isEmpty : value.trimmed.isEmpty
         guard isBlank else { return nil }
         return "Will be cleared on \(books.count == 1 ? "1 book" : "\(books.count) books")"
+    }
+}
+
+/// One line of the "Read" list: a reading of the book, as the day it was finished.
+public struct ReadingLine: Equatable, Identifiable, Sendable {
+    /// The id of the reading.
+    public var id: Int64
+    /// "12 January 2026", or "Date unknown".
+    public var text: String
+    /// The day, when it is known: what the line's date picker starts at.
+    public var date: Date?
+
+    public init(_ reading: Reading, locale: Locale = .current, timeZone: TimeZone = .current) {
+        id = reading.id
+        date = reading.finished
+        text = reading.finished.map { Self.dayText($0, locale: locale, timeZone: timeZone) } ?? Self.unknownText
+    }
+
+    public static let unknownText = "Date unknown"
+
+    public static func dayText(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: locale, timeZone: timeZone))
     }
 }

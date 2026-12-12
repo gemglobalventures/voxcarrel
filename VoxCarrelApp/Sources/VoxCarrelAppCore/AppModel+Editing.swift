@@ -319,6 +319,42 @@ extension AppModel {
         }
     }
 
+    // MARK: Readings
+
+    /// Adds a reading to the inspected book, on that day or, with no date, of unknown date.
+    /// Applies at once, as the status does.
+    public func addReading(on date: Date?) async {
+        guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]) else { return }
+        let id = detail.row.id
+        let day = date.map { Self.noon(of: $0) }
+        await perform("Updating…") { worker in
+            try await worker.addReading(toBook: id, on: day)
+        }
+    }
+
+    /// Puts a day on a reading of the inspected book; nil says the date is not known.
+    public func changeReading(id: Int64, to date: Date?) async {
+        guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]) else { return }
+        let day = date.map { Self.noon(of: $0) }
+        await perform("Updating…") { worker in
+            try await worker.changeReading(id: id, to: day)
+        }
+    }
+
+    /// Takes a reading of the inspected book away.
+    public func removeReading(id: Int64) async {
+        guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]) else { return }
+        await perform("Updating…") { worker in
+            try await worker.removeReading(id: id)
+        }
+    }
+
+    /// A day the person picks is a calendar day: it is kept at noon, so that no time zone
+    /// moves it to another.
+    static func noon(of date: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+    }
+
     // MARK: Removing
 
     /// A15: asks whether to remove these books (those of them that are shown).

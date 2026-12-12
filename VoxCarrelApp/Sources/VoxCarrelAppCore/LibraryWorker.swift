@@ -653,6 +653,7 @@ public actor LibraryWorker {
             row: row(for: book, id: bookId, files: files, highlights: highlights.count), files: fileRows,
             chapterCount: chapters.count, collectionIds: collectionIds)
         detail.highlights = highlights
+        detail.readings = try store.readings(forBook: bookId)
         detail.chapters = ChapterLine.lines(chapters)
         detail.missingForFiling = try service.tokensMissingForFiling(book, files: files)
         // FL14
@@ -1219,6 +1220,21 @@ public actor LibraryWorker {
         let ids = self.bookIds(bookIds)
         guard !ids.isEmpty else { return }
         try service.setReadStatus(status, for: ids)
+    }
+
+    // MARK: Readings
+
+    public func addReading(toBook bookId: Int64, on date: Date?) throws {
+        guard isBookId(bookId) else { throw LibraryError.bookNotFound(bookId) }
+        try store.addReading(toBook: bookId, on: date, basis: .byHand)
+    }
+
+    public func changeReading(id: Int64, to date: Date?) throws {
+        try store.changeReading(id: id, to: date)
+    }
+
+    public func removeReading(id: Int64) throws {
+        try store.removeReading(id: id)
     }
 
     // MARK: Editions

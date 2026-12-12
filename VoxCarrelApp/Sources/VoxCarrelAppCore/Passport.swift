@@ -147,13 +147,21 @@ public enum PassportText {
         case .noLongerHeld:
             return detail["holding"] == Holding.borrowed.rawValue ? placed("Returned to") : placed("No longer held on")
         case .started: return "Started"
-        case .finished: return "Finished"
+        case .finished: return event.dateIsUnknown ? "Finished, date unknown" : "Finished"
         case .markedUnread: return "Marked unread"
         case .merged:
             return detail["title"]?.trimmedOrNil.map { "Merged with “\($0)”" } ?? "Merged with another entry"
         case .removed: return "Removed from the library"
         default: return plain(event.kind.rawValue)
         }
+    }
+
+    /// How an event's date is known: the list it was imported from when it names one,
+    /// otherwise by its basis. A reading of unknown date has no date to account for.
+    public static func note(for event: BookEvent) -> String? {
+        if event.dateIsUnknown { return nil }
+        if event.kind == .finished, let list = event.detail[BookEvent.listKey]?.trimmedOrNil { return "date from \(list)" }
+        return note(for: event.basis)
     }
 
     /// How a date is known, when it was not seen happen.
@@ -279,8 +287,8 @@ extension Passport {
         let ordered = events.sorted { ($0.at, $0.id ?? 0) < ($1.at, $1.id ?? 0) }
         let history = ordered.enumerated().map { index, event in
             PassportEvent(
-                id: index, day: day(event.at), text: PassportText.line(for: event, day: day),
-                edition: editions.count > 1 ? labels[event.bookId] : nil, note: PassportText.note(for: event.basis))
+                id: index, day: event.kind == .finished && event.dateIsUnknown ? "" : day(event.at), text: PassportText.line(for: event, day: day),
+                edition: editions.count > 1 ? labels[event.bookId] : nil, note: PassportText.note(for: event))
         }
 
         return Passport(
