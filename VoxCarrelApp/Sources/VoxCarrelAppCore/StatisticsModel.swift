@@ -169,6 +169,7 @@ public final class StatisticsModel {
             return false
         }
         read = fresh
+        forgetMarkedSinceDated()
         years = ReadingFigures.years(in: countedReadings, calendar: calendar)
         if !yearChosen {
             yearChosen = true
@@ -179,6 +180,17 @@ public final class StatisticsModel {
         isLoaded = true
         work()
         return true
+    }
+
+    /// A reading marked unknown that has a date again (changed by hand, or taken from an
+    /// import) is not put back, so it is no longer counted as marked; with none left there
+    /// is nothing to put back. A reading the read does not hold is kept: Core puts back
+    /// only a line that is still unknown.
+    private func forgetMarkedSinceDated() {
+        guard var marked else { return }
+        let dated = Set(read.readings.filter { $0.finished != nil }.map(\.id))
+        marked.readingIds.removeAll { dated.contains($0) }
+        self.marked = marked.readingIds.isEmpty ? nil : marked
     }
 
     /// Works everything out again from the read: for when the read is new.

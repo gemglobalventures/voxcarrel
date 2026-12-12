@@ -316,4 +316,19 @@ import VoxCarrelFixtures
         #expect(StatisticsText.dayText(day, locale: Locale(identifier: "en_US")) == "December 2, 2026")
         #expect(StatisticsText.dayText(day, locale: Locale(identifier: "en_GB")) == "2 December 2026")
     }
+
+    @Test func aDateGivenSinceMarkingIsNotCountedAsMarked() async throws {
+        let h = try await Harness.demo()
+        try read(h, sixTitles(h), on: noon(2026, 3, 3), basis: .recovered)
+        let stats = await stats(h)
+        await stats.markUnknown(try #require(stats.crowded.first))
+        let ids = try #require(stats.marked?.readingIds)
+        #expect(stats.markedMessage == "6 dates marked unknown.")
+        try h.store().changeReading(id: ids[0], to: noon(2025, 6, 6))
+        await stats.reload()
+        #expect(stats.markedMessage == "5 dates marked unknown.")
+        for id in ids.dropFirst() { try h.store().changeReading(id: id, to: noon(2025, 6, 6)) }
+        await stats.reload()
+        #expect(stats.markedMessage == nil && !stats.canPutBack)
+    }
 }

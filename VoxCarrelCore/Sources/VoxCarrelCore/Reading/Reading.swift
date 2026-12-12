@@ -138,6 +138,8 @@ extension LibraryStore {
                 if unknown {
                     event.detail[BookEvent.dateUnknownKey] = "1"
                 } else {
+                    // A line given a date since it was marked (by hand, or by an import) keeps it.
+                    guard event.dateIsUnknown else { continue }
                     // Without a date to put back, the stored one is not to be trusted: it stays unknown.
                     guard let date = dates[id] else { continue }
                     event.detail[BookEvent.dateUnknownKey] = nil

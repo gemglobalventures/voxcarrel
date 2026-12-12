@@ -460,4 +460,26 @@ import VoxCarrelFixtures
         #expect(plan < .seconds(5))
         #expect(apply < .seconds(5))
     }
+
+    /// The owner marks a crowded day unknown, then dates one reading by hand and brings
+    /// in an export that dates another: Put Back restores only those still unknown.
+    @Test func putBackLeavesTheDatesGivenSinceAlone() throws {
+        let f = try F()
+        let ids = try crowdedShelf(f)
+        let crowded = day(2026, 12, 2)
+        let lines = try ids.map { try #require(try f.store.readings(forBook: $0).first) }
+        let kept = Dictionary(uniqueKeysWithValues: lines.map { ($0.id, crowded) })
+        try f.store.setDateUnknown(true, forReadings: lines.map(\.id))
+        try f.store.changeReading(id: lines[0].id, to: day(2025, 6, 6))
+        _ = try bringIn(f, [ReadingHistoryItem(
+            title: "Book 2", authors: ["Ann Author"], shelf: .read, readOn: [day(2026, 1, 12)], rating: 0)])
+        #expect(try f.store.readings(forBook: ids[1]).map(\.finished) == [day(2026, 1, 12)])
+        try f.store.setDateUnknown(false, forReadings: lines.map(\.id), restoring: kept)
+        #expect(try f.store.readings(forBook: ids[0]).map(\.finished) == [day(2025, 6, 6)])
+        let imported = try #require(try f.store.readings(forBook: ids[1]).first)
+        #expect(imported.finished == day(2026, 1, 12) && imported.basis == .source)
+        for id in ids[2...] {
+            #expect(try f.store.readings(forBook: id).map(\.finished) == [crowded])
+        }
+    }
 }
