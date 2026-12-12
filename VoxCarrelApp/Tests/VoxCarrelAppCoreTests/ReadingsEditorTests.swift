@@ -82,6 +82,53 @@ import VoxCarrelCore
         #expect(h.model.readingsOfSelected.map(\.text) == [text(noon(2026, 3, 1))])
     }
 
+    @Test func confirmingWithTheTickGivesNoDay() {
+        var draft = ReadingDraft(day: noon(2026, 5, 9))
+        #expect(draft.chosen == noon(2026, 5, 9))
+        draft.isUnknown = true
+        #expect(draft.chosen == nil)
+    }
+
+    @Test func addingFromTheDraft() async throws {
+        let h = try await Harness.demo()
+        _ = try await h.select(title)
+        var draft = ReadingDraft(day: noon(2026, 5, 9))
+        await h.model.addReading(on: draft.chosen)
+        #expect(h.model.readingsOfSelected.last?.text == text(noon(2026, 5, 9)))
+        draft.isUnknown = true
+        await h.model.addReading(on: draft.chosen)
+        #expect(h.model.readingsOfSelected.last?.text == "Date unknown")
+    }
+
+    @Test func cancellingWritesNothing() async throws {
+        let h = try await Harness.demo()
+        let id = try await h.select(title)
+        let before = try h.store().readings(forBook: id)
+        _ = ReadingDraft(day: noon(2026, 5, 9))
+        #expect(try h.store().readings(forBook: id) == before)
+    }
+
+    @Test func anUnknownLineCanBeGivenADate() async throws {
+        let h = try await Harness.demo()
+        let id = try h.id(title)
+        let reading = try h.store().addReading(toBook: id, on: nil, basis: .byHand)
+        _ = try await h.select(title)
+        #expect(h.model.readingsOfSelected.first { $0.id == reading.id }?.date == nil)
+        await h.model.changeReading(id: reading.id, to: noon(2026, 6, 6))
+        #expect(h.model.readingsOfSelected.first { $0.id == reading.id }?.text == text(noon(2026, 6, 6)))
+    }
+
+    @Test func aReadingOfAnotherBookIsLeftAlone() async throws {
+        let h = try await Harness.demo()
+        let other = try h.id("Salt Road")
+        let reading = try h.store().addReading(toBook: other, on: noon(2026, 3, 1), basis: .byHand)
+        let before = try h.store().readings(forBook: other)
+        _ = try await h.select(title)
+        await h.model.changeReading(id: reading.id, to: noon(2026, 4, 4))
+        await h.model.removeReading(id: reading.id)
+        #expect(try h.store().readings(forBook: other) == before)
+    }
+
     @Test func severalBooksShowNoList() async throws {
         let h = try await Harness.demo()
         _ = try await h.select([title, "Salt Road"])
@@ -106,6 +153,11 @@ import VoxCarrelCore
         let line = try #require(finished([BookEvent.dateUnknownKey: "1"]))
         #expect(line.day.isEmpty)
         #expect(line.text == "Finished, date unknown")
+    }
+
+    @Test func aHandChangedDateDoesNotNameTheList() throws {
+        let line = try #require(finished([BookEvent.listKey: "Goodreads"], basis: .byHand))
+        #expect(line.note == "date as entered")
     }
 
     @Test func thePassportNamesTheList() throws {

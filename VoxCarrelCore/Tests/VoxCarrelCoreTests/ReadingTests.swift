@@ -107,6 +107,15 @@ import Testing
         #expect(try finishedLines(f, id) == 1)
     }
 
+    @Test func aDateChangedByHandNoLongerNamesTheList() throws {
+        let f = try F()
+        let id = try finishedBook(f, on: day(2026, 3, 1))
+        let imported = try f.store.addReading(toBook: id, on: day(2026, 4, 1), basis: .source, list: "Goodreads")
+        try f.store.changeReading(id: imported.id, to: day(2026, 4, 2))
+        let changed = try #require(try f.store.readings(forBook: id).first { $0.id == imported.id })
+        #expect(changed.list == nil && changed.basis == .byHand)
+    }
+
     @Test func aRecoveredDateIsKnown() throws {
         let f = try F()
         var book = Book(metadata: BookMetadata(title: "Dune", authors: ["Frank Herbert"]))

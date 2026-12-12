@@ -271,3 +271,18 @@ public struct ReadingLine: Equatable, Identifiable, Sendable {
         date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: locale, timeZone: timeZone))
     }
 }
+
+/// What the popover of "Add a Reading…" and "Set Date…" holds until it is confirmed: a day,
+/// and whether the date is unknown. Nothing is written until the person confirms.
+public struct ReadingDraft: Equatable, Sendable {
+    public var day: Date
+    public var isUnknown = false
+
+    public init(day: Date = Date(), isUnknown: Bool = false) {
+        self.day = day
+        self.isUnknown = isUnknown
+    }
+
+    /// The day to write; nil when the date is unknown.
+    public var chosen: Date? { isUnknown ? nil : day }
+}

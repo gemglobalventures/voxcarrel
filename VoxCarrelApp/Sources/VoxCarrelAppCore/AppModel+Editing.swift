@@ -334,7 +334,9 @@ extension AppModel {
 
     /// Puts a day on a reading of the inspected book; nil says the date is not known.
     public func changeReading(id: Int64, to date: Date?) async {
-        guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]) else { return }
+        guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]),
+            detail.readings.contains(where: { $0.id == id })
+        else { return }
         let day = date.map { Self.noon(of: $0) }
         await perform("Updating…") { worker in
             try await worker.changeReading(id: id, to: day)
@@ -343,7 +345,9 @@ extension AppModel {
 
     /// Takes a reading of the inspected book away.
     public func removeReading(id: Int64) async {
-        guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]) else { return }
+        guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]),
+            detail.readings.contains(where: { $0.id == id })
+        else { return }
         await perform("Updating…") { worker in
             try await worker.removeReading(id: id)
         }

@@ -50,8 +50,9 @@ import VoxCarrelCore
         #expect(line(BookEventKind(rawValue: "joined_into-one")) == "Joined into one")
         #expect(line(.held, ["place": "newShop", "form": "comic", "holding": "leased"]) == "Held on newShop")
         #expect(line(.held) == "Held on somewhere else")
-        #expect(PassportText.note(for: .seen) == nil && PassportText.note(for: .recovered) == "date from the book’s record")
-        #expect(PassportText.note(for: .source) == "date from where it is held" && PassportText.note(for: .byHand) == "date as entered")
+        func note(_ basis: BookEvent.Basis) -> String? { PassportText.note(for: event(.held, basis: basis)) }
+        #expect(note(.seen) == nil && note(.recovered) == "date from the book’s record")
+        #expect(note(.source) == "date from where it is held" && note(.byHand) == "date as entered")
     }
 
     @Test func BP3_oneEditionWithFilesAndAPlace() throws {

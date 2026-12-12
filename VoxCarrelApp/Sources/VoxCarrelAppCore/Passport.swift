@@ -156,21 +156,18 @@ public enum PassportText {
         }
     }
 
-    /// How an event's date is known: the list it was imported from when it names one,
-    /// otherwise by its basis. A reading of unknown date has no date to account for.
+    /// How an event's date is known, when it was not seen happen: the list it was imported
+    /// from when the date still is that list's, otherwise by its basis. A reading of
+    /// unknown date has no date to account for.
     public static func note(for event: BookEvent) -> String? {
         if event.dateIsUnknown { return nil }
-        if event.kind == .finished, let list = event.detail[BookEvent.listKey]?.trimmedOrNil { return "date from \(list)" }
-        return note(for: event.basis)
-    }
-
-    /// How a date is known, when it was not seen happen.
-    public static func note(for basis: BookEvent.Basis) -> String? {
-        switch basis {
-        case .seen: nil
-        case .recovered: "date from the book’s record"
-        case .source: "date from where it is held"
-        case .byHand: "date as entered"
+        switch event.basis {
+        case .seen: return nil
+        case .recovered: return "date from the book’s record"
+        case .source:
+            if event.kind == .finished, let list = event.detail[BookEvent.listKey]?.trimmedOrNil { return "date from \(list)" }
+            return "date from where it is held"
+        case .byHand: return "date as entered"
         }
     }
 

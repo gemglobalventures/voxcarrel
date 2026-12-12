@@ -105,6 +105,8 @@ extension LibraryStore {
             guard var event = try Self.finishedLine(id, in: db) else { return }
             event.at = date ?? event.at
             event.basis = .byHand
+            // A date the person has put there is no longer the list's.
+            event.detail[BookEvent.listKey] = nil
             if date == nil {
                 event.detail[BookEvent.dateUnknownKey] = "1"
             } else {
