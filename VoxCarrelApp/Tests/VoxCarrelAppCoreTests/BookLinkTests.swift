@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import VoxCarrelCore
 import VoxCarrelFixtures
 
 @testable import VoxCarrelAppCore
@@ -155,25 +154,5 @@ import VoxCarrelFixtures
         await h.model.settle()
         #expect(h.model.selection == [id])
         #expect(h.model.sidebarSelection == .allBooks)
-    }
-
-    @Test func aBookWithoutFilesIsOpenedInItsOwnList() async throws {
-        let h = try await Harness.demo()
-        let store = try h.store()
-        var read = Book(metadata: BookMetadata(title: "Borrowed Years", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
-        read.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .readNotOwned)]
-        let readId = try #require(try store.insert(read, files: []).id)
-        var wished = Book(metadata: BookMetadata(title: "Moonlit Wish", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
-        wished.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .wished)]
-        let wishedId = try #require(try store.insert(wished, files: []).id)
-        await h.model.reloadAll()
-        #expect(!h.model.showsBooksWithoutFiles)
-        #expect(await h.model.openBookLink(BookLink.url(forBook: readId)))
-        for _ in 0..<200 where h.model.selection != [readId] { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(h.model.sidebarSelection == .readNotOwned && h.model.selection == [readId])
-        #expect(await h.model.openBookLink(BookLink.url(forBook: wishedId)))
-        for _ in 0..<200 where h.model.selection != [wishedId] { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(h.model.sidebarSelection == .wishList && h.model.selection == [wishedId])
-        #expect(AppModel.listShowing(read, withoutFiles: true) == .allBooks)
     }
 }

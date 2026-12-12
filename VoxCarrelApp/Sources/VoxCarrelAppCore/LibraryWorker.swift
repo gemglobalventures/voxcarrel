@@ -115,42 +115,6 @@ public actor LibraryWorker {
         try await lookup.withLock { $0 }.cover(for: candidate)
     }
 
-    /// The only sources a cover is looked for at, whatever else is turned on: the two a
-    /// lookup asks by default. Find Covers says so beside its button.
-    static let coverSources: Set<LookupSource> = [.openLibrary, .audible]
-
-    /// The cover of the book a lookup by its title, author and ISBN finds: the first result
-    /// that is the book's own work (`CoverMatch`) and has a picture that can be had. Nil when there is none. Nothing is written to the library.
-    public nonisolated func foundCover(for row: BookRow) async -> CoverImage? {
-        let title = row.book.title.trimmed
-        let query = LookupQuery(
-            title: title, author: row.book.authors.lazy.compactMap(\.trimmedOrNil).first ?? "",
-            isbn: row.book.isbn?.trimmedOrNil)
-        guard !query.isEmpty else { return nil }
-        let found = await lookUp(
-            query, preferAudio: false, language: nil, sources: Self.coverSources,
-            book: LookupBookContext(metadata: row.book.metadata))
-        var tried = 0
-        for candidate in found.candidates where candidate.coverURL != nil {
-            guard !Task.isCancelled, tried < 3 else { return nil }
-            guard CoverMatch.accepts(candidate.metadata, title: title, authors: row.book.authors, isbn: query.isbn)
-            else { continue }
-            tried += 1
-            if let cover = try? await lookupCover(for: candidate) { return cover }
-        }
-        return nil
-    }
-
-    /// The rows of these books, in the order given; an id that is no book's is left out.
-    /// Every book is read, whether or not it is owned.
-    public func rows(forBookIds ids: [Int64]) throws -> [BookRow] {
-        let highlights = try store.highlightCounts()
-        return try ids.compactMap { id in
-            guard let book = try store.book(id: id) else { return nil }
-            return row(for: book, id: id, files: try store.files(bookId: id), highlights: highlights[id] ?? 0)
-        }
-    }
-
     /// The smaller picture of the candidate's cover, for its row in the results.
     public nonisolated func lookupThumbnail(for candidate: LookupCandidate) async throws -> CoverImage {
         try await lookup.withLock { $0 }.thumbnail(for: candidate)
@@ -201,30 +165,8 @@ public actor LibraryWorker {
     /// Runs a reading of what an item shows: the Hidden list sees every book, so that
     /// its own are found with their files and highlights; any other list sees only the
     /// books that are not hidden.
-    ///
-    /// The two lists of books that are not owned see them whatever the switch says; every
-    /// other list sees them only while the owner has asked to (`showsBooksWithoutFiles`).
     private func seeing<T>(_ item: SidebarItem, _ read: () throws -> T) rethrows -> T {
-        let withNotOwned = item.listsBooksWithoutFiles || item == .statisticsBooks || showsBooksWithoutFiles
-        return try BookScope.readingOnce {
-            try BookScope.$withNotOwned.withValue(withNotOwned) { try item == .hidden ? read() : BookScope.visible(read) }
-        }
-    }
-
-    /// Whether what is read to be shown includes the books that have no files and are not
-    /// owned. The owner's choice (`AppModel.showsBooksWithoutFiles`); the library's own
-    /// work never goes through here and sees every book.
-    private var showsBooksWithoutFiles = false
-
-    public func setShowsBooksWithoutFiles(_ on: Bool) {
-        showsBooksWithoutFiles = on
-    }
-
-    /// Runs a reading of the library that a person is shown the result of: without the
-    /// hidden books, and without the books that are not owned unless they are asked for.
-    /// The two scopes travel together here.
-    private func shown<T>(_ read: () throws -> T) rethrows -> T {
-        try BookScope.visible { try BookScope.$withNotOwned.withValue(showsBooksWithoutFiles, operation: read) }
+        try BookScope.readingOnce { try item == .hidden ? read() : BookScope.visible(read) }
     }
 
     /// The books the Statistics page's figure opened, for `.statisticsBooks` to list.
@@ -235,8 +177,7 @@ public actor LibraryWorker {
     }
 
     /// Everything the Statistics page works its figures out of, read in one go. Readings
-    /// and books are those of the library's own scope: read-not-owned books are in, hidden
-    /// ones are out. The figures themselves leave out what they do not count.
+    /// and books are those of the books that are not hidden. The figures themselves leave out what they do not count.
     public func statisticsRead() throws -> StatisticsRead {
         try BookScope.readingOnce {
             try BookScope.visible {
@@ -417,12 +358,8 @@ public actor LibraryWorker {
     /// Everything in it is of the books that are not hidden, but for the number of
     /// hidden books itself.
     public func sidebar() throws -> SidebarData {
-        var data = try shown { try BookScope.readingOnce { try readSidebar() } }
+        var data = try BookScope.visible { try BookScope.readingOnce { try readSidebar() } }
         data.hiddenCount = try store.hiddenBookCount()
-        // Each list of the books that are not owned is shown only while it has some.
-        // Without the hidden books, as the lists themselves are.
-        data.readNotOwnedCount = try BookScope.visible { try store.bookCount(notOwned: .readNotOwned) }
-        data.wishListCount = try BookScope.visible { try store.bookCount(notOwned: .wished) }
         return data
     }
 
@@ -509,7 +446,7 @@ public actor LibraryWorker {
 
     /// The library's list of genres, each with its number of books.
     public func genreList() throws -> [GenreEntry] {
-        try shown { try service.genreList() }
+        try BookScope.visible { try service.genreList() }
     }
 
     /// G22: adds a genre of the owner's own to a group, and returns its name as listed
@@ -532,7 +469,7 @@ public actor LibraryWorker {
     /// G13, G14: the books whose files hold another genre tag than would be written.
     /// Reads the catalogue only. Hidden books are not listed, and so are not written.
     public func genreFileDifferences() throws -> [LibraryService.GenreFileDifference] {
-        try shown { try service.genreFileDifferences() }
+        try BookScope.visible { try service.genreFileDifferences() }
     }
 
     /// G14: writes the books' genres into their files, as one operation that Undo reverses.
@@ -544,7 +481,7 @@ public actor LibraryWorker {
 
     /// G29: the books Fill in Genres covers. Hidden books are not among them.
     public func genreFillCandidates(includingGeneral: Bool) throws -> [GenreFillBook] {
-        try shown { try service.genreFillCandidates(includingGeneral: includingGeneral) }
+        try BookScope.visible { try service.genreFillCandidates(includingGeneral: includingGeneral) }
     }
 
     /// G30: what looks genres up, with the library's list as it is now. It does not run
@@ -597,7 +534,7 @@ public actor LibraryWorker {
 
     /// Every book the library shows, as a line of the palette: its title, and who wrote it.
     public func paletteBooks() throws -> [PaletteItem] {
-        try BookScope.$withNotOwned.withValue(showsBooksWithoutFiles) { try service.store.books() }.compactMap { book in
+        try service.store.books().compactMap { book in
             guard let id = book.id else { return nil }
             return PaletteItem(
                 id: "book.\(id)", kind: .book, title: book.title.trimmedOrNil ?? "Untitled book",
@@ -613,8 +550,7 @@ public actor LibraryWorker {
         guard isBookId(bookId), let book = try service.store.book(id: bookId) else { return nil }
         var books = [book]
         if let key = book.workKey {
-            books += try BookScope.$withNotOwned.withValue(showsBooksWithoutFiles) { try service.store.books() }
-                .filter { $0.workKey == key && $0.id != bookId }
+            books += try service.store.books().filter { $0.workKey == key && $0.id != bookId }
         }
         var editions: [PassportEdition] = []
         var events: [BookEvent] = []
@@ -742,11 +678,9 @@ public actor LibraryWorker {
            !other.isHidden || book.isHidden {
             detail.mergeOffer = MergeOffer(bookId: otherId, title: other.title)
         }
-        // A hidden edition is not named on a book that is not hidden, nor an edition that
-        // is not owned while those are left out, unless the book is not owned itself.
+        // A hidden edition is not named on a book that is not hidden.
         detail.otherEditions = try service.otherEditions(ofBook: bookId)
             .filter { !$0.isHidden || book.isHidden }
-            .filter { $0.notOwned == nil || showsBooksWithoutFiles || book.notOwned != nil }
             .map { other in
                 let title = other.title.trimmedOrNil ?? "Untitled book"
                 return LibraryService.whatSetsApart(other, from: book).map { "\(title) (\($0))" } ?? title
@@ -844,7 +778,7 @@ public actor LibraryWorker {
     /// layout is shown with. Nil when no book is in one. Reads the catalogue only.
     /// Never a hidden book.
     public func layoutSample() throws -> LayoutSample? {
-        let books = try shown { try store.books() }
+        let books = try BookScope.visible { try store.books() }
         guard let book = books.first(where: { $0.series?.trimmedOrNil != nil }), let id = book.id
         else { return nil }
         return LayoutSample(
@@ -897,9 +831,6 @@ public actor LibraryWorker {
         case .comics:
             try { comics in try store.books(having: .ebook).filter { comics.contains($0.id ?? 0) } }(try store.comicBookIds())
         case .onAudible: try store.books(ownedOn: .audible)
-        // Asked for by name: the books All Books leaves out, unless the switch is on.
-        case .readNotOwned: try store.books(notOwned: .readNotOwned)
-        case .wishList: try store.books(notOwned: .wished)
         case .onKindle: try store.books(ownedOn: .kindle)
         case .notDownloaded: try store.booksOnAudibleNotDownloaded()
         case .highlights: try service.booksWithHighlights()
@@ -926,7 +857,7 @@ public actor LibraryWorker {
         case .tidy(let check): try books(withIds: try service.tidyFindings(including: tidyChecksActedOn)[check] ?? [])
         // The inbox lists arrivals, which are not yet books.
         case .inbox, .statistics: []
-        // The books a figure of the Statistics page opened: read-not-owned ones too.
+        // The books a figure of the Statistics page opened.
         case .statisticsBooks: try books(withIds: statisticsBookIds)
         // Asked for by name: these are the books every other list leaves out.
         case .hidden: try store.hiddenBooks()
@@ -1442,7 +1373,7 @@ public actor LibraryWorker {
 
     /// The name of what Undo would reverse, as it is shown: a hidden book is not named in it.
     public func undoLabel() throws -> String? {
-        try shown { try service.undoLabel() }
+        try BookScope.visible { try service.undoLabel() }
     }
 
     public func undoLast() throws -> String {
@@ -1476,7 +1407,7 @@ public actor LibraryWorker {
     /// The books of a series as Check Series asks Audible about them, by id. Hidden
     /// books are not asked about.
     public func seriesCheckBooks(named name: String) throws -> [SeriesCheckBook] {
-        try shown { try service.librarySeriesBooks(named: name) }.map { book in
+        try BookScope.visible { try service.librarySeriesBooks(named: name) }.map { book in
             let author = try store.book(id: book.id)?.authors.lazy.compactMap(\.trimmedOrNil).first
             return SeriesCheckBook(
                 id: book.id, title: book.title, author: author, number: book.number, asin: book.asins.first)
@@ -1505,7 +1436,7 @@ public actor LibraryWorker {
     /// saved with `save`. Only the books that are shown: a hidden book of the series is
     /// left as it is numbered.
     public func editsUsingAudibleNumbers(forSeries name: String) throws -> [BookEdit] {
-        try shown { try service.editsUsingAudibleNumbers(forSeries: name) }
+        try BookScope.visible { try service.editsUsingAudibleNumbers(forSeries: name) }
     }
 
     // MARK: Watch folders and the inbox
@@ -1575,7 +1506,7 @@ public actor LibraryWorker {
 
     /// How many books a shelf would hold now; the shelf need not be a stored one.
     public func shelfCount(_ shelf: SmartShelf) throws -> Int {
-        try shown { try service.books(on: shelf).count }
+        try BookScope.visible { try service.books(on: shelf).count }
     }
 
     /// Stores a shelf and returns it as stored; nil for one with a blank name.

@@ -10,21 +10,9 @@ import GRDB
 public enum BookScope {
     @TaskLocal public static var visibleOnly = false
 
-    /// Whether a reading of the library sees the books that are not owned (read and not
-    /// owned, wished for). On by default, as for hidden books: the library's own work sees
-    /// every book. What is read to be shown sets it false, and there the lists, counts
-    /// and searches leave those books out; `books(notOwned:)` is where they are listed.
-    @TaskLocal public static var withNotOwned = true
-
     /// Runs `body` seeing only the books that are not hidden.
     public static func visible<T>(_ body: () throws -> T) rethrows -> T {
         try $visibleOnly.withValue(true, operation: body)
-    }
-
-    /// Runs `body` seeing only the books a person's lists show: those that are not hidden
-    /// and are owned. Books read and not owned, and books wished for, are left out.
-    public static func shown<T>(_ body: () throws -> T) rethrows -> T {
-        try $visibleOnly.withValue(true) { try $withNotOwned.withValue(false, operation: body) }
     }
 
     /// What has been read once is kept and given again, for as long as one reading of
@@ -45,14 +33,10 @@ public enum BookScope {
 
     /// What a query of the book table adds to its conditions. Read before the query
     /// runs: the database works on a thread of its own, where the scope is not known.
-    static var sql: String {
-        (visibleOnly ? " AND isHidden = 0" : "") + (withNotOwned ? "" : " AND \(LibraryStore.leavesOutNotOwned)")
-    }
+    static var sql: String { visibleOnly ? " AND isHidden = 0" : "" }
 
     /// The same for a table that names its book in a `bookId` column.
-    static var ofBookIds: String {
-        visibleOnly || !withNotOwned ? " AND bookId IN (SELECT id FROM book WHERE 1 = 1\(sql))" : ""
-    }
+    static var ofBookIds: String { visibleOnly ? " AND bookId IN (SELECT id FROM book WHERE isHidden = 0)" : "" }
 }
 
 extension LibraryStore {

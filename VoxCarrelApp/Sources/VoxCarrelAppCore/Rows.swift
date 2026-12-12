@@ -48,13 +48,6 @@ public enum SidebarItem: Hashable, Sendable {
     /// The books the owner has hidden. Shown only while hidden books are being shown
     /// (`AppModel.showsHiddenBooks`), and not one of `fixed`: no other list has them.
     case hidden
-    /// The books read and not owned, which have no files. Shown only while there is one
-    /// (`SidebarData.counts`), and not one of `fixed`: All Books leaves them out unless
-    /// `AppModel.showsBooksWithoutFiles` is on, and this list shows them either way.
-    case readNotOwned
-    /// The books wished for, which have no files. Shown only while there is one, as
-    /// `readNotOwned` is.
-    case wishList
     /// What has been read and what the library holds, in figures. A place of its own: it
     /// has no book rows, and the inspector is hidden while it is shown. Always the first
     /// line of the Library section, and not one of `fixed`.
@@ -66,10 +59,6 @@ public enum SidebarItem: Hashable, Sendable {
     /// Whether the middle of the window shows no book rows for this item: the Inbox's
     /// arrivals, or the Statistics page.
     public var showsNoBookRows: Bool { self == .inbox || self == .statistics }
-
-    /// Whether this is one of the two lists of books that are not owned: what their
-    /// own readings see whatever `AppModel.showsBooksWithoutFiles` says.
-    public var listsBooksWithoutFiles: Bool { self == .readNotOwned || self == .wishList }
 
     /// The eight items every library has, in sidebar order.
     public static let fixed: [SidebarItem] = [
@@ -354,18 +343,6 @@ public struct SidebarData: Equatable, Sendable {
     public var comicCount = 0
     /// How many books have a highlight.
     public var highlightedCount = 0
-    /// How many books are read and not owned, and how many are wished for. Not in
-    /// `counts`, which has the fixed items alone.
-    public var readNotOwnedCount = 0
-    public var wishListCount = 0
-    /// How many books the list of an item that is not owned has; zero for any other item.
-    public func notOwnedCount(of item: SidebarItem) -> Int {
-        switch item {
-        case .readNotOwned: readNotOwnedCount
-        case .wishList: wishListCount
-        default: 0
-        }
-    }
     /// How many books are hidden. Nothing else here counts them.
     public var hiddenCount = 0
 

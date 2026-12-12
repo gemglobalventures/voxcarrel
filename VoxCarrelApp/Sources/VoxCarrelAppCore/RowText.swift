@@ -167,7 +167,7 @@ extension BookRow {
     /// there too. For a book with no files, where it is: "On Audible, not on this Mac".
     /// Empty when there is nothing to say.
     public var formatsHelpText: String {
-        guard hasFiles else { return whereaboutsText ?? ownedAsSentence ?? formsText ?? "" }
+        guard hasFiles else { return whereaboutsText ?? formsText ?? "" }
         let files = [formsText, formatsText.trimmedOrNil].compactMap { $0 }.joined(separator: ": ")
         return [files.trimmedOrNil, whereaboutsText].compactMap { $0 }.joined(separator: ". ")
     }
@@ -187,35 +187,8 @@ extension BookRow {
     }
 
     /// The places the book is owned other than as files, each once: Audible, then Kindle.
-    /// None for a book that is not owned: what it is held on is a list it is on, not a
-    /// place it is owned.
     public var ownedKinds: [ExternalKind] {
-        book.notOwned == nil ? ExternalKind.allCases.filter(book.isOwned(on:)) : []
-    }
-
-    /// How a book that has no files is owned, which is not: "read, not owned" or "wish
-    /// list". Nil for every other book, one that is saved on a list included.
-    public var ownedAsText: String? {
-        switch book.notOwned {
-        case .readNotOwned: "read, not owned"
-        case .wished: "wish list"
-        case nil: nil
-        }
-    }
-
-    /// `ownedAsText` as a line of its own: "Wish list".
-    private var ownedAsSentence: String? {
-        ownedAsText.map { $0.prefix(1).uppercased() + $0.dropFirst() }
-    }
-
-    /// The word in the corner of the cover of a book that is not owned: "Read" or
-    /// "Wish List". Nil for every other book.
-    public var coverLabel: String? {
-        switch book.notOwned {
-        case .readNotOwned: "Read"
-        case .wished: "Wish List"
-        case nil: nil
-        }
+        ExternalKind.allCases.filter(book.isOwned(on:))
     }
 
     /// Whether the book has an ebook file here.
@@ -386,9 +359,8 @@ extension BookRow {
     public var summaryText: String {
         var badges: [String] = []
         // A book with no files is said to be on Audible, which says it is an audiobook too.
-        if hasFiles || (whereaboutsText == nil && ownedAsText == nil), let formsText { badges.append(formsText) }
+        if hasFiles || whereaboutsText == nil, let formsText { badges.append(formsText) }
         if let whereaboutsText { badges.append(whereaboutsText) }
-        if let ownedAsSentence { badges.append(ownedAsSentence) }
         if let missingText { badges.append(missingText) }
         if let outsideText { badges.append(outsideText) }
         if let seriesNote { badges.append(seriesNote) }

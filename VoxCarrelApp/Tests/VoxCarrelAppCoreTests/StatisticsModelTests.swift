@@ -84,22 +84,6 @@ import VoxCarrelFixtures
         #expect(h.model.windowTitle == counted.name)
     }
 
-    @Test func showOpensAReadNotOwnedBookWhileTheSwitchIsOff() async throws {
-        let h = try await Harness.demo()
-        var book = Book(metadata: BookMetadata(title: "Borrowed Years", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
-        book.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "StoryGraph", holding: .readNotOwned)]
-        let id = try #require(try h.store().insert(book, files: []).id)
-        try h.store().addReading(toBook: id, on: noon(2026, 2, 2), basis: .byHand)
-        await h.model.reloadAll()
-        #expect(!h.model.showsBooksWithoutFiles)
-        let stats = await stats(h)
-        let counted = try #require(stats.reading.byAuthor.first { $0.name == "Wren Halloway" })
-        #expect(counted.bookIds == [id])
-        stats.show(counted)
-        await h.model.latestReload?.value
-        #expect(h.model.rows.map(\.id) == [id])
-    }
-
     @Test func selectingAnotherListClearsThePick() async throws {
         let h = try await Harness.demo()
         try read(h, [sixTitles(h)[0]], on: noon(2031, 3, 1))
@@ -159,18 +143,6 @@ import VoxCarrelFixtures
         #expect(again.crowded.isEmpty)
     }
 
-    @Test func readNotOwnedBooksAreNotInTheLibraryFigures() async throws {
-        let h = try await Harness.demo()
-        let owned = await stats(h).library.books
-        var book = Book(metadata: BookMetadata(title: "Borrowed Years", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
-        book.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "StoryGraph", holding: .readNotOwned)]
-        let id = try #require(try h.store().insert(book, files: []).id)
-        try h.store().addReading(toBook: id, on: noon(2026, 2, 2), basis: .byHand)
-        let stats = await stats(h)
-        #expect(stats.library.books == owned)
-        #expect(stats.reading.byAuthor.contains { $0.name == "Wren Halloway" })
-    }
-
     // MARK: Another library
 
     /// A second library, with six books each read on one day by a past mark; its folder.
@@ -212,22 +184,14 @@ import VoxCarrelFixtures
         #expect(readings.count == 6 && readings.allSatisfy { $0.finished != nil })
     }
 
-    @Test func aYearOfHiddenOrWishedBooksIsNotOffered() async throws {
+    @Test func aYearOfHiddenBooksIsNotOffered() async throws {
         let h = try await Harness.demo()
         var hidden = Book(metadata: BookMetadata(title: "Out Of Sight", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
         hidden.isHidden = true
         let hiddenId = try #require(try h.store().insert(hidden, files: []).id)
-        var wished = Book(metadata: BookMetadata(title: "Moonlit Wish", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
-        wished.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .wished)]
-        let wishedId = try #require(try h.store().insert(wished, files: []).id)
         try h.store().addReading(toBook: hiddenId, on: noon(2033, 1, 1), basis: .byHand)
-        try h.store().addReading(toBook: wishedId, on: noon(2034, 1, 1), basis: .byHand)
-        // A reading makes a wished book read, not owned; as an older version may leave it, wished still.
-        var stillWished = try #require(try h.store().book(id: wishedId))
-        stillWished.externalCopies = wished.externalCopies
-        try h.store().update(stillWished)
         let stats = await stats(h)
-        #expect(!stats.years.contains(2033) && !stats.years.contains(2034))
+        #expect(!stats.years.contains(2033))
     }
 
     @Test func theUndoStaysWhileAnotherDayIsPending() async throws {

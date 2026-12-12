@@ -225,8 +225,6 @@ extension LibraryStore {
             var books: [Book] = []
             for write in change.writes {
                 var book = write.book
-                // A book given files is owned. An undo puts back a state it had, as it was.
-                if !undoes, !write.files.isEmpty { book.externalCopies = Self.withoutNotOwnedCopies(book.externalCopies) }
                 let before = undoes ? nil : try book.id.flatMap { try Book.fetchOne(db, key: $0) }
                 let formsBefore = undoes ? nil : try book.id.map { try Self.forms(ofBook: $0, in: db) }
                 if book.id == nil {

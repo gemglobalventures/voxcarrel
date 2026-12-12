@@ -77,8 +77,7 @@ public struct LibraryCardContent: Equatable, Sendable {
     static let rowCount = 9
 
     /// The card for one year. Only the readings the figures count are on it
-    /// (`ReadingFigures.counted`): a reading with no known date is on no year's card, and a
-    /// wished book is on none at all; a book read and not owned can be a row and a cover.
+    /// (`ReadingFigures.counted`): a reading with no known date is on no year's card.
     ///
     /// Its covers are the five highest rated books of the year, and when fewer than five
     /// are rated, the latest read of the others after them.
@@ -131,9 +130,8 @@ public struct LibraryCardContent: Equatable, Sendable {
             more: more, box: box, bars: bars, stamp: "\(grouped(figures.books)) READ")
     }
 
-    /// The card for the library. Only owned books are on it. Without chosen covers it
-    /// shows five owned books picked by `seed`: the same seed and the same books give the
-    /// same five.
+    /// The card for the library. Without chosen covers it shows five of its books picked
+    /// by `seed`: the same seed and the same books give the same five.
     public static func library(
         figures: LibraryFigures, books: [Int64: Book], choices: Choices = .init(), shuffle seed: UInt64 = 0
     ) -> LibraryCardContent {
@@ -141,9 +139,8 @@ public struct LibraryCardContent: Equatable, Sendable {
         if let chosen = choices.covers {
             covers = Array(chosen.prefix(coverCount))
         } else {
-            let owned = books.filter { $0.value.notOwned == nil }.keys.sorted()
             var generator = SeededGenerator(seed: seed)
-            covers = Array(owned.shuffled(using: &generator).prefix(coverCount))
+            covers = Array(books.keys.sorted().shuffled(using: &generator).prefix(coverCount))
         }
 
         var rows: [Row] = []

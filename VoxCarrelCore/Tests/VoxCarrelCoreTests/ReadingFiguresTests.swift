@@ -217,29 +217,6 @@ import Testing
         #expect(figures.readingIds.isEmpty)
     }
 
-    @Test func readNotOwnedCountsInReading() {
-        var held = book(1, hours: 6)
-        held.externalCopies = [
-            ExternalCopy(kind: .other, form: .audio, placeName: "Goodreads", holding: .readNotOwned)
-        ]
-        let figures = make(year: 2026, [reading(1, book: 1, day(2026, 1, 5))], [held])
-        #expect(figures.books == 1)
-        #expect(figures.hours.total == 6)
-    }
-
-    @Test func wishedBooksCountInNothing() {
-        var wished = book(2, hours: 6)
-        wished.externalCopies = [ExternalCopy(kind: .other, form: .audio, placeName: "Goodreads", holding: .wished)]
-        var read = book(3)
-        read.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .readNotOwned)]
-        let own = book(1)
-        #expect(make(year: 2026, [reading(1, book: 2, day(2026, 1, 5))], [wished]).books == 0)
-        let library = LibraryFigures.make(
-            books: [own, wished, read], formats: [:], audioBookIds: [2], ebookBookIds: [3], comicBookIds: [],
-            calendar: calendar)
-        #expect(library.books == 1)
-    }
-
     @Test func libraryFiguresCountOwnedBooks() {
         var a = book(1, authors: ["Ann"], hours: 10, genres: ["Mystery"], status: .unread)
         a.series = "Saga"
@@ -314,16 +291,6 @@ import Testing
         #expect(figures.books == 1)
     }
 
-    @Test func aBookReadAndNotOwnedThatIsNotAudioIsPrintOrEbook() {
-        var paper = book(1)
-        paper.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .readNotOwned)]
-        var heard = book(2)
-        heard.externalCopies = [ExternalCopy(kind: .other, form: .audio, placeName: "Goodreads", holding: .readNotOwned)]
-        let readings = [reading(1, book: 1, day(2026, 1, 5)), reading(2, book: 2, day(2026, 2, 5)), reading(3, book: 3, day(2026, 3, 5))]
-        let figures = make(year: 2026, readings, [paper, heard, book(3)])
-        #expect(figures.byForm.map(\.name) == ["Audiobook", "Ebook", "Print or Ebook"])
-    }
-
     @Test func aBlankSeriesIsNoSeries() {
         var a = book(1)
         a.series = "  "
@@ -338,11 +305,9 @@ import Testing
 
     @Test func audiobooksEbooksAndComicsAreCountedAsTheSidebarCountsThem() {
         let both = book(1), audible = book(2), comic = book(3), ebook = book(4)
-        var wished = book(5)
-        wished.externalCopies = [ExternalCopy(kind: .other, form: .audio, placeName: "Goodreads", holding: .wished)]
         let figures = LibraryFigures.make(
-            books: [both, audible, comic, ebook, wished], formats: [1: ["m4b", "epub"], 3: ["cbz"], 4: ["epub"]],
-            audioBookIds: [1, 2, 5], ebookBookIds: [1, 3, 4], comicBookIds: [3], calendar: calendar)
+            books: [both, audible, comic, ebook], formats: [1: ["m4b", "epub"], 3: ["cbz"], 4: ["epub"]],
+            audioBookIds: [1, 2], ebookBookIds: [1, 3, 4], comicBookIds: [3], calendar: calendar)
         #expect(figures.books == 4)
         #expect(figures.audiobooks == 2)
         #expect(figures.ebooks == 2)

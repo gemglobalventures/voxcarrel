@@ -273,15 +273,6 @@ private struct BooksView: View {
                 PersonHeaderStrip(model: model, header: header)
                 Divider()
             }
-            if model.sidebarSelection.listsBooksWithoutFiles,
-               model.findCovers != nil || !model.booksToFindCoversFor.isEmpty
-            {
-                FindCoversBar(session: model.findCovers) { Task { await model.beginFindCoversForList() } }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Divider()
-            }
             if model.sidebarSelection == .statisticsBooks, let pick = model.statisticsPick {
                 StatisticsBackBar(title: pick.title) { model.sidebarSelection = .statistics }
                 Divider()

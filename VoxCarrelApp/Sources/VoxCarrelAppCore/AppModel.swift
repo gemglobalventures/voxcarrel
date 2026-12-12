@@ -173,7 +173,6 @@ public final class AppModel {
         storedCopyOnImport = defaults.object(forKey: Keys.copyOnImport) as? Bool ?? false
         // GS10
         storedGroupsBySeries = defaults.object(forKey: Keys.groupsBySeries) as? Bool ?? false
-        storedShowsBooksWithoutFiles = defaults.bool(forKey: Keys.showsBooksWithoutFiles)
         storedSendSquareCover = defaults.object(forKey: SendKeys.squareCover) as? Bool ?? true
         // G34
         isTidyClosed = defaults.bool(forKey: Self.tidyClosedKey)
@@ -196,7 +195,6 @@ public final class AppModel {
         static let seriesAsksWikidata = "seriesAsksWikidata"
         static let audibleStores = "audibleStores"
         static let groupsBySeries = "groupsBySeries"
-        static let showsBooksWithoutFiles = "showsBooksWithoutFiles"
         static let searchFindsHighlights = "searchFindsHighlights"
     }
 
@@ -354,7 +352,6 @@ public final class AppModel {
         mergeSession = nil
         // The genres, and anything open about them, were those of the library shown before.
         closeGenreSheets()
-        endFindCovers()
         // The Statistics page was of the library shown before.
         statisticsPick = nil
         statistics.reset()
@@ -455,7 +452,6 @@ public final class AppModel {
                 try LibraryWorker(libraryRoot: folder, trashItem: trashItem, lookup: lookup)
             }.value
             await worker?.setSearchesHighlights(storedSearchFindsHighlights)
-            await worker?.setShowsBooksWithoutFiles(storedShowsBooksWithoutFiles)
         } catch {
             openFailure =
                 "The library in \"\(folder.lastPathComponent)\" could not be opened. \(UserMessage.text(for: error))"
@@ -582,8 +578,6 @@ public final class AppModel {
             let newValue = newValue == .statisticsBooks && statisticsPick == nil ? .statistics : newValue
             guard newValue != storedSidebarSelection else { return }
             storedSidebarSelection = newValue
-            // A look for covers was for the list that was shown: it ends with it.
-            endFindCovers()
             // GS19: chosen by the owner, not by going back from a series.
             if !isGoingBack { forgetSeriesReturn() }
             // GH-b: nor is it where a change to the genres left it.
@@ -637,25 +631,6 @@ public final class AppModel {
             refreshItems()
         }
     }
-
-    /// Whether the books that have no files and are not owned (read, or wished for) are
-    /// among the others: in All Books and the other lists, in searches, counts and
-    /// browse values. Remembered; off to begin with. Their own two lists show them
-    /// either way. Setting it reads everything again.
-    public var showsBooksWithoutFiles: Bool {
-        get { storedShowsBooksWithoutFiles }
-        set {
-            guard newValue != storedShowsBooksWithoutFiles else { return }
-            storedShowsBooksWithoutFiles = newValue
-            defaults.set(newValue, forKey: Keys.showsBooksWithoutFiles)
-            spawn { [self] in
-                await worker?.setShowsBooksWithoutFiles(newValue)
-                await reloadAll()
-            }
-        }
-    }
-
-    private var storedShowsBooksWithoutFiles: Bool
 
     /// Whether an import copies files and leaves the originals. Remembered.
     public var copyOnImport: Bool {
@@ -1859,8 +1834,6 @@ public final class AppModel {
     public internal(set) var readingHistory: ReadingHistorySession?
     /// The sheet that makes a library card, while it is up.
     public internal(set) var libraryCard: LibraryCardSession?
-    /// The look for covers of the list shown (Read, Not Owned or Wish List), once begun.
-    public internal(set) var findCovers: FindCoversSession?
     /// The books the owner has ticked to be kept in step, as the catalogue has them.
     public internal(set) var hardcoverTracked: Set<Int64> = []
 
@@ -2030,7 +2003,6 @@ extension SidebarData {
         case .onKindle: kindleCount > 0
         case .notDownloaded: showsNotDownloaded
         case .comics: comicCount > 0
-        case .readNotOwned, .wishList: notOwnedCount(of: item) > 0
         // A check that finds nothing more, and has no book let off it, has no line.
         case .tidy(let check): tidy.contains { $0.check == check }
         default: true

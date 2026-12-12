@@ -99,14 +99,11 @@ public struct ReadingFigures: Equatable, Sendable {
     public static let audiobookForm = "Audiobook"
     public static let ebookForm = "Ebook"
     public static let comicForm = "Comic"
-    /// A book read and not owned that is not audio: the list it came from does not say
-    /// whether it was on paper or a screen.
-    public static let printOrEbookForm = "Print or Ebook"
 
-    /// Whether the readings of a book count in reading figures: not when it is wished
-    /// for, and not while it is marked unread.
+    /// Whether the readings of a book count in reading figures: not while it is marked
+    /// unread.
     public static func countsReadings(of book: Book) -> Bool {
-        book.notOwned != .wished && book.readStatus != .unread
+        book.readStatus != .unread
     }
 
     /// The readings that count, in the order given: those of books in `books` whose
@@ -127,12 +124,11 @@ public struct ReadingFigures: Equatable, Sendable {
     /// The figures for `year`, or for all time when it is nil.
     ///
     /// Only the readings `counted(_:books:calendar:)` keeps are counted: not those of a
-    /// book that is not in `books`, is wished for, or is marked unread, nor a second one of
+    /// book that is not in `books` or is marked unread, nor a second one of
     /// a book on one day. A reading with no known date counts in all time only. `Book` does not say which
     /// files it has, so `audioBookIds` names the books with an audio file; a book whose
     /// copies hold an audio form counts as audio as well. A book with no audio is an
-    /// ebook here, unless `comicBookIds` names it a comic, or it is read and not owned
-    /// (print or ebook). A comic counts as pages, never hours.
+    /// ebook here, unless `comicBookIds` names it a comic. A comic counts as pages, never hours.
     public static func make(
         year: Int?, readings: [Reading], books: [Int64: Book], audioBookIds: Set<Int64>,
         comicBookIds: Set<Int64>,
@@ -196,7 +192,7 @@ public struct ReadingFigures: Equatable, Sendable {
             if let genre = book.genres.first { add(genre, id, to: &genres) }
             for author in distinct(book.authors) { add(author, id, to: &authors) }
             for narrator in distinct(book.narrators) { add(narrator, id, to: &narrators) }
-            let form = isAudio ? audiobookForm : isComic ? comicForm : book.notOwned != nil ? printOrEbookForm : ebookForm
+            let form = isAudio ? audiobookForm : isComic ? comicForm : ebookForm
             add(form, id, to: &forms)
             if book.rating == 5 { figures.fiveStar += 1 }
             if book.rating > 0 { rated.append((book.rating, reading.finished, reading.id, id)) }
@@ -258,8 +254,7 @@ public struct LibraryFigures: Equatable, Sendable {
     public var since: Int?
 
     /// The figures for owned books. `formats` gives, for each book, the names of the
-    /// formats of its files ("m4b", "epub"). A book that is not owned is left out: wished
-    /// for, or read and not owned.
+    /// formats of its files ("m4b", "epub").
     ///
     /// Audiobooks, ebooks and comics are counted as the sidebar's lists of them are, so
     /// that each figure is the list it opens: `audioBookIds` the books with an audio file
@@ -277,7 +272,7 @@ public struct LibraryFigures: Equatable, Sendable {
         var longest: (seconds: Double, id: Int64)?
         var earliest: Date?
 
-        for book in books where book.notOwned == nil {
+        for book in books {
             guard let id = book.id else { continue }
             figures.books += 1
             let names = formats[id] ?? []

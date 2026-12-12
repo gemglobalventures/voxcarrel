@@ -5,7 +5,7 @@ import VoxCarrelCore
 /// What the Statistics page is worked out from, read from the library in one go.
 public struct StatisticsRead: Sendable {
     public var readings: [Reading] = []
-    /// The books of the library that are not hidden, owned or not, by id.
+    /// The books of the library that are not hidden, by id.
     public var books: [Int64: Book] = [:]
     /// The books the sidebar lists as audiobooks, as ebooks and as comics: by their files
     /// and their copies, so that a figure is the list it opens.

@@ -283,8 +283,6 @@ private struct ViewModeCommands: View {
         Divider()
         Toggle("Group by Series", isOn: groupsBySeries)
             .accessibilityIdentifier("menu.view.groupBySeries")
-        Toggle("Show Books Without Files", isOn: showsBooksWithoutFiles)
-            .accessibilityIdentifier("menu.view.booksWithoutFiles")
         Divider()
         // "Show Hidden Books…", which asks for Touch ID or the Mac's password first;
         // "Stop Showing Hidden Books" while they are shown.
@@ -294,10 +292,6 @@ private struct ViewModeCommands: View {
         .disabled(!model.canToggleHiddenBooks)
         .accessibilityIdentifier("menu.view.hiddenBooks")
         Divider()
-    }
-
-    private var showsBooksWithoutFiles: Binding<Bool> {
-        Binding(get: { model.showsBooksWithoutFiles }, set: { model.showsBooksWithoutFiles = $0 })
     }
 
     private var groupsBySeries: Binding<Bool> {

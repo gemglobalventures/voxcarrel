@@ -17,12 +17,11 @@ public struct ReadingHistoryReport: Equatable, Sendable {
 
     /// Books the library has that gain a reading, a rating, a page count or a status.
     public var matched: [Line] = []
-    /// Books that come in as read (or being read), not owned.
-    public var newRead: [Line] = []
-    /// Books that come in on the wish list.
-    public var newWished: [Line] = []
     /// Rows that change nothing: what they say is already there.
     public var nothingNew = 0
+    /// Books the rows are about that the library does not have, one line a book: they are
+    /// left as they are, and nothing is made of them.
+    public var notInLibrary: [Line] = []
     /// Rows left alone because they fit more than one book, or fit one only loosely.
     public var notMatched: [Line] = []
     /// Rows not finished, or that could not be read: the note says which.
@@ -31,13 +30,14 @@ public struct ReadingHistoryReport: Equatable, Sendable {
     public init() {}
 
     /// True when bringing the file in would change no book.
-    public var changesNothing: Bool { matched.isEmpty && newRead.isEmpty && newWished.isEmpty }
+    public var changesNothing: Bool { matched.isEmpty }
 }
 
 extension LibraryService {
     /// Brings in the reading history of a Goodreads or StoryGraph export: readings, ratings,
-    /// page counts and what is being read go to the books the library has, and books it does
-    /// not have come in without files, as read but not owned or as wished for.
+    /// page counts and what is being read go to the books the library has. A row about a
+    /// book the library does not have changes nothing: it is listed in the report, and left
+    /// as it is. So is a row on the want-to-read shelf.
     ///
     /// Only what is empty is filled. A rating already set is kept; a page count already
     /// known is kept; a reading is added only when the book has none on that day, and one
@@ -63,13 +63,13 @@ extension LibraryService {
     @discardableResult
     public func bringInReadingHistory(
         _ items: [ReadingHistoryItem], from source: ReadingHistoryFile.Source,
-        unreadable: [Int] = [], apply: Bool, now: Date = Date()
+        unreadable: [Int] = [], apply: Bool
     ) throws -> ReadingHistoryReport {
         if apply { try refuseWhileLayoutChangeIsInterrupted() }
         var report = ReadingHistoryReport()
         var plans: [HistoryPlan] = []
         var planOfBook: [Int64: Int] = [:]
-        var planOfNewBook: [String: Int] = [:]
+        var notInLibrary: Set<String> = []
         // The library is read once, and every row is matched against that reading.
         let index = LibraryMatchIndex(books: try store.books(needsAttention: false))
         let readings = try store.allReadings()
@@ -93,8 +93,6 @@ extension LibraryService {
             metadata.pageCount = item.pageCount
 
             let planIndex: Int
-            // A row that brings a book in is never one that changes nothing.
-            var bringsItIn = false
             switch historyMatch(for: metadata, in: index) {
             case .unsure(let note):
                 report.notMatched.append(with(line) { $0.note = note })
@@ -112,50 +110,27 @@ extension LibraryService {
                     planOfBook[id] = planIndex
                 }
             case .none:
-                let key = Self.newBookKey(metadata)
-                if let known = planOfNewBook[key] {
-                    planIndex = known
-                } else {
-                    var book = Book(metadata: metadata, folderPath: nil, needsAttention: false, dateAdded: now)
-                    let holding: Holding = item.shelf == .wanted ? .wished : .readNotOwned
-                    book.externalCopies = [
-                        ExternalCopy(kind: .other, form: item.form ?? .ebook, placeName: source.rawValue, holding: holding)
-                    ]
-                    plans.append(HistoryPlan(new: book, line: line))
-                    planIndex = plans.count - 1
-                    planOfNewBook[key] = planIndex
-                    bringsItIn = true
-                }
+                // Rows for one book the library does not have are listed once.
+                if notInLibrary.insert(Self.notInLibraryKey(metadata)).inserted { report.notInLibrary.append(line) }
+                continue
             }
-            if !plans[planIndex].take(item, list: source.rawValue), !bringsItIn { report.nothingNew += 1 }
+            if !plans[planIndex].take(item, list: source.rawValue) { report.nothingNew += 1 }
         }
         for row in unreadable {
             report.skipped.append(.init(title: "Row \(row)", authors: [], note: "Could not be read"))
         }
 
-        for plan in plans {
-            switch (plan.before, plan.book.notOwned) {
-            case (nil, .wished?):
-                report.newWished.append(plan.line)
-            case (nil, _):
-                report.newRead.append(with(plan.line) { $0.note = plan.note })
-            case (_?, _) where plan.changed:
-                report.matched.append(with(plan.line) { $0.note = plan.note })
-            default:
-                break
-            }
+        for plan in plans where plan.changed {
+            report.matched.append(with(plan.line) { $0.note = plan.note })
         }
         guard apply, !report.changesNothing else { return report }
 
         var operation = PendingOperation()
         operation.restoresReading = true
-        for plan in plans where plan.before == nil || plan.changed {
-            var files: [BookFile] = []
-            var storedCover: String?
-            if let id = plan.book.id {
-                files = try store.files(bookId: id)
-                storedCover = try saveStoredCoverForUndo(bookId: id, token: operation.token)
-            }
+        for plan in plans where plan.changed {
+            guard let id = plan.book.id else { continue }
+            let files = try store.files(bookId: id)
+            let storedCover = try saveStoredCoverForUndo(bookId: id, token: operation.token)
             var write = LibraryChange.BookWrite(book: plan.book, files: files)
             // No file changes: the rows are written back as the rows they were.
             write.restoresFileIds = true
@@ -168,7 +143,7 @@ extension LibraryService {
             operation.add(
                 write,
                 snapshot: BookSnapshot(
-                    bookId: plan.book.id ?? 0, bookBefore: plan.before, filesBefore: files, fileStates: [],
+                    bookId: id, bookBefore: plan.before, filesBefore: files, fileStates: [],
                     storedCoverBefore: storedCover),
                 storedCover: .keep, records: [])
         }
@@ -197,8 +172,8 @@ extension LibraryService {
         }
     }
 
-    /// What tells two rows for a book the library does not have yet as the same book.
-    private static func newBookKey(_ metadata: BookMetadata) -> String {
+    /// What tells two rows for a book the library does not have as the same book.
+    private static func notInLibraryKey(_ metadata: BookMetadata) -> String {
         KnownNames.authorKey(metadata.authors.first ?? "") + "\u{1F}" + TitleMatch.parts(metadata.title).core
     }
 }
@@ -215,8 +190,8 @@ private struct HistoryPlan {
 
     /// The book as it will be.
     var book: Book
-    /// The book as it is, or nil for one that comes in.
-    let before: Book?
+    /// The book as it is.
+    let before: Book
     var line: ReadingHistoryReport.Line
     /// Its readings, those it has (with any new date) and those to be added.
     var days: [Day]
@@ -236,14 +211,6 @@ private struct HistoryPlan {
         line = .init(title: book.title, authors: book.authors, note: "")
         days = readings.map { Day(readingId: $0.id, day: $0.finished) }
         self.replaceable = replaceable
-    }
-
-    init(new book: Book, line: ReadingHistoryReport.Line) {
-        self.book = book
-        before = nil
-        self.line = line
-        days = []
-        replaceable = []
     }
 
     var changed: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
@@ -270,10 +237,6 @@ private struct HistoryPlan {
         if startedReading { parts.append("being read") }
         if gainedRating { parts.append("a rating") }
         if gainedPages { parts.append("a page count") }
-        if before == nil {
-            if readings.isEmpty { return startedReading ? "Being read" : "" }
-            return readings.count == 1 ? "Read once" : "Read \(readings.count) times"
-        }
         guard let last = parts.popLast() else { return "" }
         return "Adds " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
     }
@@ -320,17 +283,16 @@ private struct HistoryPlan {
             } else if book.readStatus == .inProgress, book.dateStarted == nil, let started = item.started {
                 book.dateStarted = started
             }
-            book.readNotWished()
         case .wanted, .didNotFinish, .unknown:
             return false
         }
         if book.rating == 0, item.rating > 0 {
             book.rating = item.rating
-            gainedRating = before != nil
+            gainedRating = true
         }
         if book.pageCount == nil, let pages = item.pageCount {
             book.pageCount = pages
-            gainedPages = before != nil
+            gainedPages = true
         }
         return readings.count > was.0 || book != was.1
     }
@@ -343,7 +305,6 @@ private struct HistoryPlan {
         // A day another took the place of is not the book's any more.
         book.dateFinished = redated > 0 ? known.max() ?? book.dateFinished : ([book.dateFinished] + known).compactMap { $0 }.max()
         startedReading = false
-        book.readNotWished()
     }
 }
 

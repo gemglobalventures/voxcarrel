@@ -26,8 +26,6 @@ extension SidebarItem {
         case .inbox: "tray"
         case .hidden: "eye.slash"
         case .upNext: "text.line.first.and.arrowtriangle.forward"
-        case .readNotOwned: "text.badge.checkmark"
-        case .wishList: "star"
         case .statistics, .statisticsBooks: "chart.bar"
         case .missingFromSeries: "rectangle.stack.badge.minus"
         case .shelf: "line.3.horizontal.decrease.circle"
@@ -86,7 +84,6 @@ extension EmptyState {
         case .nothingUpNext: SidebarItem.upNext.symbol
         case .noHiddenBooks: SidebarItem.hidden.symbol
         case .noHighlights: SidebarItem.highlights.symbol
-        case .onlyWithoutFiles: SidebarItem.readNotOwned.symbol
         }
     }
 
@@ -98,7 +95,6 @@ extension EmptyState {
         case .nothingUpNext: "books.empty.upNext"
         case .noHiddenBooks: "books.empty.hidden"
         case .noHighlights: "books.empty.highlights"
-        case .onlyWithoutFiles: "books.empty.withoutFiles"
         }
     }
 }

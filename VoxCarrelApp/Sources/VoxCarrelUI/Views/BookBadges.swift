@@ -98,20 +98,6 @@ struct AudibleCoverLabel: View {
     }
 }
 
-/// The same label, in the same corner, for a book that is read and not owned ("Read") or
-/// wished for ("Wish List"): it has no files and is owned nowhere.
-struct NotOwnedCoverLabel: View {
-    let row: BookRow
-
-    var body: some View {
-        if let label = row.coverLabel, let meaning = row.ownedAsText {
-            CoverCornerLabel(
-                title: label, symbol: (row.book.notOwned == .wished ? SidebarItem.wishList : .readNotOwned).symbol,
-                meaning: meaning.prefix(1).uppercased() + meaning.dropFirst(), identifier: "books.cover.notOwned")
-        }
-    }
-}
-
 /// Plan 9: the same label, for a book that is on Audible's list of the series and not in
 /// the library.
 struct MissingCoverLabel: View {

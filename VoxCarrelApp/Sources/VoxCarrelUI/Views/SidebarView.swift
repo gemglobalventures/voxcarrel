@@ -38,7 +38,6 @@ struct SidebarView: View {
         case .notDownloaded: Text("\(model.notDownloadedCount)")
         case .onKindle: Text("\(model.onKindleCount)")
         case .hidden: Text("\(model.hiddenBookCount)")
-        case .readNotOwned, .wishList: some(model.sidebar.notOwnedCount(of: item))
         case .statistics, .statisticsBooks: nil
         default: Text("\(model.sidebar.counts[item] ?? 0)")
         }

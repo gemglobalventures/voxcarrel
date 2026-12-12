@@ -2,8 +2,8 @@ import SwiftUI
 import VoxCarrelAppCore
 import VoxCarrelCore
 
-/// Bring In Reading History: what would change, in five counted lines that each open
-/// their list, and Bring In. Everything said and done is the session's; this only draws.
+/// Bring In Reading History: what would change, in counted lines that each open their
+/// list, and Bring In. Everything said and done is the session's; this only draws.
 struct ReadingHistorySheet: View {
     @Bindable var session: ReadingHistorySession
 
@@ -24,9 +24,10 @@ struct ReadingHistorySheet: View {
                     .accessibilityIdentifier("readingHistory.message")
             case .review(let report):
                 if report.changesNothing {
-                    Text(ReadingHistoryText.nothingToDo)
+                    Text(report.notInLibrary.isEmpty ? ReadingHistoryText.nothingToDo : ReadingHistoryText.nothingToAdd)
                         .accessibilityIdentifier("readingHistory.message")
-                } else {
+                }
+                if !report.changesNothing || !report.notInLibrary.isEmpty {
                     lists(report)
                 }
                 if let notice = session.notice {
@@ -34,13 +35,10 @@ struct ReadingHistorySheet: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("readingHistory.notice")
                 }
-            case .done(let report):
-                Text(ReadingHistoryText.done(report))
+            case .done:
+                Text(ReadingHistoryText.done)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("readingHistory.message")
-                if !session.coverBooks.isEmpty {
-                    FindCoversBar(session: session.findCovers) { Task { await session.findCoversOfAddedBooks() } }
-                }
             }
 
             HStack(spacing: 8) {
@@ -82,17 +80,20 @@ struct ReadingHistorySheet: View {
     private func lists(_ report: ReadingHistoryReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             group(ReadingHistoryText.matchedTitle, report.matched, id: "matched")
-            group(ReadingHistoryText.readNotOwnedTitle, report.newRead, id: "readNotOwned")
-            group(ReadingHistoryText.wishListTitle, report.newWished, id: "wishList")
             Text("\(ReadingHistoryText.nothingNewTitle): \(report.nothingNew)")
                 .padding(.leading, 18)
                 .accessibilityIdentifier("readingHistory.nothingNew")
+            group(
+                ReadingHistoryText.notInLibraryTitle, report.notInLibrary, id: "notInLibrary",
+                note: ReadingHistoryText.notInLibraryNote)
             group(ReadingHistoryText.leftOutTitle, report.notMatched + report.skipped, id: "leftOut")
         }
     }
 
-    /// One counted line, opening the books it counts.
-    private func group(_ title: String, _ lines: [ReadingHistoryReport.Line], id: String) -> some View {
+    /// One counted line, opening the books it counts; with a note under it, when given.
+    private func group(
+        _ title: String, _ lines: [ReadingHistoryReport.Line], id: String, note: String? = nil
+    ) -> some View {
         DisclosureGroup {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
@@ -109,44 +110,17 @@ struct ReadingHistorySheet: View {
             }
             .frame(maxHeight: 160)
         } label: {
-            Text("\(title): \(lines.count)")
-        }
-        .disabled(lines.isEmpty)
-        .accessibilityIdentifier("readingHistory.\(id)")
-    }
-}
-
-/// The button that looks covers up, with what it sends beside it; while it runs, how far
-/// it has got and Stop; afterwards, what it found. Nothing is asked until the button is clicked.
-struct FindCoversBar: View {
-    let session: FindCoversSession?
-    let start: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let session, session.phase != .ready {
-                HStack(spacing: 8) {
-                    if session.phase == .running { ProgressView().controlSize(.small) }
-                    Text(session.text ?? "")
-                        .accessibilityIdentifier("findCovers.progress")
-                    if session.phase == .running {
-                        Spacer(minLength: 8)
-                        Button(FindCoversText.stopTitle) { session.stop() }
-                            .disabled(!session.canStop)
-                            .accessibilityIdentifier("findCovers.stop")
-                    }
-                }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Button(FindCoversText.buttonTitle, action: start)
-                        .accessibilityIdentifier("findCovers.start")
-                    Text(FindCoversText.beside)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(title): \(lines.count)")
+                if let note {
+                    Text(note)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("findCovers.beside")
                 }
             }
         }
+        .disabled(lines.isEmpty)
+        .accessibilityIdentifier("readingHistory.\(id)")
     }
 }

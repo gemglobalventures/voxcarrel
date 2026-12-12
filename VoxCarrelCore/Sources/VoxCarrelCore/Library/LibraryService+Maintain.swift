@@ -350,21 +350,6 @@ extension LibraryService {
         return cleared
     }
 
-    /// Takes the copies that say a book is not owned (read, not owned; wished for) off
-    /// every book that has files. Such a book is owned, and this version never leaves one
-    /// that way; an older version that does not know those copies can, when it joins
-    /// files to the book. Only the catalogue changes.
-    func ownBooksWithFiles(in books: inout [Book], files: [Int64?: [BookFile]]) throws {
-        for index in books.indices {
-            guard let id = books[index].id, !(files[id] ?? []).isEmpty,
-                books[index].externalCopies.contains(where: { $0.holding?.notOwned != nil })
-            else { continue }
-            books[index] = try store.modifyBook(id: id) { book, _ in
-                book.externalCopies = LibraryStore.withoutNotOwnedCopies(book.externalCopies)
-            }
-        }
-    }
-
     /// Checks the library folder against the database. Run at launch.
     ///
     /// First of all a change of folder layout that was cut short is put right
@@ -416,8 +401,6 @@ extension LibraryService {
         let rowsByBook = Dictionary(grouping: try store.allFiles(), by: \.bookId)
         // A shop's mark once taken for a description. Only the catalogue is changed.
         report.shopNotesCleared = try clearShopNotes(in: &books, files: rowsByBook)
-        // A book with files is owned, whatever an older version left on it.
-        try ownBooksWithFiles(in: &books, files: rowsByBook)
         var tracked = Set<String>()
         // Every file of the library is compared by its path, and following links for
         // each one asks the file system a question a file. Inside the library the

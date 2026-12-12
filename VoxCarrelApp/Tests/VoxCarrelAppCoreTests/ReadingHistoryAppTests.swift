@@ -22,6 +22,24 @@ import Testing
         return url
     }
 
+    /// Two of the export's books, held on Kindle: Emma is not in the library.
+    @discardableResult
+    private func kimAndDracula(_ h: Harness) async throws -> [Int64] {
+        let store = try h.store()
+        var ids: [Int64] = []
+        for (title, author) in [("Kim", "Rudyard Kipling"), ("Dracula", "Bram Stoker")] {
+            var book = Book(metadata: BookMetadata(title: title, authors: [author]), folderPath: nil, needsAttention: false)
+            book.externalCopies = [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)]
+            ids.append(try #require(try store.insert(book, files: []).id))
+        }
+        await h.model.reloadAll()
+        return ids
+    }
+
+    private func readingCount(_ h: Harness) throws -> Int {
+        try h.store().allReadings().count
+    }
+
     private func review(_ h: Harness) throws -> ReadingHistoryReport {
         let session = try #require(h.model.readingHistory)
         guard case .review(let report) = session.stage else {
@@ -33,33 +51,37 @@ import Testing
 
     @Test func aGoodreadsFileOpensTheSheetInReview() async throws {
         let h = try await Harness.empty()
+        try await kimAndDracula(h)
         await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
         #expect(h.model.readingHistory?.source == .goodreads)
-        #expect(try review(h).newRead.count > 0)
-        #expect(h.model.sidebar.readNotOwnedCount == 0 && h.model.sidebar.wishListCount == 0)
+        let report = try review(h)
+        #expect(report.matched.map(\.title) == ["Kim", "Dracula"])
+        #expect(report.notInLibrary.map(\.title) == ["Emma"])
+        #expect(try readingCount(h) == 0)
         #expect(h.model.windowSheet(progressDue: true)?.id == "readingHistory")
     }
 
     @Test func confirmBringsItIn() async throws {
         let h = try await Harness.empty()
+        let ids = try await kimAndDracula(h)
         await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
         let session = try #require(h.model.readingHistory)
         await session.confirm()
         guard case .done = session.stage else { Issue.record("stage is \(session.stage)"); return }
-        let worker = try #require(h.model.worker)
-        #expect(try await !worker.rows(for: .readNotOwned, search: "").isEmpty)
-        #expect(h.model.sidebar.readNotOwnedCount > 0 && h.model.sidebar.wishListCount == 1)
-        #expect(h.model.libraryEntries.contains(.readNotOwned) && h.model.libraryEntries.contains(.wishList))
+        let store = try h.store()
+        #expect(try store.readings(forBook: ids[0]).count == 1)
+        #expect(try store.book(id: ids[0])?.rating == 4)
+        #expect(try store.books().count == 2)
+        #expect(h.model.canUndo)
     }
 
     @Test func cancelChangesNothing() async throws {
         let h = try await Harness.empty()
+        try await kimAndDracula(h)
         await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
         h.model.readingHistory?.cancel()
         #expect(h.model.readingHistory == nil)
-        let worker = try #require(h.model.worker)
-        #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
-        #expect(try await worker.rows(for: .wishList, search: "").isEmpty)
+        #expect(try readingCount(h) == 0)
         #expect(!h.model.canUndo)
     }
 
@@ -69,7 +91,20 @@ import Testing
         #expect(h.model.heldListFile == nil)
         #expect(h.model.readingHistory != nil)
         await h.model.settle()
-        #expect(try review(h).newRead.count > 0)
+        #expect(try review(h).notInLibrary.count == 3)
+    }
+
+    @Test func booksNotInTheLibraryAreListedAndNothingIsMadeOfThem() async throws {
+        let h = try await Harness.empty()
+        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
+        let report = try review(h)
+        #expect(report.notInLibrary.map(\.title) == ["Kim", "Dracula", "Emma"])
+        #expect(report.notInLibrary.first?.authors == ["Rudyard Kipling"])
+        #expect(report.changesNothing)
+        #expect(ReadingHistoryText.notInLibraryTitle == "Not in your library")
+        #expect(ReadingHistoryText.notInLibraryNote == "VoxCarrel keeps the books you have. These are left as they are.")
+        #expect(ReadingHistoryText.done == "Brought in. Edit ▸ Undo takes all of it back.")
+        #expect(try h.store().books().isEmpty)
     }
 
     @Test func aFileThatIsNoHistorySaysSo() async throws {
@@ -80,17 +115,18 @@ import Testing
 
     @Test func undoAfterwards() async throws {
         let h = try await Harness.empty()
+        let ids = try await kimAndDracula(h)
         await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
         await h.model.readingHistory?.confirm()
-        let worker = try #require(h.model.worker)
-        #expect(try await !worker.rows(for: .readNotOwned, search: "").isEmpty)
+        #expect(try readingCount(h) > 0)
         await h.model.undo()
-        #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
-        #expect(try await worker.rows(for: .wishList, search: "").isEmpty)
+        #expect(try readingCount(h) == 0)
+        #expect(try h.store().book(id: ids[0])?.rating == 0)
     }
 
     @Test func aRefusedImportGoesBackToReviewAndSaysSo() async throws {
         let h = try await Harness.empty()
+        try await kimAndDracula(h)
         await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
         let session = try #require(h.model.readingHistory)
         let shown = try review(h)
@@ -99,13 +135,11 @@ import Testing
         #expect(session.stage == .review(shown))
         #expect(session.notice == "VoxCarrel is busy with something else. Try again in a moment.")
         h.model.busyLabel = nil
-        let worker = try #require(h.model.worker)
-        #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
-        #expect(h.model.sidebar.wishListCount == 0 && !h.model.canUndo)
+        #expect(try readingCount(h) == 0 && !h.model.canUndo)
         await session.confirm()
         guard case .done = session.stage else { Issue.record("stage is \(session.stage)"); return }
         #expect(session.notice == nil)
-        #expect(try await !worker.rows(for: .readNotOwned, search: "").isEmpty)
+        #expect(try readingCount(h) > 0)
     }
 
     @Test func cancelWhileReadingLeavesAndDropsTheLateResult() async throws {
@@ -122,6 +156,7 @@ import Testing
 
     @Test func aSecondConfirmWhileWorkingBringsInNothingMore() async throws {
         let h = try await Harness.empty()
+        try await kimAndDracula(h)
         await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
         let session = try #require(h.model.readingHistory)
         let other = Task { await session.confirm() }
@@ -130,13 +165,13 @@ import Testing
         guard case .done = session.stage else { Issue.record("stage is \(session.stage)"); return }
         // One operation: one Undo takes it all back.
         await h.model.undo()
-        let worker = try #require(h.model.worker)
-        #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
-        #expect(try await worker.rows(for: .wishList, search: "").isEmpty)
+        #expect(try readingCount(h) == 0)
+        #expect(!h.model.canUndo)
     }
 
     @Test func aProblemIsSaidInWordsAPersonReads() async throws {
         let h = try await Harness.empty()
+        try await kimAndDracula(h)
         await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
         let session = try #require(h.model.readingHistory)
         // As if a merge of books had been cut short: every change is refused until it is put right.
@@ -149,26 +184,9 @@ import Testing
         #expect(!text.contains("VoxCarrelCore"))
     }
 
-    @Test func afterBringingInBooksWithoutFilesItSaysWhereTheyAre() async throws {
-        let h = try await Harness.empty()
-        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
-        let session = try #require(h.model.readingHistory)
-        await session.confirm()
-        guard case .done(let report) = session.stage else { Issue.record("stage is \(session.stage)"); return }
-        #expect(ReadingHistoryText.done(report).hasSuffix(ReadingHistoryText.whereTheyAre))
-        #expect(ReadingHistoryText.done(ReadingHistoryReport()) == ReadingHistoryText.brought)
-        session.cancel()
-        h.model.sidebarSelection = .allBooks
-        await h.model.latestReload?.value
-        #expect(h.model.emptyState == .onlyWithoutFiles)
-        #expect(EmptyState.onlyWithoutFiles.message.contains("View ▸ Show Books Without Files"))
-        h.model.showsBooksWithoutFiles = true
-        for _ in 0..<200 where h.model.emptyState != nil { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(h.model.emptyState == nil)
-    }
-
     @Test func theStatisticsPageFollowsAnImportAndItsUndo() async throws {
         let h = try await Harness.empty()
+        try await kimAndDracula(h)
         h.model.sidebarSelection = .statistics
         await h.model.latestReload?.value
         await h.model.statistics.reload()

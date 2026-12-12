@@ -55,7 +55,6 @@ extension AppModel {
         case .notDownloaded: sidebar.showsNotDownloaded
         case .onKindle: showsOnKindle
         case .hidden: showsHiddenBooks
-        case .readNotOwned, .wishList: sidebar.notOwnedCount(of: item) > 0
         default: true
         }
     }
@@ -65,8 +64,7 @@ extension AppModel {
     public var libraryEntries: [SidebarItem] {
         let order: [SidebarItem] = [
             .statistics, .inbox, .allBooks, .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible,
-            .notDownloaded, .onKindle, .unread, .inProgress, .finished, .needsAttention, .readNotOwned, .wishList,
-            .hidden,
+            .notDownloaded, .onKindle, .unread, .inProgress, .finished, .needsAttention, .hidden,
         ]
         return order.filter { hasSomething($0) && isInSidebar($0) }
     }

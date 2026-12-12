@@ -13,11 +13,6 @@ import VoxCarrelFixtures
         Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
     }
 
-    /// Reads as the lists a person sees do: without the books that are not owned.
-    private func shown<T>(_ body: () throws -> T) rethrows -> T {
-        try BookScope.$withNotOwned.withValue(false, operation: body)
-    }
-
     @discardableResult
     private func add(_ f: F, _ title: String, _ author: String, change: (inout Book) -> Void = { _ in }) throws -> Int64 {
         var book = Book(metadata: F.meta(title, author), folderPath: nil, needsAttention: false)
@@ -45,7 +40,7 @@ import VoxCarrelFixtures
         let eventsBefore = try f.store.events(forBook: id)
         let report = try bringIn(f, [dune(), ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .read)], apply: false)
         #expect(report.matched.map(\.title) == ["Dune"])
-        #expect(report.newRead.map(\.title) == ["Kim"])
+        #expect(report.notInLibrary.map(\.title) == ["Kim"])
         #expect(try f.store.books().count == 1)
         #expect(try f.store.book(id: id)?.rating == 0)
         #expect(try f.store.events(forBook: id) == eventsBefore)
@@ -86,36 +81,48 @@ import VoxCarrelFixtures
 
     @Test func exactlyOneLinePerReading() throws {
         let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert")
         try bringIn(f, [dune()])
-        let id = try #require(try f.store.books().first?.id)
         let lines = try finishedLines(f, id)
         #expect(lines.count == 1)
         #expect(lines.first?.basis == .source)
     }
 
-    @Test func anUnownedReadBookComesInWithoutFiles() throws {
+    @Test func aBookNotInTheLibraryIsListedAndLeft() throws {
         let f = try F()
-        try bringIn(f, [dune()])
-        let book = try #require(try f.store.books().first)
-        #expect(book.notOwned == .readNotOwned)
-        #expect(try f.store.files(bookId: #require(book.id)).isEmpty)
-        #expect(try shown { try f.store.books() }.isEmpty)
+        let report = try bringIn(f, [dune()])
+        #expect(report.notInLibrary == [.init(title: "Dune", authors: ["Frank Herbert"], note: "")])
+        #expect(report.matched.isEmpty && report.nothingNew == 0)
+        #expect(report.changesNothing)
+        #expect(try f.store.books().isEmpty)
+        #expect(try f.store.lastBatch() == nil)
     }
 
-    @Test func aWantedRowIsAWishedBook() throws {
+    @Test func aWantedRowWithNoBookIsListedAndLeft() throws {
         let f = try F()
         let report = try bringIn(f, [ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .wanted)])
-        #expect(report.newWished.map(\.title) == ["Kim"])
-        let book = try #require(try f.store.books().first)
-        #expect(book.notOwned == .wished)
-        #expect(try f.store.readings(forBook: #require(book.id)).isEmpty)
+        #expect(report.notInLibrary.map(\.title) == ["Kim"])
+        #expect(report.changesNothing)
+        #expect(try f.store.books().isEmpty)
+    }
+
+    @Test func aWantedRowForABookInTheLibraryIsAlreadyHere() throws {
+        let f = try F()
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        let before = try f.store.book(id: id)
+        let report = try bringIn(f, [ReadingHistoryItem(
+            title: "Kim", authors: ["Rudyard Kipling"], shelf: .wanted, rating: 4)])
+        #expect(report.nothingNew == 1)
+        #expect(report.notInLibrary.isEmpty && report.changesNothing)
+        #expect(try f.store.book(id: id) == before)
+        #expect(try f.store.lastBatch() == nil)
     }
 
     @Test func readThreeTimesOneDate() throws {
         let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert")
         try bringIn(f, [ReadingHistoryItem(
             title: "Dune", authors: ["Frank Herbert"], shelf: .read, readOn: [day(2026, 1, 12)], timesRead: 3)])
-        let id = try #require(try f.store.books().first?.id)
         let readings = try f.store.readings(forBook: id)
         #expect(readings.count == 3)
         #expect(readings.filter { $0.finished == nil }.count == 2)
@@ -131,6 +138,9 @@ import VoxCarrelFixtures
     @Test func bringingItInTwiceAddsNothing() throws {
         let f = try F()
         let id = try add(f, "Dune", "Frank Herbert")
+        for (title, author) in [("Kim", "Rudyard Kipling"), ("Emma", "Jane Austen"), ("Ulysses", "James Joyce")] {
+            try add(f, title, author)
+        }
         let items = [
             dune(),
             ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .read, timesRead: 2),
@@ -157,7 +167,7 @@ import VoxCarrelFixtures
         let report = try bringIn(f, [ReadingHistoryItem(
             title: "Kim", authors: ["Rudyard Kipling"], shelf: .read, readOn: [day(2026, 1, 12)], rating: 4)])
         #expect(report.notMatched.map(\.title) == ["Kim"])
-        #expect(report.matched.isEmpty && report.newRead.isEmpty)
+        #expect(report.matched.isEmpty && report.notInLibrary.isEmpty)
         #expect(try [f.store.book(id: one), f.store.book(id: two)] == before)
         #expect(try f.store.allReadings().isEmpty)
         #expect(try f.store.books().count == 2)
@@ -203,41 +213,6 @@ import VoxCarrelFixtures
         #expect(after.dateFinished == day(2026, 1, 12))
     }
 
-    @Test func filesArrivingLaterKeepTheHistory() throws {
-        let f = try F()
-        try bringIn(f, [dune(rating: 5)])
-        let id = try #require(try f.store.books().first?.id)
-        let candidate = f.candidate([try f.makeM4B("dune.m4b", tags: F.meta("Dune", "Frank Herbert"))], F.meta("Dune", "Frank Herbert"))
-        // The book import's review offers the book that is already there, as for one held elsewhere.
-        let match = try #require(try f.service.existingMatch(for: candidate))
-        #expect(match.id == id)
-        let result = try f.service.importItems([ImportItem(candidate: candidate, target: .existing(bookId: id))])
-        _ = try f.importedId(try #require(result.outcomes.first))
-        #expect(try f.store.books().count == 1)
-        let book = try #require(try f.store.book(id: id))
-        #expect(book.notOwned == nil)
-        #expect(book.externalCopies.isEmpty)
-        #expect(book.rating == 5)
-        #expect(book.readStatus == .finished)
-        #expect(try f.store.readings(forBook: id).map(\.finished) == [day(2026, 1, 12)])
-        #expect(try shown { try f.store.books() }.map(\.id) == [id])
-    }
-
-    @Test func aWishedBookThatIsReadIsReadNotOwnedAndUndoWishesItAgain() throws {
-        let f = try F()
-        let id = try add(f, "Dune", "Frank Herbert") {
-            $0.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "StoryGraph", holding: .wished)]
-        }
-        try bringIn(f, [dune()])
-        #expect(try f.store.book(id: id)?.notOwned == .readNotOwned)
-        #expect(try f.store.readings(forBook: id).count == 1)
-        try f.service.undoLast()
-        let book = try #require(try f.store.book(id: id))
-        #expect(book.notOwned == .wished)
-        #expect(book.readStatus == .unread)
-        #expect(try f.store.readings(forBook: id).isEmpty)
-    }
-
     @Test func aBookBeingReadStaysBeingRead() throws {
         let f = try F()
         let id = try add(f, "Dune", "Frank Herbert") { $0.setReadStatus(.inProgress, on: day(2026, 2, 1)) }
@@ -263,16 +238,14 @@ import VoxCarrelFixtures
         #expect(try f.store.readings(forBook: id).map(\.finished) == [day(2025, 1, 5), day(2026, 3, 1), day(2026, 6, 1)])
     }
 
-    @Test func theSameNewTitleTwiceIsOneBook() throws {
+    @Test func twoRowsForOneBookNotInTheLibraryAreListedOnce() throws {
         let f = try F()
         let report = try bringIn(f, [
             ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .read, readOn: [day(2025, 1, 5)]),
-            ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .read, readOn: [day(2026, 6, 1)]),
+            ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .wanted),
         ])
-        #expect(report.newRead.map(\.title) == ["Kim"])
-        let books = try f.store.books()
-        #expect(books.count == 1)
-        #expect(try f.store.readings(forBook: #require(books.first?.id)).count == 2)
+        #expect(report.notInLibrary.map(\.title) == ["Kim"])
+        #expect(try f.store.books().isEmpty)
     }
 
     @Test func aLooseMatchIsLeft() throws {
@@ -282,7 +255,7 @@ import VoxCarrelFixtures
         let report = try bringIn(f, [ReadingHistoryItem(
             title: "Kim: A Novel of India", authors: ["Rudyard Kipling"], shelf: .read, readOn: [day(2026, 1, 12)])])
         #expect(report.notMatched.map(\.title) == ["Kim: A Novel of India"])
-        #expect(report.newRead.isEmpty && report.matched.isEmpty)
+        #expect(report.notInLibrary.isEmpty && report.matched.isEmpty)
         #expect(try f.store.book(id: id) == before)
         #expect(try f.store.books().count == 1)
     }
@@ -396,28 +369,11 @@ import VoxCarrelFixtures
         #expect(read.unreadable.isEmpty)
         #expect(read.items.map(\.shelf) == [.unknown, .read])
         let f = try F()
+        try add(f, "Dune", "Frank Herbert")
         let report = try f.service.bringInReadingHistory(read.items, from: read.source, apply: true)
         #expect(report.skipped == [.init(title: "Kim", authors: ["Rudyard Kipling"], note: "On a shelf VoxCarrel does not know")])
-        #expect(try f.store.books().map(\.title) == ["Dune"])
-    }
-
-    // MARK: Undo after the book has come to be owned
-
-    @Test func undoKeepsABookThatHasSinceBeenBought() throws {
-        let f = try F()
-        try bringIn(f, [dune(), ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .wanted)])
-        let books = try f.store.books()
-        let dune = try #require(books.first { $0.title == "Dune" }?.id)
-        let kim = try #require(books.first { $0.title == "Kim" }?.id)
-        try f.service.hold(ExternalCopy(kind: .audible, form: .audio, holding: .purchased), for: [dune])
-        try f.service.undoLast()
-        #expect(try f.store.book(id: kim) == nil)
-        let kept = try #require(try f.store.book(id: dune))
-        #expect(kept.notOwned == nil)
-        #expect(kept.externalCopies.map(\.kind) == [.audible])
-        #expect(kept.readStatus == .unread && kept.dateFinished == nil && kept.rating == 0)
-        #expect(try f.store.readings(forBook: dune).isEmpty)
-        #expect(try shown { try f.store.books() }.map(\.id) == [dune])
+        #expect(report.matched.map(\.title) == ["Dune"])
+        #expect(report.notInLibrary.isEmpty)
     }
 
     // MARK: A large library
@@ -452,7 +408,7 @@ import VoxCarrelFixtures
         var planned = ReadingHistoryReport()
         let plan = try clock.measure { planned = try bringIn(f, items, apply: false) }
         #expect(planned.matched.count == 750)
-        #expect(planned.newWished.count == 250)
+        #expect(planned.notInLibrary.count == 250)
         var applied = ReadingHistoryReport()
         let apply = try clock.measure { applied = try bringIn(f, items, apply: true) }
         #expect(applied == planned)

@@ -197,9 +197,8 @@ extension LibraryStore {
 
     /// Makes the book agree with its readings, without a history line of its own: its date
     /// is the latest known reading, and an unread book that has a reading is finished. Where
-    /// the reader is with a book being read again is theirs: it stays in progress. A wished
-    /// book that has a reading is read, not owned. A book that has none is left as it is,
-    /// but for the date.
+    /// the reader is with a book being read again is theirs: it stays in progress. A book
+    /// that has none is left as it is, but for the date.
     private static func settle(bookId: Int64, in db: Database) throws {
         let readings = Reading.ordered(try events(forBook: bookId, in: db), owner: { _ in bookId })
         let latest = readings.compactMap(\.finished).max()
@@ -207,7 +206,6 @@ extension LibraryStore {
         guard !readings.isEmpty, var book = try Book.fetchOne(db, key: bookId) else { return }
         let before = book
         if book.readStatus == .unread { book.readStatus = .finished }
-        book.readNotWished()
         if book != before { try book.update(db) }
     }
 }

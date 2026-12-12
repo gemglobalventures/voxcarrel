@@ -68,8 +68,6 @@ extension AppModel {
         case .inbox: "Inbox"
         case .hidden: "Hidden"
         case .upNext: "Up Next"
-        case .readNotOwned: "Read, Not Owned"
-        case .wishList: "Wish List"
         case .statistics: "Statistics"
         case .statisticsBooks: statisticsPick?.title ?? "Statistics"
         case .missingFromSeries: "Missing Books"
@@ -216,10 +214,7 @@ extension AppModel {
         // R10
         if sidebarSelection == .onAudible, sidebar.counts[.onAudible] == 0 { return .noAudibleBooks }
         if sidebarSelection == .hidden, sidebar.hiddenCount == 0 { return .noHiddenBooks }
-        // Books that are only read or wished for are books: the library is not empty.
-        if all == 0, sidebar.readNotOwnedCount + sidebar.wishListCount == 0 { return .emptyLibrary }
-        // Its books are all without files, and listed elsewhere.
-        if all == 0, sidebarSelection == .allBooks, searchText.trimmed.isEmpty { return .onlyWithoutFiles }
+        if all == 0 { return .emptyLibrary }
         // No book has a highlight: not a search that found nothing.
         if sidebarSelection == .highlights, sidebar.highlightedCount == 0 { return .noHighlights }
         // Nothing is being read, begun or waiting: not a search that found nothing.
@@ -293,9 +288,6 @@ public enum EmptyState: Equatable, Sendable {
     case noHiddenBooks
     /// Highlights is what the sidebar shows, and no book has a highlight.
     case noHighlights
-    /// All Books is what the sidebar shows, and every book of the library is one without
-    /// files, read and not owned or wished for, which it does not list.
-    case onlyWithoutFiles
 
     public var title: String {
         switch self {
@@ -305,7 +297,6 @@ public enum EmptyState: Equatable, Sendable {
         case .nothingUpNext: "Nothing up next"
         case .noHiddenBooks: "No hidden books"
         case .noHighlights: "No highlights yet"
-        case .onlyWithoutFiles: "No books with files yet"
         }
     }
 
@@ -322,8 +313,6 @@ public enum EmptyState: Equatable, Sendable {
         case .noHighlights:
             "Bring in the highlights from a Kindle or a Kobo, the marks you make while listening on Audible, or "
                 + "your Readwise highlights. Or add your own to any book, in its details. Books that have highlights are listed here."
-        case .onlyWithoutFiles:
-            "Your books without files are under Read, Not Owned and Wish List. View ▸ Show Books Without Files lists them here."
         }
     }
 }

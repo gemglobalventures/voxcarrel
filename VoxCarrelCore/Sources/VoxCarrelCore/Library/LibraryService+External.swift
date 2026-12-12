@@ -122,16 +122,9 @@ extension LibraryService {
             guard try store.book(id: id) != nil else { continue }
             try store.modifyBook(id: id) { book, fileCount in
                 var copies = book.externalCopies
-                // A book held somewhere is owned: it is no longer only read or wished for.
-                if copy.holding?.notOwned == nil { copies = LibraryStore.withoutNotOwnedCopies(copies) }
                 var mine = copy
                 if let index = copies.firstIndex(where: { $0.identity == copy.identity }) {
-                    // A mark that says the copy is wished for or read is not carried over a
-                    // copy that is held some other way now.
-                    let had = copies[index].itemId
-                    if Holding(mark: had) == nil || Holding(mark: had) == mine.holding {
-                        mine.itemId = mine.itemId ?? had
-                    }
+                    mine.itemId = mine.itemId ?? copies[index].itemId
                     mine.store = mine.store ?? copies[index].store
                     copies[index] = mine
                 } else {
@@ -192,7 +185,7 @@ extension LibraryService {
 
     /// The copy as it is stored: its store and item ID without surrounding spaces, and
     /// nil when nothing is left. Throws when its form is not one a copy can have.
-    static func checked(_ copy: ExternalCopy) throws -> ExternalCopy {
+    private static func checked(_ copy: ExternalCopy) throws -> ExternalCopy {
         guard copy.form == .audio || copy.form == .ebook else {
             throw LibraryError.invalidDetails("A book owned elsewhere is an audiobook or an ebook")
         }
@@ -218,10 +211,6 @@ extension LibraryService {
     /// - Returns: True when the book already had such a copy.
     @discardableResult
     static func give(_ copy: ExternalCopy, to book: inout Book) -> Bool {
-        // A book held somewhere is owned: it is no longer only read or wished for.
-        if copy.holding?.notOwned == nil {
-            book.externalCopies = LibraryStore.withoutNotOwnedCopies(book.externalCopies)
-        }
         var copies = book.externalCopies
         guard let index = copies.firstIndex(where: { $0.identity == copy.identity }) else {
             book.externalCopies.append(copy)

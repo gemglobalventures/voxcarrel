@@ -140,8 +140,6 @@ public enum PassportText {
             case .borrowed:
                 let until = detail["until"].flatMap(Double.init).map { ", due \(day(Date(timeIntervalSince1970: $0)))" } ?? ""
                 return placed("Borrowed from") + until
-            case .readNotOwned: return placed("Read, not owned, on")
-            case .wished: return placed("Wished for on")
             case nil: return placed("Held on")
             }
         case .noLongerHeld:

@@ -155,7 +155,7 @@ public final class LibraryCardSession {
         preview = LibraryCardPicture.image(content, covers: covers)
     }
 
-    /// The books the card can be given a cover from: the year's, or the owned ones.
+    /// The books the card can be given a cover from: the year's, or the library's.
     private func candidateBooks() -> [Candidate] {
         var ids: Set<Int64>
         switch kind {
@@ -167,7 +167,7 @@ public final class LibraryCardSession {
                     return reading.bookId
                 })
         case .library:
-            ids = Set(source.books.filter { $0.value.notOwned == nil }.keys)
+            ids = Set(source.books.keys)
         }
         // Each title is lower-cased once, not at every comparison: a library may have thousands.
         return ids.compactMap { id in
@@ -305,9 +305,9 @@ extension AppModel {
         isLibraryOpen && busyLabel == nil && review == nil && libraryCard == nil && hasMaterialForLibraryCard
     }
 
-    /// Whether there is anything to put on a card: an owned book, or one read and not owned.
+    /// Whether there is anything to put on a card: a book.
     var hasMaterialForLibraryCard: Bool {
-        (sidebar.counts[.allBooks] ?? 0) > 0 || sidebar.readNotOwnedCount > 0
+        (sidebar.counts[.allBooks] ?? 0) > 0
     }
 
     /// Opens the sheet that makes a library card, on the figures of the Statistics page.

@@ -18,7 +18,7 @@ import VoxCarrelCore
 
     private func book(
         _ id: Int64, _ title: String = "Book", author: String = "Ann Author", rating: Int = 0,
-        hours: Double? = nil, pages: Int? = nil, notOwned: Holding? = nil, status: ReadStatus = .finished
+        hours: Double? = nil, pages: Int? = nil, status: ReadStatus = .finished
     ) -> Book {
         var book = Book(metadata: BookMetadata(title: title, authors: [author]), folderPath: nil, needsAttention: false)
         book.id = id
@@ -27,9 +27,6 @@ import VoxCarrelCore
         book.rating = rating
         book.durationSeconds = hours.map { $0 * 3600 }
         book.pageCount = pages
-        if let notOwned {
-            book.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: notOwned)]
-        }
         return book
     }
 
@@ -99,20 +96,19 @@ import VoxCarrelCore
     @Test func theRowsAreOldestFirstAndLeaveOutWhatBelongsToNoYear() {
         let books: [Int64: Book] = [
             1: book(1, "Later"), 2: book(2, "Earlier"), 3: book(3, "Undated"),
-            4: book(4, "Other year"), 5: book(5, "Wished", notOwned: .wished),
-            6: book(6, "Borrowed", notOwned: .readNotOwned),
+            4: book(4, "Other year"),
         ]
         let readings = [
             reading(1, 1, day(2026, 9, 3)), reading(2, 2, day(2026, 2, 1)), reading(3, 3, nil),
-            reading(4, 4, day(2025, 12, 31)), reading(5, 5, day(2026, 4, 4)), reading(6, 6, day(2026, 5, 5)),
+            reading(4, 4, day(2025, 12, 31)),
         ]
         let figures = ReadingFigures.make(
             year: 2026, readings: readings, books: books, audioBookIds: [], comicBookIds: [], calendar: calendar)
         let card = LibraryCardContent.year(2026, figures: figures, readings: readings, books: books, calendar: calendar)
-        #expect(card.rows.map(\.middle) == ["Earlier", "Borrowed", "Later"])
-        #expect(card.rows.map(\.left) == ["01 FEB", "05 MAY", "03 SEP"])
-        #expect(card.stamp == "3 READ")
-        #expect(card.coverBookIds == [1, 6, 2])
+        #expect(card.rows.map(\.middle) == ["Earlier", "Later"])
+        #expect(card.rows.map(\.left) == ["01 FEB", "03 SEP"])
+        #expect(card.stamp == "2 READ")
+        #expect(card.coverBookIds == [1, 2])
     }
 
     @Test func zeroFiguresAreLeftOut() {
@@ -178,24 +174,6 @@ import VoxCarrelCore
         #expect(card.box.map(\.value) == ["8", "1", "1", "53", "8"])
         #expect(card.bars.map(\.label) == ["HIS", "MYS"])
         #expect(card.bars.map(\.value) == [4, 4])
-    }
-
-    @Test func theLibraryCardLeavesOutBooksNotOwned() {
-        let (figures, books) = libraryFixture()
-        var more = books
-        more[20] = book(20, "Borrowed", hours: 90, notOwned: .readNotOwned)
-        more[21] = book(21, "Wished", hours: 99, notOwned: .wished)
-        let figuresWith = LibraryFigures.make(
-            books: Array(more.values), formats: more.keys.reduce(into: [:]) { $0[$1] = ["m4b"] },
-            audioBookIds: Set(more.keys), ebookBookIds: [], comicBookIds: [], calendar: calendar)
-        let plain = LibraryCardContent.library(figures: figures, books: books, shuffle: 3)
-        let with = LibraryCardContent.library(figures: figuresWith, books: more, shuffle: 3)
-        #expect(plain.rows == with.rows)
-        #expect(plain.box == with.box)
-        for seed in 0..<20 as Range<UInt64> {
-            let covers = LibraryCardContent.library(figures: figuresWith, books: more, shuffle: seed).coverBookIds
-            #expect(!covers.contains(20) && !covers.contains(21))
-        }
     }
 
     @Test func theLongestBookByPagesAndWhenThereIsNone() {

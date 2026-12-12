@@ -100,7 +100,7 @@ extension LibraryService {
     /// with a file missing from disk stays (or becomes) flagged as needing attention.
     ///
     /// An undo of bringing in a reading history puts each book's reading state back as it
-    /// was before: its read status, dates and rating, and a wished book's wish list copy.
+    /// was before: its read status, dates and rating.
     ///
     /// - Throws: `LibraryError.nothingToUndo` when there is nothing recorded, or what is
     ///   recorded cannot be undone by this code (it is then forgotten);
@@ -165,8 +165,6 @@ extension LibraryService {
         // Not part of undo either: whether a book is hidden. An entry a merge removed
         // comes back hidden when the book it was merged into is hidden now.
         var keptIsHidden = false
-        // Books the operation brought in that are kept, and keep their cover.
-        var keptBooks: Set<Int64> = []
         for book in snapshot?.books ?? [] {
             if var before = book.bookBefore {
                 if let current = try store.book(id: book.bookId) {
@@ -194,12 +192,6 @@ extension LibraryService {
                     if book.filesBefore.isEmpty && current.externalCopies.isEmpty {
                         before.externalCopies = copiesBefore
                     }
-                    // An operation about the reading may have made a wished book read,
-                    // not owned: the copies that say which go back as they were.
-                    if snapshot?.restoresReading == true {
-                        before.externalCopies = before.externalCopies.filter { $0.holding?.notOwned == nil }
-                            + copiesBefore.filter { $0.holding?.notOwned != nil }
-                    }
                     // The ASIN does go back, and the Audible copies' IDs with it; but a
                     // book that goes back to having no ASIN leaves its copies theirs.
                     if !(before.asin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -223,9 +215,6 @@ extension LibraryService {
                 var write = LibraryChange.BookWrite(book: before, files: files)
                 write.restoresFileIds = true
                 change.writes.append(write)
-            } else if snapshot?.restoresReading == true, let kept = try keptSinceImport(book.bookId) {
-                change.writes.append(kept)
-                keptBooks.insert(book.bookId)
             } else {
                 change.deletedBookIds.append(book.bookId)
             }
@@ -289,7 +278,7 @@ extension LibraryService {
                     if let image = undoImage(named: name, token: snapshot.token) {
                         try? covers.set(image, for: book.bookId)
                     }
-                } else if !keptBooks.contains(book.bookId) {
+                } else {
                     // The book had no stored cover, or did not exist.
                     try? covers.remove(for: book.bookId)
                 }
@@ -307,25 +296,6 @@ extension LibraryService {
         refreshDetailsFiles(
             ofBooks: (snapshot?.books.map(\.bookId) ?? []) + (merge?.removed.compactMap(\.book.id) ?? []))
         return batch.label
-    }
-
-    /// A book that came in with a reading history and has since gained files or a copy
-    /// that is owned stays when the import is undone: only what the import gave it goes,
-    /// the copy that says it is not owned and where the reader was with it. Nil for a
-    /// book that is to go, or is gone.
-    private func keptSinceImport(_ bookId: Int64) throws -> LibraryChange.BookWrite? {
-        guard var book = try store.book(id: bookId) else { return nil }
-        let files = try store.files(bookId: bookId)
-        let owned = LibraryStore.withoutNotOwnedCopies(book.externalCopies)
-        guard !files.isEmpty || !owned.isEmpty else { return nil }
-        book.externalCopies = owned
-        book.readStatus = .unread
-        book.dateStarted = nil
-        book.dateFinished = nil
-        book.rating = 0
-        var write = LibraryChange.BookWrite(book: book, files: files)
-        write.restoresFileIds = true
-        return write
     }
 
     /// Removes the undo data of every operation the journal no longer holds: all of
