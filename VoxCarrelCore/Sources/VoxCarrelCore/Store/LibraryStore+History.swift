@@ -139,11 +139,11 @@ extension BookEvent {
 }
 
 extension LibraryStore {
-    private static func detail(_ text: String?) -> [String: String] {
+    static func detail(_ text: String?) -> [String: String] {
         text.flatMap { try? JSONDecoder().decode([String: String].self, from: Data($0.utf8)) } ?? [:]
     }
 
-    private static func event(from row: Row) -> BookEvent {
+    static func event(from row: Row) -> BookEvent {
         let authors = (row["authors"] as String?).flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }
         return BookEvent(
             id: row["id"], bookId: row["bookId"], title: row["title"], authors: authors ?? [],
@@ -189,24 +189,27 @@ extension LibraryStore {
     /// A book's history, oldest first: its own events, and those of the entries that were
     /// merged into it.
     public func events(forBook bookId: Int64) throws -> [BookEvent] {
-        try dbQueue.read { db in
-            var ids: Set<Int64> = [bookId]
-            var frontier = [bookId]
-            while let id = frontier.popLast() {
-                let merged = try Row.fetchAll(
-                    db, sql: "SELECT detail FROM bookEvent WHERE bookId = ? AND kind = ?",
-                    arguments: [id, BookEventKind.merged.rawValue])
-                for row in merged {
-                    let detail = Self.detail(row["detail"])
-                    if let from = detail["from"].flatMap(Int64.init), ids.insert(from).inserted { frontier.append(from) }
-                }
+        try dbQueue.read { db in try Self.events(forBook: bookId, in: db) }
+    }
+
+    /// A book's history inside an open transaction: see `events(forBook:)`.
+    static func events(forBook bookId: Int64, in db: Database) throws -> [BookEvent] {
+        var ids: Set<Int64> = [bookId]
+        var frontier = [bookId]
+        while let id = frontier.popLast() {
+            let merged = try Row.fetchAll(
+                db, sql: "SELECT detail FROM bookEvent WHERE bookId = ? AND kind = ?",
+                arguments: [id, BookEventKind.merged.rawValue])
+            for row in merged {
+                let detail = Self.detail(row["detail"])
+                if let from = detail["from"].flatMap(Int64.init), ids.insert(from).inserted { frontier.append(from) }
             }
-            let marks = ids.map { _ in "?" }.joined(separator: ", ")
-            return try Row.fetchAll(
-                db, sql: "SELECT * FROM bookEvent WHERE bookId IN (\(marks)) ORDER BY at, id",
-                arguments: StatementArguments(ids.sorted())
-            ).map(Self.event(from:))
         }
+        let marks = ids.map { _ in "?" }.joined(separator: ", ")
+        return try Row.fetchAll(
+            db, sql: "SELECT * FROM bookEvent WHERE bookId IN (\(marks)) ORDER BY at, id",
+            arguments: StatementArguments(ids.sorted())
+        ).map(Self.event(from:))
     }
 
     /// Every event from a moment on, oldest first; all of them when no moment is given.
