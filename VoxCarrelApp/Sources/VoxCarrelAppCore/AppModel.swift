@@ -1829,6 +1829,8 @@ public final class AppModel {
     @ObservationIgnored var hardcoverReadFolder = HardcoverKept.standardFolder
     /// The sheet that keeps books in step with Hardcover, while it is up.
     public internal(set) var hardcoverSync: HardcoverSyncSession?
+    /// The sheet that brings in a Goodreads or StoryGraph export, while it is up.
+    public internal(set) var readingHistory: ReadingHistorySession?
     /// The books the owner has ticked to be kept in step, as the catalogue has them.
     public internal(set) var hardcoverTracked: Set<Int64> = []
 

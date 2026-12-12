@@ -153,6 +153,21 @@ enum Panels {
         Task { await model.beginHeldList(fromFile: url) }
     }
 
+    /// Asks for the file Goodreads or StoryGraph exports, and shows what bringing it in would change.
+    static func bringInReadingHistory(into model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("panel.readingHistory")
+        panel.title = "Reading History"
+        panel.message = ReadingHistoryText.panelMessage
+        panel.prompt = "Choose"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await model.beginReadingHistory(fromFile: url) }
+    }
+
     /// Asks for a list of books saved as comma-separated text, from anywhere, and then
     /// where its books are held.
     static func bringInListFile(into model: AppModel) {

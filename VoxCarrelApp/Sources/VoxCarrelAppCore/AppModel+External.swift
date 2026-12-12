@@ -567,13 +567,19 @@ extension AppModel {
     /// Whether a list of books held somewhere can be brought in now.
     public var canBringInHeldList: Bool {
         isLibraryOpen && busyLabel == nil && storedPrompt == nil && heldListOffer == nil && review == nil
-            && layoutPreview == nil && heldListFile == nil && !isAddingHeldBook
+            && layoutPreview == nil && heldListFile == nil && !isAddingHeldBook && readingHistory == nil
     }
 
     /// A list file has been chosen whose place is not known from the file: asks where
-    /// its books are held. Nothing is read until that is answered.
+    /// its books are held. Nothing is read until that is answered. An export of
+    /// Goodreads or StoryGraph is known by its headings: it goes to the reading history
+    /// instead, and no place is asked.
     public func askWhereListIsHeld(_ file: URL) {
         guard canBringInHeldList else { return }
+        if let data = try? Data(contentsOf: file), ReadingHistoryFile.source(of: data) != nil {
+            if let session = openReadingHistory(file) { spawn { await session.start() } }
+            return
+        }
         heldListFile = file
     }
 

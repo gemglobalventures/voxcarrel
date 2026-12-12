@@ -1303,6 +1303,20 @@ public actor LibraryWorker {
         try service.bringInHeldList(items, on: kind, placeName: placeName, form: form, holding: holding, apply: apply)
     }
 
+    /// Reads a Goodreads or StoryGraph export from a file. Nothing is changed.
+    public func readingHistory(inFile file: URL) throws -> (
+        source: ReadingHistoryFile.Source, items: [ReadingHistoryItem], unreadable: [Int]
+    ) {
+        try ReadingHistoryFile.items(in: try Data(contentsOf: file))
+    }
+
+    /// Brings such a history into the library, or says what doing so would do.
+    public func bringInReadingHistory(
+        _ items: [ReadingHistoryItem], from source: ReadingHistoryFile.Source, unreadable: [Int], apply: Bool
+    ) throws -> ReadingHistoryReport {
+        try service.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: apply)
+    }
+
     /// Says that a book is no longer held in a place. False when that would leave a
     /// book with no files held nowhere: it is then left as it is.
     public func release(copyWithIdentity identity: String, ofBook bookId: Int64) throws -> Bool {
