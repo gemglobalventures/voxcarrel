@@ -1,6 +1,21 @@
 import Foundation
 import GRDB
 
+/// One time a book was finished, to be written by `LibraryStore.apply` as a line of its history.
+public struct PlannedReading: Sendable {
+    /// When it was finished; nil when the date is not known.
+    public var finished: Date?
+    public var basis: BookEvent.Basis
+    /// Where the date came from ("Goodreads", "StoryGraph").
+    public var list: String?
+
+    public init(finished: Date?, basis: BookEvent.Basis, list: String? = nil) {
+        self.finished = finished
+        self.basis = basis
+        self.list = list
+    }
+}
+
 /// Everything one operation changes in the database, applied in a single transaction.
 public struct LibraryChange: Sendable {
     public struct BookWrite: Sendable {
@@ -11,6 +26,9 @@ public struct LibraryChange: Sendable {
         /// For undo: insert the file rows under the ids they carry instead of fresh ones,
         /// so that a restored book's files are the rows they were. The ids must be free.
         var restoresFileIds = false
+        /// When set, these replace the started and finished lines `apply` would write for
+        /// this book: each is one finished line, written with the change's batch.
+        public var readings: [PlannedReading]?
 
         public init(book: Book, files: [BookFile]) {
             self.book = book
@@ -200,8 +218,20 @@ extension LibraryStore {
                 }
                 books.append(book)
                 if !undoes {
-                    events += BookEvent.between(
+                    var lines = BookEvent.between(
                         before, book, formsBefore: formsBefore, formsAfter: BookEvent.forms(of: write.files), at: now)
+                    if let readings = write.readings, let id = book.id {
+                        lines.removeAll { $0.kind == .started || $0.kind == .finished }
+                        lines += readings.map { reading in
+                            var detail: [String: String] = [:]
+                            if reading.finished == nil { detail[BookEvent.dateUnknownKey] = "1" }
+                            if let list = reading.list { detail[BookEvent.listKey] = list }
+                            return BookEvent(
+                                bookId: id, title: book.title, authors: book.authors, kind: .finished,
+                                at: reading.finished ?? now, basis: reading.basis, detail: detail)
+                        }
+                    }
+                    events += lines
                 }
             }
 

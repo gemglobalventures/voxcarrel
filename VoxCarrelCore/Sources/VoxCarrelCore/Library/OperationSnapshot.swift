@@ -43,6 +43,12 @@ struct OperationSnapshot: Codable, Equatable {
         didSet { if genreList != nil { version = max(version, 5) } }
     }
 
+    /// When true, undo also puts back each book's read status and its dates of starting
+    /// and finishing, as they were (its rating goes back as for every operation): the
+    /// operation was about the reading itself. Every other operation leaves where the
+    /// reader is with a book alone. Older code ignores it, and leaves those as they are.
+    var restoresReading = false
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -57,6 +63,7 @@ struct OperationSnapshot: Codable, Equatable {
         layoutChange = try c.decodeIfPresent(LayoutChangeSnapshot.self, forKey: .layoutChange)
         merge = try c.decodeIfPresent(MergeSnapshot.self, forKey: .merge)
         genreList = try c.decodeIfPresent(GenreListSnapshot.self, forKey: .genreList)
+        restoresReading = try c.decodeIfPresent(Bool.self, forKey: .restoresReading) ?? false
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.

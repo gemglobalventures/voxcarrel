@@ -92,7 +92,8 @@ extension LibraryService {
     /// and every file whose tags the merge wrote is put back byte for byte.
     ///
     /// For every other operation,
-    /// only what the operation changed is restored: a book's read status and dates, and
+    /// only what the operation changed is restored: a book's read status and dates (unless
+    /// the operation was about them, as bringing in a reading history is), and
     /// its external copies (where else it is owned), stay as they are now, except that
     /// the Audible copies' item ID follows the ASIN back when undo changes it to another
     /// one (a book that goes back to having none leaves its copies their ID). A book
@@ -169,11 +170,14 @@ extension LibraryService {
                     // Nor which other editions it is tied to.
                     before.workKey = current.workKey
                 }
-                // Not part of undo: where the reader is with the book.
+                // Not part of undo: where the reader is with the book, unless the
+                // operation was about that.
                 if merge == nil, let current = try store.book(id: book.bookId) {
-                    before.readStatus = current.readStatus
-                    before.dateStarted = current.dateStarted
-                    before.dateFinished = current.dateFinished
+                    if snapshot?.restoresReading != true {
+                        before.readStatus = current.readStatus
+                        before.dateStarted = current.dateStarted
+                        before.dateFinished = current.dateFinished
+                    }
                     // Nor where else the book is owned: it keeps the copies it has now.
                     // But a book that goes back to having no files must stay owned
                     // somewhere, so if it has since lost every copy it gets back the
