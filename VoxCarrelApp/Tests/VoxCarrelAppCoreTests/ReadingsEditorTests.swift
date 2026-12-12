@@ -100,14 +100,6 @@ import VoxCarrelCore
         #expect(h.model.readingsOfSelected.last?.text == "Date unknown")
     }
 
-    @Test func cancellingWritesNothing() async throws {
-        let h = try await Harness.demo()
-        let id = try await h.select(title)
-        let before = try h.store().readings(forBook: id)
-        _ = ReadingDraft(day: noon(2026, 5, 9))
-        #expect(try h.store().readings(forBook: id) == before)
-    }
-
     @Test func anUnknownLineCanBeGivenADate() async throws {
         let h = try await Harness.demo()
         let id = try h.id(title)

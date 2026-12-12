@@ -73,60 +73,37 @@ private struct ReadingPopover: View {
 private struct ReadingRow: View {
     @Environment(AppModel.self) private var model
     let line: ReadingLine
-    @State private var picked = Date()
-    @State private var pending: Task<Void, Never>?
     @State private var setting = false
     @State private var draft = ReadingDraft()
 
     var body: some View {
         HStack(spacing: 8) {
-            if let date = line.date {
-                // A change is written once the picker has settled, not at each step through it.
-                DatePicker("Date finished", selection: $picked, displayedComponents: .date)
-                    .labelsHidden()
-                    .accessibilityValue(line.text)
-                    .onAppear { picked = date }
-                    .onChange(of: date) { _, new in picked = new }
-                    .onChange(of: picked) { _, new in
-                        pending?.cancel()
-                        guard !Calendar.current.isDate(new, inSameDayAs: date) else { return }
-                        pending = Task {
-                            try? await Task.sleep(for: .milliseconds(700))
-                            guard !Task.isCancelled else { return }
-                            await model.changeReading(id: line.id, to: new)
-                        }
-                    }
-            } else {
-                Text(line.text)
-                    .foregroundStyle(.secondary)
-            }
+            Text(line.text)
+                .foregroundStyle(line.date == nil ? .secondary : .primary)
             Spacer(minLength: 4)
+            Button(line.date == nil ? "Set Date…" : "Change Date…") {
+                draft = ReadingDraft(day: line.date ?? Date())
+                setting = true
+            }
+            .buttonStyle(.link)
+            .accessibilityIdentifier("inspector.reading.setDate")
+            .popover(isPresented: $setting) {
+                ReadingPopover(draft: $draft, confirm: "Set", allowsUnknown: false) {
+                    setting = false
+                } done: {
+                    setting = false
+                    let day = draft.day
+                    Task { await model.changeReading(id: line.id, to: day) }
+                }
+            }
             if line.date != nil {
                 Button("Date Unknown") {
-                    pending?.cancel()
                     Task { await model.changeReading(id: line.id, to: nil) }
                 }
                 .buttonStyle(.link)
                 .accessibilityIdentifier("inspector.reading.unknown")
-            } else {
-                Button("Set Date…") {
-                    draft = ReadingDraft()
-                    setting = true
-                }
-                .buttonStyle(.link)
-                .accessibilityIdentifier("inspector.reading.setDate")
-                .popover(isPresented: $setting) {
-                    ReadingPopover(draft: $draft, confirm: "Set", allowsUnknown: false) {
-                        setting = false
-                    } done: {
-                        setting = false
-                        let day = draft.day
-                        Task { await model.changeReading(id: line.id, to: day) }
-                    }
-                }
             }
             Button("Remove") {
-                pending?.cancel()
                 Task { await model.removeReading(id: line.id) }
             }
             .buttonStyle(.link)
@@ -134,6 +111,5 @@ private struct ReadingRow: View {
         }
         .font(.callout)
         .accessibilityElement(children: .contain)
-        .onDisappear { pending?.cancel() }
     }
 }
