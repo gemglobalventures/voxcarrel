@@ -95,8 +95,73 @@ import VoxCarrelCore
         })
         holder.session = session
         await session.start()
-        #expect(asked.ids.count <= 2)
+        #expect(asked.ids.count == 1)
         #expect(session.phase == .finished)
+    }
+
+    @Test func noCoverIsWrittenAfterStop() async throws {
+        let (h, ids) = try await library()
+        let worker = try #require(h.model.worker)
+        let holder = Holder()
+        let session = try #require(h.model.makeFindCovers(for: ids) { _ in
+            await MainActor.run { holder.session?.stop() }
+            return Self.image
+        })
+        holder.session = session
+        await session.start()
+        #expect(session.progress.found == 0)
+        for row in try await worker.rows(forBookIds: ids) { #expect(row.coverURL == nil) }
+    }
+
+    @Test func switchingListStopsARunningLook() async throws {
+        let (h, ids) = try await library()
+        h.model.sidebarSelection = .readNotOwned
+        let asked = Asked()
+        let holder = Holder()
+        let session = try #require(h.model.makeFindCovers(for: ids) { row in
+            asked.add(row.id)
+            // The owner picks another list while the first book is being looked up.
+            await MainActor.run { h.model.sidebarSelection = .allBooks }
+            return Self.image
+        })
+        holder.session = session
+        h.model.findCovers = session
+        await session.start()
+        #expect(h.model.findCovers == nil)
+        #expect(asked.ids.count == 1 && session.progress.found == 0)
+    }
+
+    @Test func theMatchIsTheBookAndNotAnotherThatSharesItsOpening() {
+        func accepts(_ title: String, _ authors: [String], isbn: String? = nil, of book: String, by own: [String], sent: String? = nil) -> Bool {
+            var found = BookMetadata(title: title, authors: authors)
+            found.isbn = isbn
+            return CoverMatch.accepts(found, title: book, authors: own, isbn: sent)
+        }
+        #expect(!accepts("Kimberley's Secret", ["Rudyard Kipling"], of: "Kim", by: ["Rudyard Kipling"]))
+        #expect(!accepts("Dune Messiah", ["Frank Herbert"], of: "Dune", by: ["Frank Herbert"]))
+        #expect(!accepts("Dune", ["Someone Else"], of: "Dune", by: ["Frank Herbert"]))
+        #expect(accepts("Dune", ["Frank Herbert"], of: "Dune", by: ["Frank Herbert"]))
+        #expect(accepts("Dune: Deluxe Edition", ["Frank Herbert"], of: "Dune", by: ["Frank Herbert"]))
+        // No author known: the same title only, not a subtitle form.
+        #expect(accepts("Dune", [], of: "Dune", by: []))
+        #expect(!accepts("Dune: Deluxe Edition", [], of: "Dune", by: []))
+        // The ISBN that was sent is enough, in either of its forms.
+        #expect(accepts("Another Name", ["Nobody"], isbn: "9780441013593", of: "Dune", by: ["Frank Herbert"], sent: "0441013597"))
+    }
+
+    @Test func foundCoverTakesTheRightResultOnly() async throws {
+        let (h, ids) = try await library()
+        let worker = try #require(h.model.worker)
+        h.lookup.find(.openLibrary, [
+            foundBook(.openLibrary, "wrongTitle", title: "Dracula Returns", authors: ["Bram Stoker"], cover: true),
+            foundBook(.openLibrary, "wrongAuthor", title: "Dracula", authors: ["Someone Else"], cover: true),
+            foundBook(.openLibrary, "right", title: "Dracula", authors: ["Bram Stoker"], cover: true),
+        ])
+        h.lookup.cover(Self.image.data)
+        let row = try #require(try await worker.rows(forBookIds: ids).first { $0.book.title == "Dracula" })
+        let cover = await worker.foundCover(for: row)
+        #expect(cover?.data == Self.image.data)
+        #expect(h.lookup.coverURLs.map(\.lastPathComponent) == ["right.jpg"])
     }
 
     @Test func nothingRunsUntilStart() async throws {

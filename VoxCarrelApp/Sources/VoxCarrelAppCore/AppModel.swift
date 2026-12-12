@@ -354,6 +354,7 @@ public final class AppModel {
         mergeSession = nil
         // The genres, and anything open about them, were those of the library shown before.
         closeGenreSheets()
+        endFindCovers()
         worker = nil
         libraryIsAway = false
         catalogueIsOnMac = false
@@ -566,8 +567,8 @@ public final class AppModel {
             // The Hidden list is there to be chosen only while hidden books are shown.
             if newValue == .hidden, !showsHiddenBooks { return }
             storedSidebarSelection = newValue
-            // What was found for one list is not said above another.
-            if findCovers?.phase != .running { findCovers = nil }
+            // A look for covers was for the list that was shown: it ends with it.
+            endFindCovers()
             // GS19: chosen by the owner, not by going back from a series.
             if !isGoingBack { forgetSeriesReturn() }
             // GH-b: nor is it where a change to the genres left it.

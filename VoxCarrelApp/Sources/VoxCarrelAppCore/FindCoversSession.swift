@@ -23,6 +23,17 @@ public enum FindCoversText {
     }
 }
 
+/// Whether a result of a cover lookup is the book it was asked for.
+enum CoverMatch {
+    /// A result with the ISBN that was sent is the book. Otherwise it must be the book's
+    /// own work: its title, or the title with a subtitle, and an author in common
+    /// (`EditionMatch.isSameWork`).
+    static func accepts(_ found: BookMetadata, title: String, authors: [String], isbn: String?) -> Bool {
+        if let sent = HardcoverMatching.isbn13(isbn), HardcoverMatching.isbn13(found.isbn) == sent { return true }
+        return EditionMatch.isSameWork(found, as: BookMetadata(title: title, authors: authors))
+    }
+}
+
 /// Looks up covers for books that have none, one book at a time, and keeps what it finds.
 /// Nothing is asked of anyone until `start`, which only a click makes. A book that has a
 /// cover is never asked about, and a cover is stored only where there is none
@@ -41,6 +52,7 @@ public final class FindCoversSession {
     @ObservationIgnored private let bookIds: [Int64]
     @ObservationIgnored private let lookup: @Sendable (BookRow) async -> CoverImage?
     @ObservationIgnored private var wasStopped = false
+    @ObservationIgnored private var running: Task<Void, Never>?
 
     /// `lookup`: what finds the cover of one book; the real one asks the network, so tests
     /// give their own.
@@ -54,23 +66,34 @@ public final class FindCoversSession {
     public func start() async {
         guard phase == .ready, let worker = model?.worker else { return }
         phase = .running
-        let rows = ((try? await worker.rows(forBookIds: bookIds)) ?? []).filter { $0.coverURL == nil }
-        progress = (0, rows.count, 0)
-        for row in rows {
-            if wasStopped || Task.isCancelled { break }
-            if let cover = await lookup(row), (try? await worker.setCoverIfNone(cover, for: row.id)) == true {
-                progress.found += 1
-            }
-            progress.done += 1
-        }
+        let task = Task { await run(worker) }
+        running = task
+        await task.value
         phase = .finished
         await model?.reloadAll()
     }
 
-    /// Stops after the book being looked up; what was found is kept.
+    private func run(_ worker: LibraryWorker) async {
+        let rows = ((try? await worker.rows(forBookIds: bookIds)) ?? []).filter { $0.coverURL == nil }
+        progress = (0, rows.count, 0)
+        for row in rows {
+            guard !Task.isCancelled else { return }
+            let cover = await lookup(row)
+            // Stopped while this book was being looked up: nothing is written for it.
+            guard !Task.isCancelled else { return }
+            if let cover, (try? await worker.setCoverIfNone(cover, for: row.id)) == true {
+                progress.found += 1
+            }
+            progress.done += 1
+        }
+    }
+
+    /// Stops: the book being looked up is given up, and nothing more is written. What was
+    /// found before is kept.
     public func stop() {
         guard phase == .running else { return }
         wasStopped = true
+        running?.cancel()
     }
 
     public var canStop: Bool {
@@ -88,6 +111,12 @@ public final class FindCoversSession {
 }
 
 extension AppModel {
+    /// Stops the look for covers of a list, if one is running, and forgets it.
+    func endFindCovers() {
+        findCovers?.stop()
+        findCovers = nil
+    }
+
     /// A session that looks covers up for these books: over the network, unless `lookup`
     /// is given (tests give one). Nothing is asked until it is started.
     func makeFindCovers(

@@ -159,6 +159,16 @@ public enum EditionMatch {
         return their.contains { name in our.contains { LookupText.samePerson(name, $0) } }
     }
 
+    /// Whether a result is the book's own work: its title is the book's, or the book's with
+    /// a subtitle, and it shares an author with the book. A book with no author is matched
+    /// on the very same title alone, and a title that only goes on with more words ("Dune
+    /// Messiah" for "Dune") is another book.
+    public static func isSameWork(_ found: BookMetadata, as book: BookMetadata) -> Bool {
+        guard !found.title.isBlank, !book.title.isBlank else { return false }
+        let relation = titleRelation(found.title, book.title)
+        if book.authors.compactMap(\.nonBlank).isEmpty { return relation == .same }
+        return relation != .different && sharesAnAuthor(found, book)
+    }
 
     public static func verdict(candidate: LookupCandidate, book: LookupBookContext) -> EditionVerdict {
         verdict(

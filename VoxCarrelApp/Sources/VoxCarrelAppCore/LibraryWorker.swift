@@ -120,8 +120,7 @@ public actor LibraryWorker {
     static let coverSources: Set<LookupSource> = [.openLibrary, .audible]
 
     /// The cover of the book a lookup by its title, author and ISBN finds: the first result
-    /// that is not plainly another edition, has the book's title and has a picture that can
-    /// be had. Nil when there is none. Nothing is written to the library.
+    /// that is the book's own work (`CoverMatch`) and has a picture that can be had. Nil when there is none. Nothing is written to the library.
     public nonisolated func foundCover(for row: BookRow) async -> CoverImage? {
         let title = row.book.title.trimmed
         let query = LookupQuery(
@@ -131,22 +130,15 @@ public actor LibraryWorker {
         let found = await lookUp(
             query, preferAudio: false, language: nil, sources: Self.coverSources,
             book: LookupBookContext(metadata: row.book.metadata))
-        let wanted = Self.titleKey(title)
         var tried = 0
         for candidate in found.candidates where candidate.coverURL != nil {
             guard !Task.isCancelled, tried < 3 else { return nil }
-            if found.verdicts[candidate.id]?.isDifferent == true { continue }
-            // A result whose title is no part of the book's, or the reverse, is another book.
-            let theirs = Self.titleKey(candidate.metadata.title)
-            guard !wanted.isEmpty, theirs.hasPrefix(wanted) || wanted.hasPrefix(theirs), !theirs.isEmpty else { continue }
+            guard CoverMatch.accepts(candidate.metadata, title: title, authors: row.book.authors, isbn: query.isbn)
+            else { continue }
             tried += 1
             if let cover = try? await lookupCover(for: candidate) { return cover }
         }
         return nil
-    }
-
-    private nonisolated static func titleKey(_ title: String) -> String {
-        String(title.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 
     /// The rows of these books, in the order given; an id that is no book's is left out.
