@@ -140,6 +140,8 @@ extension LibraryService {
                 storedCover = try saveStoredCoverForUndo(bookId: id, token: operation.token)
             }
             var write = LibraryChange.BookWrite(book: plan.book, files: files)
+            // No file changes: the rows are written back as the rows they were.
+            write.restoresFileIds = true
             // A started line is written as `apply` writes it, only when there is a date for it.
             write.readings = plan.readings.isEmpty && plan.startedOn != nil ? nil : plan.readings
             operation.add(
@@ -279,9 +281,10 @@ private struct HistoryPlan {
         return readings.count > was.0 || book != was.1
     }
 
-    /// Makes the book finished, its date the latest known reading.
+    /// Makes an unread book finished; its date is the latest known reading.
     private mutating func finish() {
-        book.readStatus = .finished
+        // Where the reader is with a book being read again is theirs: it stays.
+        if book.readStatus != .inProgress { book.readStatus = .finished }
         book.dateFinished = ([book.dateFinished] + days).compactMap { $0 }.max()
         startedReading = false
         if book.notOwned == .wished { readNotWished() }

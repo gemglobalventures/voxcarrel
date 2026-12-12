@@ -222,4 +222,83 @@ import VoxCarrelFixtures
         #expect(try f.store.readings(forBook: id).map(\.finished) == [day(2026, 1, 12)])
         #expect(try shown { try f.store.books() }.map(\.id) == [id])
     }
+
+    @Test func aWishedBookThatIsReadIsReadNotOwnedAndUndoWishesItAgain() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert") {
+            $0.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "StoryGraph", holding: .wished)]
+        }
+        try bringIn(f, [dune()])
+        #expect(try f.store.book(id: id)?.notOwned == .readNotOwned)
+        #expect(try f.store.readings(forBook: id).count == 1)
+        try f.service.undoLast()
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.notOwned == .wished)
+        #expect(book.readStatus == .unread)
+        #expect(try f.store.readings(forBook: id).isEmpty)
+    }
+
+    @Test func aBookBeingReadStaysBeingRead() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert") { $0.setReadStatus(.inProgress, on: day(2026, 2, 1)) }
+        try bringIn(f, [ReadingHistoryItem(
+            title: "Dune", authors: ["Frank Herbert"], shelf: .read, readOn: [day(2025, 6, 1)])])
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.readStatus == .inProgress)
+        #expect(book.dateStarted == day(2026, 2, 1))
+        #expect(book.dateFinished == day(2025, 6, 1))
+        #expect(try f.store.readings(forBook: id).map(\.finished) == [day(2025, 6, 1)])
+    }
+
+    @Test func aFinishedBookKeepsItsLatestDate() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert") { $0.setReadStatus(.finished, on: day(2026, 3, 1)) }
+        try bringIn(f, [
+            ReadingHistoryItem(title: "Dune", authors: ["Frank Herbert"], shelf: .read, readOn: [day(2025, 1, 5)]),
+            ReadingHistoryItem(title: "Dune", authors: ["Frank Herbert"], shelf: .read, readOn: [day(2026, 6, 1)]),
+        ])
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.readStatus == .finished)
+        #expect(book.dateFinished == day(2026, 6, 1))
+        #expect(try f.store.readings(forBook: id).map(\.finished) == [day(2025, 1, 5), day(2026, 3, 1), day(2026, 6, 1)])
+    }
+
+    @Test func theSameNewTitleTwiceIsOneBook() throws {
+        let f = try F()
+        let report = try bringIn(f, [
+            ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .read, readOn: [day(2025, 1, 5)]),
+            ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .read, readOn: [day(2026, 6, 1)]),
+        ])
+        #expect(report.newRead.map(\.title) == ["Kim"])
+        let books = try f.store.books()
+        #expect(books.count == 1)
+        #expect(try f.store.readings(forBook: #require(books.first?.id)).count == 2)
+    }
+
+    @Test func aLooseMatchIsLeft() throws {
+        let f = try F()
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        let before = try f.store.book(id: id)
+        let report = try bringIn(f, [ReadingHistoryItem(
+            title: "Kim: A Novel of India", authors: ["Rudyard Kipling"], shelf: .read, readOn: [day(2026, 1, 12)])])
+        #expect(report.notMatched.map(\.title) == ["Kim: A Novel of India"])
+        #expect(report.newRead.isEmpty && report.matched.isEmpty)
+        #expect(try f.store.book(id: id) == before)
+        #expect(try f.store.books().count == 1)
+    }
+
+    @Test func aMatchedBooksFilesKeepTheirIds() throws {
+        let f = try F()
+        let id = try f.importNew(
+            [try f.makeMP3Parts(folder: "dune", tags: F.meta("Dune", "Frank Herbert"))].flatMap { $0 },
+            F.meta("Dune", "Frank Herbert"))
+        let ids = try f.store.files(bookId: id).map(\.id)
+        #expect(ids.count == 2)
+        try bringIn(f, [dune()])
+        #expect(try f.store.book(id: id)?.rating == 5)
+        #expect(try f.store.files(bookId: id).map(\.id) == ids)
+        try f.service.undoLast()
+        #expect(try f.store.book(id: id)?.rating == 0)
+        #expect(try f.store.files(bookId: id).map(\.id) == ids)
+    }
 }

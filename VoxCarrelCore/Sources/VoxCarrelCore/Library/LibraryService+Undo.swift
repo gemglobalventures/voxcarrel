@@ -99,6 +99,9 @@ extension LibraryService {
     /// one (a book that goes back to having none leaves its copies their ID). A book
     /// with a file missing from disk stays (or becomes) flagged as needing attention.
     ///
+    /// An undo of bringing in a reading history puts each book's reading state back as it
+    /// was before: its read status, dates and rating, and a wished book's wish list copy.
+    ///
     /// - Throws: `LibraryError.nothingToUndo` when there is nothing recorded, or what is
     ///   recorded cannot be undone by this code (it is then forgotten);
     ///   `LibraryError.undoBlocked` when the files could not be put back, in which case
@@ -188,6 +191,12 @@ extension LibraryService {
                     before.storedCopies = current.storedCopies
                     if book.filesBefore.isEmpty && current.externalCopies.isEmpty {
                         before.externalCopies = copiesBefore
+                    }
+                    // An operation about the reading may have made a wished book read,
+                    // not owned: the copies that say which go back as they were.
+                    if snapshot?.restoresReading == true {
+                        before.externalCopies = before.externalCopies.filter { $0.holding?.notOwned == nil }
+                            + copiesBefore.filter { $0.holding?.notOwned != nil }
                     }
                     // The ASIN does go back, and the Audible copies' IDs with it; but a
                     // book that goes back to having no ASIN leaves its copies theirs.
