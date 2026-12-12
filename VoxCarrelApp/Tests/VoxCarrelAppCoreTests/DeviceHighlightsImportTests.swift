@@ -46,13 +46,46 @@ import VoxCarrelFixtures
         #expect(now.count == before + 1 && now.contains { $0.text == "Rivers do not hurry." && $0.source == .kindle })
     }
 
+    static let marks = """
+        {"format":"gleeman-marks","version":1,"exported":"2026-12-12T08:00:00Z","books":[
+          {"id":"0B0F1F5E-3C1B-4F0E-9A52-0A6E1B0C1111","title":"Quiet Rivers","authors":["Amara Okafor"],"narrator":"","duration":3600,"marks":[
+            {"id":"5D0B8B1C-7C56-4C0A-8C2B-2F5A7F1D2222","start":90,"end":120,"pressed":120,"text":"Heard on the phone.","note":"From Gleeman",
+             "chapter":"One","made":"2026-12-09T09:14:05Z","changed":"2026-12-09T09:14:05Z"}]}]}
+        """
+
+    @Test func marksSentFromGleemanAreReviewedThenBroughtIn() async throws {
+        let h = try await Harness.demo()
+        let file = try makeTempDir().appendingPathComponent("Quiet Rivers marks.gleeman.json")
+        try Data(Self.marks.utf8).write(to: file)
+        let quiet = try h.id("Quiet Rivers")
+        let before = try LibraryStore(libraryRoot: h.root).highlights(forBook: quiet).count
+
+        await h.model.beginHighlightsImport(fromFile: file)
+        let session = try #require(h.model.highlightsImport)
+        await session.reading?.value
+        #expect(session.phase == .review && session.sources == ["Marks kept in Gleeman"])
+        #expect(try LibraryStore(libraryRoot: h.root).highlights(forBook: quiet).count == before)
+
+        await session.apply()
+        let now = try LibraryStore(libraryRoot: h.root).highlights(forBook: quiet)
+        #expect(now.count == before + 1 && now.contains { $0.text == "Heard on the phone." && $0.note == "From Gleeman" && $0.source == .gleeman && $0.location == 90 })
+    }
+
+    @Test func aFileFromANewerGleemanIsSaidToNeedAnUpdate() async throws {
+        let h = try await Harness.demo()
+        let file = try makeTempDir().appendingPathComponent("marks.gleeman.json")
+        try Data("{\"format\":\"gleeman-marks\",\"version\":2,\"books\":[]}".utf8).write(to: file)
+        await h.model.beginHighlightsImport(fromFile: file)
+        #expect(h.model.highlightsImport == nil && h.model.alert?.contains("newer Gleeman") == true)
+    }
+
     @Test func aFileThatIsNeitherIsSaidToBeNeither() async throws {
         let h = try await Harness.demo()
         let other = try makeTempDir().appendingPathComponent("notes.txt")
         try Data("Just some notes of mine.".utf8).write(to: other)
         await h.model.beginHighlightsImport(fromFile: other)
         #expect(h.model.highlightsImport == nil)
-        #expect(h.model.alert == "This is neither a Kindle's clippings file (My Clippings.txt) nor a Kobo's database (KoboReader.sqlite).")
+        #expect(h.model.alert == "This is not a Kindle's clippings file (My Clippings.txt), a Kobo's database (KoboReader.sqlite) or a file of marks from Gleeman.")
         h.model.alert = nil
 
         let empty = try makeTempDir().appendingPathComponent("My Clippings.txt")

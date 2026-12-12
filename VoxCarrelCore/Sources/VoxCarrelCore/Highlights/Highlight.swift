@@ -11,6 +11,8 @@ public enum HighlightSource: String, Codable, Sendable, CaseIterable {
     /// A bookmark made in a player that speaks Audiobookshelf's interface to this Mac,
     /// such as SoundLeaf: a moment in the book, with the title the player gave it.
     case player
+    /// A mark kept in Gleeman, the iPhone audiobook player, from the file it makes of them.
+    case gleeman
 
     public var title: String {
         switch self {
@@ -20,6 +22,7 @@ public enum HighlightSource: String, Codable, Sendable, CaseIterable {
         case .kindle: "Kindle"
         case .kobo: "Kobo"
         case .player: "Audiobook player"
+        case .gleeman: "Gleeman"
         }
     }
 }

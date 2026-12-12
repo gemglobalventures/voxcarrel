@@ -125,8 +125,8 @@ enum Panels {
     static func importHighlightsFile(into model: AppModel) {
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("panel.importHighlightsFile")
-        panel.title = "Import Highlights from a Kindle or Kobo"
-        panel.message = "Choose the device itself, or a Kindle's My Clippings.txt, or a Kobo's KoboReader.sqlite. It is only read."
+        panel.title = "Import Highlights from a Kindle, Kobo or Gleeman"
+        panel.message = "Choose the device itself, a Kindle's My Clippings.txt, a Kobo's KoboReader.sqlite, or a file of marks sent from Gleeman. It is only read."
         panel.prompt = "Choose"
         panel.canChooseFiles = true
         panel.canChooseDirectories = true

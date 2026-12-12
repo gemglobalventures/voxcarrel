@@ -33,9 +33,11 @@ enum HighlightsImportText {
     static let audibleSource = "Audible (marks you made while listening)"
     static let kindleFileSource = "A Kindle's clippings file"
     static let koboFileSource = "A Kobo's own database"
-    static let fileMenuTitle = "Import Highlights from a Kindle or Kobo…"
+    static let gleemanFileSource = "Marks kept in Gleeman"
+    static let newerGleemanFile = "This file was made by a newer Gleeman than this VoxCarrel can read. Update VoxCarrel and try again."
+    static let fileMenuTitle = "Import Highlights from a Kindle, Kobo or Gleeman…"
     static let notADeviceFile =
-        "This is neither a Kindle's clippings file (My Clippings.txt) nor a Kobo's database (KoboReader.sqlite)."
+        "This is not a Kindle's clippings file (My Clippings.txt), a Kobo's database (KoboReader.sqlite) or a file of marks from Gleeman."
     static let nothingInFile = "No highlights were found there."
     static let fileNotRead = "The file could not be read."
     static let noSource = "Add a Readwise token or link your Audible account in Settings first."
@@ -533,7 +535,7 @@ extension AppModel {
         return places.map { chosen.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) } ?? chosen
     }
 
-    /// Reads a Kindle's clippings file or a Kobo's database. Off the main actor: a
+    /// Reads a Kindle's clippings file, a Kobo's database or Gleeman's file of marks. Off the main actor: a
     /// device's database can be large.
     nonisolated static func highlights(inFile url: URL) -> Result<(books: [HighlightedBook], source: String), UserMessageError> {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return .failure(.init(HighlightsImportText.fileNotRead)) }
@@ -545,8 +547,13 @@ extension AppModel {
             }
             return .success((books, HighlightsImportText.koboFileSource))
         }
-        guard let data = try? Data(contentsOf: url), data.count < 200_000_000,
-              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16),
+        guard let data = try? Data(contentsOf: url), data.count < 200_000_000 else { return .failure(.init(HighlightsImportText.notADeviceFile)) }
+        if GleemanMarks.looksLikeMarks(data) {
+            do { return .success((try GleemanMarks.books(from: data), HighlightsImportText.gleemanFileSource)) }
+            catch GleemanMarks.Problem.newerVersion { return .failure(.init(HighlightsImportText.newerGleemanFile)) }
+            catch { return .failure(.init(HighlightsImportText.notADeviceFile)) }
+        }
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16),
               KindleClippings.looksLikeClippings(text)
         else { return .failure(.init(HighlightsImportText.notADeviceFile)) }
         return .success((KindleClippings.books(from: text), HighlightsImportText.kindleFileSource))
