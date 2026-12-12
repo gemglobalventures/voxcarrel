@@ -191,6 +191,10 @@ private struct BookGridCell: View {
                 .overlay(alignment: .bottomTrailing) {
                     AudibleCoverLabel(row: row)
                 }
+                // Read and not owned, or wished for: in the same corner, for a book owned nowhere.
+                .overlay(alignment: .bottomTrailing) {
+                    NotOwnedCoverLabel(row: row)
+                }
                 // Plan 9: in the same corner, for a book the library does not have.
                 .overlay(alignment: .bottomTrailing) {
                     MissingCoverLabel(row: row)

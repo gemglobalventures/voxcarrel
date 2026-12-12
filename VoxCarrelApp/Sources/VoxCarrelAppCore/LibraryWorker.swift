@@ -165,8 +165,30 @@ public actor LibraryWorker {
     /// Runs a reading of what an item shows: the Hidden list sees every book, so that
     /// its own are found with their files and highlights; any other list sees only the
     /// books that are not hidden.
+    ///
+    /// The two lists of books that are not owned see them whatever the switch says; every
+    /// other list sees them only while the owner has asked to (`showsBooksWithoutFiles`).
     private func seeing<T>(_ item: SidebarItem, _ read: () throws -> T) rethrows -> T {
-        try BookScope.readingOnce { try item == .hidden ? read() : BookScope.visible(read) }
+        let withNotOwned = item.listsBooksWithoutFiles || showsBooksWithoutFiles
+        return try BookScope.readingOnce {
+            try BookScope.$withNotOwned.withValue(withNotOwned) { try item == .hidden ? read() : BookScope.visible(read) }
+        }
+    }
+
+    /// Whether what is read to be shown includes the books that have no files and are not
+    /// owned. The owner's choice (`AppModel.showsBooksWithoutFiles`); the library's own
+    /// work never goes through here and sees every book.
+    private var showsBooksWithoutFiles = false
+
+    public func setShowsBooksWithoutFiles(_ on: Bool) {
+        showsBooksWithoutFiles = on
+    }
+
+    /// Runs a reading of the library that a person is shown the result of: without the
+    /// hidden books, and without the books that are not owned unless they are asked for.
+    /// The two scopes travel together here.
+    private func shown<T>(_ read: () throws -> T) rethrows -> T {
+        try BookScope.visible { try BookScope.$withNotOwned.withValue(showsBooksWithoutFiles, operation: read) }
     }
 
     /// The most rows a list has for its books to be asked about one by one.
@@ -318,8 +340,11 @@ public actor LibraryWorker {
     /// Everything in it is of the books that are not hidden, but for the number of
     /// hidden books itself.
     public func sidebar() throws -> SidebarData {
-        var data = try BookScope.visible { try BookScope.readingOnce { try readSidebar() } }
+        var data = try shown { try BookScope.readingOnce { try readSidebar() } }
         data.hiddenCount = try store.hiddenBookCount()
+        // Each list of the books that are not owned is shown only while it has some.
+        data.readNotOwnedCount = try store.bookCount(notOwned: .readNotOwned)
+        data.wishListCount = try store.bookCount(notOwned: .wished)
         return data
     }
 
@@ -406,7 +431,7 @@ public actor LibraryWorker {
 
     /// The library's list of genres, each with its number of books.
     public func genreList() throws -> [GenreEntry] {
-        try BookScope.visible { try service.genreList() }
+        try shown { try service.genreList() }
     }
 
     /// G22: adds a genre of the owner's own to a group, and returns its name as listed
@@ -429,7 +454,7 @@ public actor LibraryWorker {
     /// G13, G14: the books whose files hold another genre tag than would be written.
     /// Reads the catalogue only. Hidden books are not listed, and so are not written.
     public func genreFileDifferences() throws -> [LibraryService.GenreFileDifference] {
-        try BookScope.visible { try service.genreFileDifferences() }
+        try shown { try service.genreFileDifferences() }
     }
 
     /// G14: writes the books' genres into their files, as one operation that Undo reverses.
@@ -441,7 +466,7 @@ public actor LibraryWorker {
 
     /// G29: the books Fill in Genres covers. Hidden books are not among them.
     public func genreFillCandidates(includingGeneral: Bool) throws -> [GenreFillBook] {
-        try BookScope.visible { try service.genreFillCandidates(includingGeneral: includingGeneral) }
+        try shown { try service.genreFillCandidates(includingGeneral: includingGeneral) }
     }
 
     /// G30: what looks genres up, with the library's list as it is now. It does not run
@@ -494,7 +519,7 @@ public actor LibraryWorker {
 
     /// Every book the library shows, as a line of the palette: its title, and who wrote it.
     public func paletteBooks() throws -> [PaletteItem] {
-        try service.store.books().compactMap { book in
+        try BookScope.$withNotOwned.withValue(showsBooksWithoutFiles) { try service.store.books() }.compactMap { book in
             guard let id = book.id else { return nil }
             return PaletteItem(
                 id: "book.\(id)", kind: .book, title: book.title.trimmedOrNil ?? "Untitled book",
@@ -510,7 +535,8 @@ public actor LibraryWorker {
         guard isBookId(bookId), let book = try service.store.book(id: bookId) else { return nil }
         var books = [book]
         if let key = book.workKey {
-            books += try service.store.books().filter { $0.workKey == key && $0.id != bookId }
+            books += try BookScope.$withNotOwned.withValue(showsBooksWithoutFiles) { try service.store.books() }
+                .filter { $0.workKey == key && $0.id != bookId }
         }
         var editions: [PassportEdition] = []
         var events: [BookEvent] = []
@@ -737,7 +763,7 @@ public actor LibraryWorker {
     /// layout is shown with. Nil when no book is in one. Reads the catalogue only.
     /// Never a hidden book.
     public func layoutSample() throws -> LayoutSample? {
-        let books = try BookScope.visible { try store.books() }
+        let books = try shown { try store.books() }
         guard let book = books.first(where: { $0.series?.trimmedOrNil != nil }), let id = book.id
         else { return nil }
         return LayoutSample(
@@ -790,6 +816,9 @@ public actor LibraryWorker {
         case .comics:
             try { comics in try store.books(having: .ebook).filter { comics.contains($0.id ?? 0) } }(try store.comicBookIds())
         case .onAudible: try store.books(ownedOn: .audible)
+        // Asked for by name: the books All Books leaves out, unless the switch is on.
+        case .readNotOwned: try store.books(notOwned: .readNotOwned)
+        case .wishList: try store.books(notOwned: .wished)
         case .onKindle: try store.books(ownedOn: .kindle)
         case .notDownloaded: try store.booksOnAudibleNotDownloaded()
         case .highlights: try service.booksWithHighlights()
@@ -1301,7 +1330,7 @@ public actor LibraryWorker {
 
     /// The name of what Undo would reverse, as it is shown: a hidden book is not named in it.
     public func undoLabel() throws -> String? {
-        try BookScope.visible { try service.undoLabel() }
+        try shown { try service.undoLabel() }
     }
 
     public func undoLast() throws -> String {
@@ -1335,7 +1364,7 @@ public actor LibraryWorker {
     /// The books of a series as Check Series asks Audible about them, by id. Hidden
     /// books are not asked about.
     public func seriesCheckBooks(named name: String) throws -> [SeriesCheckBook] {
-        try BookScope.visible { try service.librarySeriesBooks(named: name) }.map { book in
+        try shown { try service.librarySeriesBooks(named: name) }.map { book in
             let author = try store.book(id: book.id)?.authors.lazy.compactMap(\.trimmedOrNil).first
             return SeriesCheckBook(
                 id: book.id, title: book.title, author: author, number: book.number, asin: book.asins.first)
@@ -1364,7 +1393,7 @@ public actor LibraryWorker {
     /// saved with `save`. Only the books that are shown: a hidden book of the series is
     /// left as it is numbered.
     public func editsUsingAudibleNumbers(forSeries name: String) throws -> [BookEdit] {
-        try BookScope.visible { try service.editsUsingAudibleNumbers(forSeries: name) }
+        try shown { try service.editsUsingAudibleNumbers(forSeries: name) }
     }
 
     // MARK: Watch folders and the inbox
@@ -1434,7 +1463,7 @@ public actor LibraryWorker {
 
     /// How many books a shelf would hold now; the shelf need not be a stored one.
     public func shelfCount(_ shelf: SmartShelf) throws -> Int {
-        try BookScope.visible { try service.books(on: shelf).count }
+        try shown { try service.books(on: shelf).count }
     }
 
     /// Stores a shelf and returns it as stored; nil for one with a blank name.

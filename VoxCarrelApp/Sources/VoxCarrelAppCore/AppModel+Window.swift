@@ -68,6 +68,8 @@ extension AppModel {
         case .inbox: "Inbox"
         case .hidden: "Hidden"
         case .upNext: "Up Next"
+        case .readNotOwned: "Read, Not Owned"
+        case .wishList: "Wish List"
         case .missingFromSeries: "Missing Books"
         case .shelf(let id): sidebar.shelves.first { $0.id == id }?.name ?? "Shelf"
         case .tidy(let check): check.title
