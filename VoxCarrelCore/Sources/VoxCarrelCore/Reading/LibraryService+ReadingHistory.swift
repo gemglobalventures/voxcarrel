@@ -88,9 +88,6 @@ extension LibraryService {
             }
             var metadata = BookMetadata(title: item.title, authors: item.authors)
             metadata.isbn = item.isbn
-            metadata.series = item.series
-            metadata.seriesNumber = item.seriesNumber
-            metadata.pageCount = item.pageCount
 
             let planIndex: Int
             switch historyMatch(for: metadata, in: index) {

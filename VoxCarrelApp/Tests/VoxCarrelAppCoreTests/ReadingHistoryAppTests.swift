@@ -184,6 +184,43 @@ import Testing
         #expect(!text.contains("VoxCarrelCore"))
     }
 
+    @Test func theLineAboveTheReviewSaysWhatIsInTheFile() {
+        let line = ReadingHistoryReport.Line(title: "Kim", authors: ["Rudyard Kipling"], note: "Fits more than one book")
+        func report(_ change: (inout ReadingHistoryReport) -> Void) -> ReadingHistoryReport {
+            var report = ReadingHistoryReport()
+            change(&report)
+            return report
+        }
+        let allLeftOut = report { $0.notMatched = [line]; $0.skipped = [line] }
+        let hereAndLeftOut = report { $0.nothingNew = 3; $0.notMatched = [line] }
+        let onlyMissing = report { $0.notInLibrary = [line] }
+        let allHere = report { $0.nothingNew = 4 }
+        let noRows = ReadingHistoryReport()
+        let adds = report { $0.matched = [line] }
+        #expect(ReadingHistoryText.nothingToBringIn(allLeftOut) == "Nothing in this file adds to a book you have.")
+        #expect(ReadingHistoryText.nothingToBringIn(hereAndLeftOut) == "Nothing in this file adds to a book you have.")
+        #expect(ReadingHistoryText.nothingToBringIn(onlyMissing) == "Nothing in this file adds to a book you have.")
+        #expect(ReadingHistoryText.nothingToBringIn(allHere) == "Everything in this file is already here.")
+        #expect(ReadingHistoryText.nothingToBringIn(noRows) == "This file has no rows.")
+        #expect(ReadingHistoryText.nothingToBringIn(adds) == nil)
+        #expect([allLeftOut, hereAndLeftOut, onlyMissing, adds].allSatisfy(ReadingHistoryText.showsGroups))
+        #expect(!ReadingHistoryText.showsGroups(allHere) && !ReadingHistoryText.showsGroups(noRows))
+    }
+
+    @Test func aRowThatFitsTwoBooksIsListedAsLeftOut() async throws {
+        let h = try await Harness.empty()
+        let ids = try await kimAndDracula(h)
+        var twin = try #require(try h.store().book(id: ids[0]))
+        twin.id = nil
+        _ = try h.store().insert(twin, files: [])
+        await h.model.beginReadingHistory(fromFile: try file(
+            "Title,Author,My Rating,Date Read,Exclusive Shelf\nKim,Rudyard Kipling,5,2026/01/05,read\n", in: h))
+        let report = try review(h)
+        #expect(report.notMatched.map(\.note) == ["Fits more than one book"])
+        #expect(ReadingHistoryText.nothingToBringIn(report) == "Nothing in this file adds to a book you have.")
+        #expect(ReadingHistoryText.showsGroups(report))
+    }
+
     @Test func theStatisticsPageFollowsAnImportAndItsUndo() async throws {
         let h = try await Harness.empty()
         try await kimAndDracula(h)

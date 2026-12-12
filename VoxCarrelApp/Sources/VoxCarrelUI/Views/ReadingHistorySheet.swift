@@ -23,11 +23,11 @@ struct ReadingHistorySheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("readingHistory.message")
             case .review(let report):
-                if report.changesNothing {
-                    Text(report.notInLibrary.isEmpty ? ReadingHistoryText.nothingToDo : ReadingHistoryText.nothingToAdd)
+                if let line = ReadingHistoryText.nothingToBringIn(report) {
+                    Text(line)
                         .accessibilityIdentifier("readingHistory.message")
                 }
-                if !report.changesNothing || !report.notInLibrary.isEmpty {
+                if ReadingHistoryText.showsGroups(report) {
                     lists(report)
                 }
                 if let notice = session.notice {
@@ -85,7 +85,7 @@ struct ReadingHistorySheet: View {
                 .accessibilityIdentifier("readingHistory.nothingNew")
             group(
                 ReadingHistoryText.notInLibraryTitle, report.notInLibrary, id: "notInLibrary",
-                note: ReadingHistoryText.notInLibraryNote)
+                note: report.notInLibrary.isEmpty ? nil : ReadingHistoryText.notInLibraryNote)
             group(ReadingHistoryText.leftOutTitle, report.notMatched + report.skipped, id: "leftOut")
         }
     }

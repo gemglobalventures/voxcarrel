@@ -16,8 +16,23 @@ public enum ReadingHistoryText {
     public static let notInLibraryNote = "VoxCarrel keeps the books you have. These are left as they are."
     public static let leftOutTitle = "Left out"
     public static let nothingToDo = "Everything in this file is already here."
-    /// Said when the file adds nothing to a book the library has, but speaks of books it does not have.
+    /// Said when the file adds nothing to a book the library has, and has rows that are
+    /// not in the library or are left out.
     public static let nothingToAdd = "Nothing in this file adds to a book you have."
+    public static let noRows = "This file has no rows."
+
+    /// The line said above the review when there is nothing to bring in; nil when there is.
+    public static func nothingToBringIn(_ report: ReadingHistoryReport) -> String? {
+        guard report.changesNothing else { return nil }
+        let others = report.notInLibrary.count + report.notMatched.count + report.skipped.count
+        if others == 0 { return report.nothingNew == 0 ? noRows : nothingToDo }
+        return nothingToAdd
+    }
+
+    /// Whether the review lists its groups: when any of them has a line.
+    public static func showsGroups(_ report: ReadingHistoryReport) -> Bool {
+        !(report.matched.isEmpty && report.notInLibrary.isEmpty && report.notMatched.isEmpty && report.skipped.isEmpty)
+    }
     public static let done = "Brought in. Edit ▸ Undo takes all of it back."
     public static let cancelTitle = "Cancel"
     public static let bringInTitle = "Bring In"
