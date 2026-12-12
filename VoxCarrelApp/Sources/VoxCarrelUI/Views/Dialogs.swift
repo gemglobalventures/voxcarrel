@@ -129,6 +129,9 @@ struct Dialogs: ViewModifier {
                 case .readingHistory(let shown):
                     ReadingHistorySheet(session: shown.state)
                         .modifier(Questions(isActive: true))
+                case .libraryCard(let shown):
+                    LibraryCardSheet(session: shown.state)
+                        .modifier(Questions(isActive: true))
                 case .extension(let shown):
                     // The view is the extension's own. The model keeps no sheet that
                     // has none, so there is one.

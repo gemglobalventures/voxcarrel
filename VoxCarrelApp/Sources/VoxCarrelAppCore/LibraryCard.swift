@@ -68,8 +68,8 @@ public struct LibraryCardContent: Equatable, Sendable {
     public var more: String?
     public var box: [BoxLine]
     public var bars: [Bar]
-    /// "42 READ" or "EST. 2026".
-    public var stamp: String
+    /// "42 READ" or "EST. 2026"; nil when there is no year to state, and the card has no stamp.
+    public var stamp: String?
 
     /// The key in `Choices.hidden` that leaves out the list of titles.
     public static let titlesKey = "titles"
@@ -173,11 +173,13 @@ public struct LibraryCardContent: Equatable, Sendable {
         add("HOURS", whole(figures.hours))
         add("UNREAD", figures.unread)
 
-        let bars = figures.byGenre.prefix(6).map { Bar(label: String($0.name.prefix(3)).uppercased(), value: $0.books) }
+        let bars = figures.byGenre.prefix(6).map {
+            Bar(label: String($0.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(3)).uppercased(), value: $0.books)
+        }
 
         return LibraryCardContent(
             kind: .library, title: "LIBRARY CARD · MY LIBRARY", coverBookIds: covers, rows: rows, more: nil,
-            box: box, bars: Array(bars), stamp: figures.since.map { "EST. \($0)" } ?? "")
+            box: box, bars: Array(bars), stamp: figures.since.map { "EST. \($0)" })
     }
 
     /// Whether the year has too few readings to make much of a card: fewer than five.

@@ -17,6 +17,7 @@ struct StatisticsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if stats.isLoaded {
+                    cardButton
                     offer
                     readingSection
                     librarySection
@@ -28,6 +29,15 @@ struct StatisticsView: View {
         }
         .task { await stats.reload() }
         .accessibilityIdentifier("statistics.page")
+    }
+
+    /// The card of the year shown, or of the library when it is all time or nothing is read.
+    private var cardButton: some View {
+        Button(LibraryCardText.menuTitle) {
+            Task { await model.beginLibraryCard(showing: stats.year.map { .year($0) } ?? .library) }
+        }
+        .disabled(!model.canMakeLibraryCard)
+        .accessibilityIdentifier("statistics.libraryCard")
     }
 
     // MARK: Crowded days

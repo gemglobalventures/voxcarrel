@@ -249,6 +249,9 @@ private struct ImportCommand: View {
                 .accessibilityIdentifier("menu.library.readingHistory")
         }
         .accessibilityIdentifier("menu.file.importFrom")
+        Button(LibraryCardText.menuTitle) { Task { await model.beginLibraryCard() } }
+            .disabled(!model.canMakeLibraryCard)
+            .accessibilityIdentifier("menu.file.libraryCard")
         // The selected arrivals, or all of them when none is selected.
         Button("Review Inbox…") {
             Task { await model.reviewInbox() }

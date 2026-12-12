@@ -358,6 +358,7 @@ public final class AppModel {
         // The Statistics page was of the library shown before.
         statisticsPick = nil
         statistics.reset()
+        libraryCard = nil
         worker = nil
         libraryIsAway = false
         catalogueIsOnMac = false
@@ -1852,6 +1853,8 @@ public final class AppModel {
     public internal(set) var hardcoverSync: HardcoverSyncSession?
     /// The sheet that brings in a Goodreads or StoryGraph export, while it is up.
     public internal(set) var readingHistory: ReadingHistorySession?
+    /// The sheet that makes a library card, while it is up.
+    public internal(set) var libraryCard: LibraryCardSession?
     /// The look for covers of the list shown (Read, Not Owned or Wish List), once begun.
     public internal(set) var findCovers: FindCoversSession?
     /// The books the owner has ticked to be kept in step, as the catalogue has them.

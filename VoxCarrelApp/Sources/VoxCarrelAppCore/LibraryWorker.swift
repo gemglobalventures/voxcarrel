@@ -253,6 +253,14 @@ public actor LibraryWorker {
         }
     }
 
+    /// The stored covers of these books, as the bytes of their pictures. A book with no
+    /// stored cover is not in it.
+    public func coverData(for ids: [Int64]) -> [Int64: Data] {
+        var found: [Int64: Data] = [:]
+        for id in ids { if let cover = service.covers.image(for: id) { found[id] = cover.data } }
+        return found
+    }
+
     /// Marks readings as having no known date, or puts their dates back.
     public func setDateUnknown(_ unknown: Bool, forReadings ids: [Int64], restoring dates: [Int64: Date]) throws {
         try store.setDateUnknown(unknown, forReadings: ids, restoring: dates)

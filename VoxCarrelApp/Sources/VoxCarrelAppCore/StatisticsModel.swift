@@ -155,6 +155,10 @@ public final class StatisticsModel {
             .filter { !done.contains(dayKey($0.day)) }
     }
 
+    /// What the figures were worked out from, for the library card to be made from the
+    /// same read.
+    var source: StatisticsRead { read }
+
     /// The readings of books the library has, leaving out wished ones.
     private var countedReadings: [Reading] {
         read.readings.filter { reading in read.books[reading.bookId].map { $0.notOwned != .wished } ?? false }

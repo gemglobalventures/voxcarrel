@@ -82,6 +82,8 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case hardcoverSync(SheetObject<HardcoverSyncSession>)
     /// Bring In Reading History.
     case readingHistory(SheetObject<ReadingHistorySession>)
+    /// Make a Library Card.
+    case libraryCard(SheetObject<LibraryCardSession>)
     /// Report a Problem.
     case problemReport(ProblemReportDraft)
     /// EX3: a sheet an extension has put up. Each kind of extension sheet is a kind of
@@ -113,6 +115,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .highlightsImport: "highlightsImport"
         case .hardcoverSync: "hardcoverSync"
         case .readingHistory: "readingHistory"
+        case .libraryCard: "libraryCard"
         case .problemReport: "problemReport"
         case .extension(let shown): "extension.\(shown.id)"
         }
@@ -140,7 +143,7 @@ extension AppModel {
     /// add an Audible book), Send to Phone, Merge Books, Manage Genres, the preview of
     /// "Update files…", Fill in Genres, the editor of a smart shelf, Link Audible
     /// Account, Import Audible Library, Import Kindle Library, the highlights of a book,
-    /// the passport of a book, Import Highlights, Bring In Reading History, Report a Problem, and a sheet an extension has put up.
+    /// the passport of a book, Import Highlights, Bring In Reading History, Make a Library Card, Report a Problem, and a sheet an extension has put up.
     ///
     /// PH28: while Send to Phone is open, what it is doing is shown in its own sheet,
     /// which stays up: the progress sheet does not take its place. MG7: the same for
@@ -180,6 +183,7 @@ extension AppModel {
         if let highlightsImport { return .highlightsImport(SheetObject(highlightsImport)) }
         if let hardcoverSync { return .hardcoverSync(SheetObject(hardcoverSync)) }
         if let readingHistory { return .readingHistory(SheetObject(readingHistory)) }
+        if let libraryCard { return .libraryCard(SheetObject(libraryCard)) }
         if let problemReport { return .problemReport(problemReport) }
         if let storedExtensionSheet { return .extension(ExtensionSheetShown(storedExtensionSheet)) }
         return nil

@@ -223,6 +223,25 @@ import VoxCarrelCore
         #expect(Set(few.coverBookIds) == [1, 2])
     }
 
+    @Test func aLibraryWithNoYearToStateHasNoStamp() {
+        var (figures, books) = libraryFixture()
+        figures.since = nil
+        #expect(LibraryCardContent.library(figures: figures, books: books).stamp == nil)
+        figures.since = 2019
+        #expect(LibraryCardContent.library(figures: figures, books: books).stamp == "EST. 2019")
+    }
+
+    @Test func aGenresLettersComeFromItsTrimmedName() {
+        var (_, books) = libraryFixture()
+        for id in books.keys where id % 2 == 0 { books[id]!.genres = ["  Mystery \n"] }
+        let figures = LibraryFigures.make(
+            books: Array(books.values), formats: books.keys.reduce(into: [:]) { $0[$1] = ["m4b"] },
+            calendar: calendar)
+        let card = LibraryCardContent.library(figures: figures, books: books)
+        #expect(card.bars.map(\.label).contains("MYS"))
+        #expect(!card.bars.contains { $0.label.contains(" ") })
+    }
+
     @Test func aThinYear() {
         #expect(LibraryCardContent.yearIsThin(year(count: 4).1))
         #expect(!LibraryCardContent.yearIsThin(year(count: 5).1))
