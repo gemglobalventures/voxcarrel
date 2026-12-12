@@ -432,6 +432,18 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         return first
     }
 
+    /// A book wished for that is being read, or has been read, is read and not owned: its
+    /// wished copies say so. Any other book is left as it is.
+    mutating func readNotWished() {
+        guard notOwned == .wished else { return }
+        externalCopies = externalCopies.map { copy in
+            guard copy.holding == .wished else { return copy }
+            return ExternalCopy(
+                kind: copy.kind, form: copy.form, store: copy.store, placeName: copy.placeName,
+                holding: .readNotOwned, since: copy.since, until: copy.until, asOf: copy.asOf)
+        }
+    }
+
     public func isOwned(on kind: ExternalKind) -> Bool {
         externalCopies.contains { $0.kind == kind }
     }
@@ -472,6 +484,7 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
     /// finish date; finished records the finish date (and a start date if none).
     public mutating func setReadStatus(_ status: ReadStatus, on date: Date = Date()) {
         readStatus = status
+        if status != .unread { readNotWished() }
         switch status {
         case .unread:
             dateStarted = nil

@@ -160,13 +160,15 @@ public enum EditionMatch {
     }
 
     /// Whether a result is the book's own work: its title is the book's, or the book's with
-    /// a subtitle, and it shares an author with the book. A book with no author is matched
-    /// on the very same title alone, and a title that only goes on with more words ("Dune
-    /// Messiah" for "Dune") is another book.
+    /// a subtitle, and it shares an author with the book. A result that names no author is
+    /// not the work of a book that has one: a common title is not enough. A book with no
+    /// author is matched on the very same title alone, and a title that only goes on with
+    /// more words ("Dune Messiah" for "Dune") is another book.
     public static func isSameWork(_ found: BookMetadata, as book: BookMetadata) -> Bool {
         guard !found.title.isBlank, !book.title.isBlank else { return false }
         let relation = titleRelation(found.title, book.title)
         if book.authors.compactMap(\.nonBlank).isEmpty { return relation == .same }
+        guard !found.authors.compactMap(\.nonBlank).isEmpty else { return false }
         return relation != .different && sharesAnAuthor(found, book)
     }
 

@@ -122,6 +122,8 @@ extension LibraryService {
             guard try store.book(id: id) != nil else { continue }
             try store.modifyBook(id: id) { book, fileCount in
                 var copies = book.externalCopies
+                // A book held somewhere is owned: it is no longer only read or wished for.
+                if copy.holding?.notOwned == nil { copies = LibraryStore.withoutNotOwnedCopies(copies) }
                 var mine = copy
                 if let index = copies.firstIndex(where: { $0.identity == copy.identity }) {
                     // A mark that says the copy is wished for or read is not carried over a
@@ -175,53 +177,7 @@ extension LibraryService {
     /// returned. Books flagged as needing attention are never matched. Different first
     /// authors never match without an Audible ID.
     public func existingMatches(for metadata: BookMetadata) throws -> ExistingMatch? {
-        func key(_ text: String?) -> String {
-            (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        }
-        func earliest(_ books: [Book]) -> Book? {
-            books.min { ($0.dateAdded, $0.id ?? .max) < ($1.dateAdded, $1.id ?? .max) }
-        }
-        let books = try store.books(needsAttention: false)
-
-        let asin = key(metadata.asin)
-        if !asin.isEmpty {
-            let sameId = books.filter { book in
-                key(book.asin) == asin
-                    || book.externalCopies.contains { $0.kind == .audible && key($0.itemId) == asin }
-            }
-            if let match = earliest(sameId) { return ExistingMatch(book: match, strength: .audibleID) }
-        }
-
-        // One book only: two books sharing an ISBN are two editions, and no guess is made between them.
-        if let isbn = HardcoverMatching.isbn13(metadata.isbn) {
-            // An ASIN names one product: a book with another ASIN than the details' is another thing.
-            let sameISBN = books.filter { book in
-                guard HardcoverMatching.isbn13(book.isbn) == isbn else { return false }
-                return asin.isEmpty || key(book.asin).isEmpty || key(book.asin) == asin
-            }
-            if sameISBN.count == 1, let match = sameISBN.first { return ExistingMatch(book: match, strength: .isbn) }
-        }
-
-        let title = TitleMatch.parts(metadata.title)
-        guard !title.core.isEmpty else { return nil }
-        let author = KnownNames.authorKey(metadata.authors.first ?? "")
-        var sure: [Book] = []
-        var possible: [Book] = []
-        for book in books {
-            if author.isEmpty {
-                // No author to compare: the same title is worth asking about, no more.
-                if TitleMatch.relation(title, TitleMatch.parts(book.title)) == .same { possible.append(book) }
-                continue
-            }
-            guard KnownNames.authorKey(book.authors.first ?? "") == author else { continue }
-            switch TitleMatch.relation(title, TitleMatch.parts(book.title)) {
-            case .same: sure.append(book)
-            case .sameUpToSubtitle: possible.append(book)
-            case .different: break
-            }
-        }
-        if let match = earliest(sure) { return ExistingMatch(book: match, strength: .sure) }
-        return earliest(possible).map { ExistingMatch(book: $0, strength: .possible) }
+        LibraryMatchIndex(books: try store.books(needsAttention: false)).match(for: metadata)
     }
 
     /// The library book a set of details is, when that is sure enough to join it without
@@ -262,6 +218,10 @@ extension LibraryService {
     /// - Returns: True when the book already had such a copy.
     @discardableResult
     static func give(_ copy: ExternalCopy, to book: inout Book) -> Bool {
+        // A book held somewhere is owned: it is no longer only read or wished for.
+        if copy.holding?.notOwned == nil {
+            book.externalCopies = LibraryStore.withoutNotOwnedCopies(book.externalCopies)
+        }
         var copies = book.externalCopies
         guard let index = copies.firstIndex(where: { $0.identity == copy.identity }) else {
             book.externalCopies.append(copy)
@@ -290,5 +250,117 @@ extension LibraryService {
             let fields = Set(book.appOnlyFields + [.asin])
             book.appOnlyFields = MetadataField.allCases.filter(fields.contains)
         }
+    }
+}
+
+/// The books of a library arranged for `LibraryService.existingMatches(for:)`, so that
+/// many sets of details can be matched against one reading of the library. Each way of
+/// matching is arranged the first time it is needed. Built from the books not flagged
+/// as needing attention; it does not see changes made after it was built.
+final class LibraryMatchIndex {
+    private let books: [Book]
+
+    init(books: [Book]) {
+        self.books = books
+    }
+
+    private static func key(_ text: String?) -> String {
+        (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func earliest(_ books: [Book]) -> Book? {
+        books.min { ($0.dateAdded, $0.id ?? .max) < ($1.dateAdded, $1.id ?? .max) }
+    }
+
+    /// Books by their ASIN and by the item IDs of their Audible copies.
+    private lazy var byAudibleId: [String: [Book]] = {
+        var found: [String: [Book]] = [:]
+        for book in books {
+            var keys: Set<String> = []
+            let own = Self.key(book.asin)
+            if !own.isEmpty { keys.insert(own) }
+            for copy in book.externalCopies where copy.kind == .audible {
+                let id = Self.key(copy.itemId)
+                if !id.isEmpty { keys.insert(id) }
+            }
+            for key in keys { found[key, default: []].append(book) }
+        }
+        return found
+    }()
+
+    private lazy var byISBN: [String: [Book]] = {
+        var found: [String: [Book]] = [:]
+        for book in books { if let isbn = HardcoverMatching.isbn13(book.isbn) { found[isbn, default: []].append(book) } }
+        return found
+    }()
+
+    /// Each book's title as compared, with the key of its first author.
+    private struct Titled {
+        var book: Book
+        var author: String
+        var title: TitleMatch.Parts
+    }
+
+    private lazy var titled: [Titled] = books.map {
+        Titled(book: $0, author: KnownNames.authorKey($0.authors.first ?? ""), title: TitleMatch.parts($0.title))
+    }
+
+    /// Books by the core of their title.
+    private lazy var byCore: [String: [Titled]] = {
+        var found: [String: [Titled]] = [:]
+        for entry in titled where !entry.title.core.isEmpty { found[entry.title.core, default: []].append(entry) }
+        return found
+    }()
+
+    /// Books by the core of what stands before their subtitle.
+    private lazy var byHead: [String: [Titled]] = {
+        var found: [String: [Titled]] = [:]
+        for entry in titled where !entry.title.core.isEmpty {
+            if let head = entry.title.head { found[head, default: []].append(entry) }
+        }
+        return found
+    }()
+
+    /// The books with the same first author and the same title, edition words aside: the
+    /// `.sure` matches of `match(for:)`, all of them.
+    func sameAuthorAndTitle(as metadata: BookMetadata) -> [Book] {
+        let title = TitleMatch.parts(metadata.title)
+        let author = KnownNames.authorKey(metadata.authors.first ?? "")
+        guard !title.core.isEmpty, !author.isEmpty else { return [] }
+        return (byCore[title.core] ?? []).filter { $0.author == author }.map(\.book)
+    }
+
+    /// As `LibraryService.existingMatches(for:)` describes.
+    func match(for metadata: BookMetadata) -> ExistingMatch? {
+        let asin = Self.key(metadata.asin)
+        if !asin.isEmpty, let match = Self.earliest(byAudibleId[asin] ?? []) {
+            return ExistingMatch(book: match, strength: .audibleID)
+        }
+
+        // One book only: two books sharing an ISBN are two editions, and no guess is made between them.
+        if let isbn = HardcoverMatching.isbn13(metadata.isbn) {
+            // An ASIN names one product: a book with another ASIN than the details' is another thing.
+            let sameISBN = (byISBN[isbn] ?? []).filter { book in
+                asin.isEmpty || Self.key(book.asin).isEmpty || Self.key(book.asin) == asin
+            }
+            if sameISBN.count == 1, let match = sameISBN.first { return ExistingMatch(book: match, strength: .isbn) }
+        }
+
+        let title = TitleMatch.parts(metadata.title)
+        guard !title.core.isEmpty else { return nil }
+        let author = KnownNames.authorKey(metadata.authors.first ?? "")
+        let sameCore = byCore[title.core] ?? []
+        if author.isEmpty {
+            // No author to compare: the same title is worth asking about, no more.
+            return Self.earliest(sameCore.map(\.book)).map { ExistingMatch(book: $0, strength: .possible) }
+        }
+        if let match = Self.earliest(sameCore.filter { $0.author == author }.map(\.book)) {
+            return ExistingMatch(book: match, strength: .sure)
+        }
+        // The same up to a subtitle: the details' title before its subtitle is the book's
+        // whole title, or the book's before its subtitle is the details' whole title.
+        let upToSubtitle = (title.head.map { byCore[$0] ?? [] } ?? []) + (byHead[title.core] ?? [])
+        return Self.earliest(upToSubtitle.filter { $0.author == author }.map(\.book))
+            .map { ExistingMatch(book: $0, strength: .possible) }
     }
 }

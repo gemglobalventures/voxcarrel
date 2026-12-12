@@ -752,6 +752,8 @@ public final class LibraryService {
         var membershipsAdded: [LibraryChange.Membership] = []
         /// When true, undo puts back the books' read status and dates as well.
         var restoresReading = false
+        /// Finished lines the operation gives another date, as they were.
+        var readingLinesBefore: [ReadingLineBefore] = []
 
         mutating func add(
             _ write: LibraryChange.BookWrite, snapshot: BookSnapshot, storedCover: CoverChange,
@@ -788,6 +790,7 @@ public final class LibraryService {
                 var snapshot = OperationSnapshot(token: operation.token, books: operation.snapshots)
                 snapshot.merge = operation.merge
                 snapshot.restoresReading = operation.restoresReading
+                snapshot.readingLinesBefore = operation.readingLinesBefore
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }

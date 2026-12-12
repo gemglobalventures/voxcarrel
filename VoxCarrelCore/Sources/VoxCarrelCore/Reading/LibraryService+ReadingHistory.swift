@@ -44,6 +44,12 @@ extension LibraryService {
     /// of unknown date only when the book has no reading at all. So the same file can be
     /// brought in again and changes nothing the second time.
     ///
+    /// A dated reading of the export takes the place of a reading the book has whose date
+    /// is not known, or that is on a crowded day (`CrowdedDays.find`, over the library's
+    /// readings before the import), one for one: that day was most likely not the day it
+    /// was read. Undo puts back the date and the basis it had. Any other reading on another
+    /// day stays, and the export's is added beside it: the review says so.
+    ///
     /// A row is matched as the list import matches (`existingMatches(for:)`), and left out
     /// when its title and author fit more than one book with no ISBN to settle it, or fit
     /// a book only loosely. Rows for one book are taken together.
@@ -64,12 +70,20 @@ extension LibraryService {
         var plans: [HistoryPlan] = []
         var planOfBook: [Int64: Int] = [:]
         var planOfNewBook: [String: Int] = [:]
-        let books = try store.books(needsAttention: false)
+        // The library is read once, and every row is matched against that reading.
+        let index = LibraryMatchIndex(books: try store.books(needsAttention: false))
+        let readings = try store.allReadings()
+        let readingsOfBook = Dictionary(grouping: readings, by: \.bookId)
+        let crowded = Set(CrowdedDays.find(in: readings).flatMap(\.readingIds))
 
         for item in items {
             let line = ReadingHistoryReport.Line(title: item.title, authors: item.authors, note: "")
             if item.shelf == .didNotFinish {
                 report.skipped.append(with(line) { $0.note = "Did not finish" })
+                continue
+            }
+            if item.shelf == .unknown {
+                report.skipped.append(with(line) { $0.note = "On a shelf VoxCarrel does not know" })
                 continue
             }
             var metadata = BookMetadata(title: item.title, authors: item.authors)
@@ -78,26 +92,29 @@ extension LibraryService {
             metadata.seriesNumber = item.seriesNumber
             metadata.pageCount = item.pageCount
 
-            let index: Int
+            let planIndex: Int
             // A row that brings a book in is never one that changes nothing.
             var bringsItIn = false
-            switch try historyMatch(for: metadata, among: books) {
+            switch historyMatch(for: metadata, in: index) {
             case .unsure(let note):
                 report.notMatched.append(with(line) { $0.note = note })
                 continue
             case .book(let book):
                 guard let id = book.id else { continue }
                 if let known = planOfBook[id] {
-                    index = known
+                    planIndex = known
                 } else {
-                    plans.append(HistoryPlan(existing: book, readings: try store.readings(forBook: id)))
-                    index = plans.count - 1
-                    planOfBook[id] = index
+                    let own = readingsOfBook[id] ?? []
+                    plans.append(HistoryPlan(
+                        existing: book, readings: own,
+                        replaceable: own.filter { $0.finished == nil || crowded.contains($0.id) }.map(\.id)))
+                    planIndex = plans.count - 1
+                    planOfBook[id] = planIndex
                 }
             case .none:
                 let key = Self.newBookKey(metadata)
                 if let known = planOfNewBook[key] {
-                    index = known
+                    planIndex = known
                 } else {
                     var book = Book(metadata: metadata, folderPath: nil, needsAttention: false, dateAdded: now)
                     let holding: Holding = item.shelf == .wanted ? .wished : .readNotOwned
@@ -105,12 +122,12 @@ extension LibraryService {
                         ExternalCopy(kind: .other, form: item.form ?? .ebook, placeName: source.rawValue, holding: holding)
                     ]
                     plans.append(HistoryPlan(new: book, line: line))
-                    index = plans.count - 1
-                    planOfNewBook[key] = index
+                    planIndex = plans.count - 1
+                    planOfNewBook[key] = planIndex
                     bringsItIn = true
                 }
             }
-            if !plans[index].take(item, list: source.rawValue), !bringsItIn { report.nothingNew += 1 }
+            if !plans[planIndex].take(item, list: source.rawValue), !bringsItIn { report.nothingNew += 1 }
         }
         for row in unreadable {
             report.skipped.append(.init(title: "Row \(row)", authors: [], note: "Could not be read"))
@@ -144,6 +161,10 @@ extension LibraryService {
             write.restoresFileIds = true
             // A started line is written as `apply` writes it, only when there is a date for it.
             write.readings = plan.readings.isEmpty && plan.startedOn != nil ? nil : plan.readings
+            for reading in plan.readings {
+                guard let id = reading.replacing, let line = try store.finishedLine(id) else { continue }
+                operation.readingLinesBefore.append(ReadingLineBefore(line))
+            }
             operation.add(
                 write,
                 snapshot: BookSnapshot(
@@ -163,18 +184,13 @@ extension LibraryService {
 
     /// The book a row is, by `existingMatches(for:)`; unsure when its title and first author
     /// fit more than one book, or fit one only up to a subtitle.
-    private func historyMatch(for metadata: BookMetadata, among books: [Book]) throws -> HistoryMatch {
-        guard let match = try existingMatches(for: metadata) else { return .none }
+    private func historyMatch(for metadata: BookMetadata, in index: LibraryMatchIndex) -> HistoryMatch {
+        guard let match = index.match(for: metadata) else { return .none }
         switch match.strength {
         case .audibleID, .isbn:
             return .book(match.book)
         case .sure:
-            let title = TitleMatch.parts(metadata.title)
-            let author = KnownNames.authorKey(metadata.authors.first ?? "")
-            let fitting = books.filter {
-                KnownNames.authorKey($0.authors.first ?? "") == author
-                    && TitleMatch.relation(title, TitleMatch.parts($0.title)) == .same
-            }
+            let fitting = index.sameAuthorAndTitle(as: metadata)
             return fitting.count > 1 ? .unsure("Fits more than one book") : .book(match.book)
         case .possible:
             return .unsure("Close to a book you have, but not surely the same")
@@ -189,13 +205,24 @@ extension LibraryService {
 
 /// What one book is to gain from the rows that are about it.
 private struct HistoryPlan {
+    /// One reading of the book, one it has or one to be added.
+    struct Day {
+        /// The id of a reading the book has; nil for one to be added.
+        var readingId: Int64?
+        /// The day it was finished; nil when not known.
+        var day: Date?
+    }
+
     /// The book as it will be.
     var book: Book
     /// The book as it is, or nil for one that comes in.
     let before: Book?
     var line: ReadingHistoryReport.Line
-    /// The days of its readings, those it has and those to be added; nil for an unknown day.
-    var days: [Date?]
+    /// Its readings, those it has (with any new date) and those to be added.
+    var days: [Day]
+    /// The readings it has whose day may be taken by the export's: of unknown date, or on
+    /// a crowded day. In the order the book has them.
+    var replaceable: [Int64]
     var readings: [PlannedReading] = []
     /// The day it was started, when a row gave it and that made it a book being read.
     var startedOn: Date?
@@ -203,11 +230,12 @@ private struct HistoryPlan {
     var gainedPages = false
     var startedReading = false
 
-    init(existing book: Book, readings: [Reading]) {
+    init(existing book: Book, readings: [Reading], replaceable: [Int64]) {
         self.book = book
         before = book
         line = .init(title: book.title, authors: book.authors, note: "")
-        days = readings.map(\.finished)
+        days = readings.map { Day(readingId: $0.id, day: $0.finished) }
+        self.replaceable = replaceable
     }
 
     init(new book: Book, line: ReadingHistoryReport.Line) {
@@ -215,14 +243,30 @@ private struct HistoryPlan {
         before = nil
         self.line = line
         days = []
+        replaceable = []
     }
 
     var changed: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
 
+    /// The readings added, not counting those that give a reading the book has its date.
+    private var added: Int { readings.filter { $0.replacing == nil }.count }
+    private var redated: Int { readings.count - added }
+    /// Whether the book keeps a reading of its own that the import leaves as it is.
+    private var keepsOne: Bool {
+        days.contains { day in day.readingId.map { id in !readings.contains { $0.replacing == id } } ?? false }
+    }
+
     /// What happens to it, in a few words.
     var note: String {
         var parts: [String] = []
-        if !readings.isEmpty { parts.append(readings.count == 1 ? "a reading" : "\(readings.count) readings") }
+        if added > 0 {
+            if keepsOne {
+                parts.append(added == 1 ? "a second reading" : "\(added) more readings")
+            } else {
+                parts.append(added == 1 ? "a reading" : "\(added) readings")
+            }
+        }
+        if redated > 0 { parts.append(redated == 1 ? "the date of a reading" : "the dates of \(redated) readings") }
         if startedReading { parts.append("being read") }
         if gainedRating { parts.append("a rating") }
         if gainedPages { parts.append("a page count") }
@@ -242,16 +286,26 @@ private struct HistoryPlan {
         case .read:
             let calendar = Calendar.current
             let hadReadings = !days.isEmpty
-            for day in item.readOn
-            where !days.contains(where: { $0.map { calendar.isDate($0, inSameDayAs: day) } ?? false }) {
-                readings.append(PlannedReading(finished: day, basis: .source, list: list))
-                days.append(day)
+            for day in item.readOn {
+                if let same = days.firstIndex(where: { $0.day.map { calendar.isDate($0, inSameDayAs: day) } ?? false }) {
+                    // A reading on that day is there already, and that is its day.
+                    if let id = days[same].readingId { replaceable.removeAll { $0 == id } }
+                    continue
+                }
+                if !replaceable.isEmpty {
+                    let id = replaceable.removeFirst()
+                    readings.append(PlannedReading(finished: day, basis: .source, list: list, replacing: id))
+                    if let at = days.firstIndex(where: { $0.readingId == id }) { days[at].day = day }
+                } else {
+                    readings.append(PlannedReading(finished: day, basis: .source, list: list))
+                    days.append(Day(readingId: nil, day: day))
+                }
             }
             if !hadReadings {
                 let unknown = max(item.timesRead, 1) - item.readOn.count
                 for _ in 0..<max(unknown, 0) {
                     readings.append(PlannedReading(finished: nil, basis: .source, list: list))
-                    days.append(nil)
+                    days.append(Day(readingId: nil, day: nil))
                 }
             }
             if readings.count > was.0 { finish() }
@@ -266,8 +320,8 @@ private struct HistoryPlan {
             } else if book.readStatus == .inProgress, book.dateStarted == nil, let started = item.started {
                 book.dateStarted = started
             }
-            if book.notOwned == .wished { readNotWished() }
-        case .wanted, .didNotFinish:
+            book.readNotWished()
+        case .wanted, .didNotFinish, .unknown:
             return false
         }
         if book.rating == 0, item.rating > 0 {
@@ -285,19 +339,11 @@ private struct HistoryPlan {
     private mutating func finish() {
         // Where the reader is with a book being read again is theirs: it stays.
         if book.readStatus != .inProgress { book.readStatus = .finished }
-        book.dateFinished = ([book.dateFinished] + days).compactMap { $0 }.max()
+        let known = days.compactMap(\.day)
+        // A day another took the place of is not the book's any more.
+        book.dateFinished = redated > 0 ? known.max() ?? book.dateFinished : ([book.dateFinished] + known).compactMap { $0 }.max()
         startedReading = false
-        if book.notOwned == .wished { readNotWished() }
-    }
-
-    /// A book wished for that has been read is read, not owned: its copies say so.
-    private mutating func readNotWished() {
-        book.externalCopies = book.externalCopies.map { copy in
-            guard copy.holding == .wished else { return copy }
-            return ExternalCopy(
-                kind: copy.kind, form: copy.form, store: copy.store, placeName: copy.placeName,
-                holding: .readNotOwned, since: copy.since, until: copy.until, asOf: copy.asOf)
-        }
+        book.readNotWished()
     }
 }
 

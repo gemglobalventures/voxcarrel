@@ -8,11 +8,30 @@ public struct PlannedReading: Sendable {
     public var basis: BookEvent.Basis
     /// Where the date came from ("Goodreads", "StoryGraph").
     public var list: String?
+    /// The id of a finished line of the book that this reading takes the place of: that
+    /// line is given this date, basis and list instead of a new line being written.
+    public var replacing: Int64?
 
-    public init(finished: Date?, basis: BookEvent.Basis, list: String? = nil) {
+    public init(finished: Date?, basis: BookEvent.Basis, list: String? = nil, replacing: Int64? = nil) {
         self.finished = finished
         self.basis = basis
         self.list = list
+        self.replacing = replacing
+    }
+}
+
+/// A finished line as it was before an operation gave it another date: what undo puts back.
+struct ReadingLineBefore: Codable, Equatable, Sendable {
+    var id: Int64
+    var at: Date
+    var basis: String
+    var detail: [String: String]
+
+    init(_ line: BookEvent) {
+        id = line.id ?? 0
+        at = line.at
+        basis = line.basis.rawValue
+        detail = line.detail
     }
 }
 
@@ -38,6 +57,8 @@ public struct LibraryChange: Sendable {
 
     public var writes: [BookWrite] = []
     public var deletedBookIds: [Int64] = []
+    /// For undo: finished lines to be given back the date, basis and detail they had.
+    var readingLinesPutBack: [ReadingLineBefore] = []
     /// When set, this batch is added to the journal as its newest: the one Undo
     /// reverses next. The journal keeps the newest `LibraryStore.journalLimit` batches.
     public var batch: Batch?
@@ -153,6 +174,9 @@ extension LibraryStore {
             if undoes, let undone = try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM operationBatch") {
                 try db.execute(sql: "DELETE FROM bookEvent WHERE batchId = ?", arguments: [undone])
             }
+            for line in change.readingLinesPutBack {
+                try Self.rewriteLine(id: line.id, at: line.at, basis: line.basis, detail: line.detail, in: db)
+            }
             for restored in change.restoredBooks {
                 var book = restored.book
                 try book.insert(db)
@@ -222,13 +246,20 @@ extension LibraryStore {
                         before, book, formsBefore: formsBefore, formsAfter: BookEvent.forms(of: write.files), at: now)
                     if let readings = write.readings, let id = book.id {
                         lines.removeAll { $0.kind == .started || $0.kind == .finished }
-                        lines += readings.map { reading in
+                        for reading in readings {
                             var detail: [String: String] = [:]
                             if reading.finished == nil { detail[BookEvent.dateUnknownKey] = "1" }
                             if let list = reading.list { detail[BookEvent.listKey] = list }
-                            return BookEvent(
+                            if let replaced = reading.replacing {
+                                // The line keeps its place in the history and its batch: only its date changes.
+                                try Self.rewriteLine(
+                                    id: replaced, at: reading.finished ?? now, basis: reading.basis.rawValue,
+                                    detail: detail, in: db)
+                                continue
+                            }
+                            lines.append(BookEvent(
                                 bookId: id, title: book.title, authors: book.authors, kind: .finished,
-                                at: reading.finished ?? now, basis: reading.basis, detail: detail)
+                                at: reading.finished ?? now, basis: reading.basis, detail: detail))
                         }
                     }
                     events += lines

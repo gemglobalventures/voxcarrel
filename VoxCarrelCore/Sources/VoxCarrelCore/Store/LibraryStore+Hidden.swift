@@ -21,6 +21,12 @@ public enum BookScope {
         try $visibleOnly.withValue(true, operation: body)
     }
 
+    /// Runs `body` seeing only the books a person's lists show: those that are not hidden
+    /// and are owned. Books read and not owned, and books wished for, are left out.
+    public static func shown<T>(_ body: () throws -> T) rethrows -> T {
+        try $visibleOnly.withValue(true) { try $withNotOwned.withValue(false, operation: body) }
+    }
+
     /// What has been read once is kept and given again, for as long as one reading of
     /// the library for showing lasts: a sidebar counts the same books a dozen ways.
     /// Only for a stretch in which nothing is written: what is kept is not looked at again.

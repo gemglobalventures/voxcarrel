@@ -301,4 +301,163 @@ import VoxCarrelFixtures
         #expect(try f.store.book(id: id)?.rating == 0)
         #expect(try f.store.files(bookId: id).map(\.id) == ids)
     }
+
+    // MARK: A reading the book has, of unknown date or on a crowded day
+
+    @Test func anUnknownDateTakesTheExportsDate() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert")
+        let unknown = try f.store.addReading(toBook: id, on: nil, basis: .recovered)
+        let report = try bringIn(f, [dune()])
+        #expect(report.matched.first?.note == "Adds the date of a reading and a rating")
+        let readings = try f.store.readings(forBook: id)
+        #expect(readings.count == 1)
+        #expect(readings.first?.id == unknown.id)
+        #expect(readings.first?.finished == day(2026, 1, 12))
+        #expect(readings.first?.basis == .source && readings.first?.list == "Goodreads")
+        #expect(try f.store.book(id: id)?.dateFinished == day(2026, 1, 12))
+        // And a second time changes nothing.
+        #expect(try bringIn(f, [dune()]).changesNothing)
+        #expect(try f.store.readings(forBook: id).count == 1)
+    }
+
+    /// Six books marked finished on one day, as a person does who marks a shelf read in one go.
+    private func crowdedShelf(_ f: F) throws -> [Int64] {
+        try (1...6).map { n in
+            let id = try add(f, "Book \(n)", "Ann Author")
+            try f.store.addReading(toBook: id, on: day(2026, 12, 2), basis: .recovered)
+            return id
+        }
+    }
+
+    private func export(_ n: Int) -> ReadingHistoryItem {
+        ReadingHistoryItem(title: "Book \(n)", authors: ["Ann Author"], shelf: .read, readOn: [day(2020 + n, 3, n)])
+    }
+
+    @Test func aReadingOnACrowdedDayTakesTheExportsDate() throws {
+        let f = try F()
+        let ids = try crowdedShelf(f)
+        try bringIn(f, (1...6).map(export))
+        for (n, id) in zip(1..., ids) {
+            let readings = try f.store.readings(forBook: id)
+            #expect(readings.map(\.finished) == [day(2020 + n, 3, n)])
+            #expect(try f.store.book(id: id)?.dateFinished == day(2020 + n, 3, n))
+        }
+        #expect(try f.store.allReadings().count == 6)
+    }
+
+    @Test func undoPutsBackTheDateAndBasisAReadingHad() throws {
+        let f = try F()
+        let ids = try crowdedShelf(f)
+        let other = try add(f, "Dune", "Frank Herbert")
+        let unknown = try f.store.addReading(toBook: other, on: nil, basis: .byHand)
+        let linesBefore = try (ids + [other]).map { try f.store.events(forBook: $0) }
+        let booksBefore = try (ids + [other]).map { try f.store.book(id: $0) }
+        try bringIn(f, (1...6).map(export) + [dune()])
+        #expect(try f.store.readings(forBook: other).first?.finished == day(2026, 1, 12))
+        try f.service.undoLast()
+        #expect(try (ids + [other]).map { try f.store.events(forBook: $0) } == linesBefore)
+        #expect(try (ids + [other]).map { try f.store.book(id: $0) } == booksBefore)
+        let back = try #require(try f.store.readings(forBook: other).first)
+        #expect(back.id == unknown.id && back.finished == nil && back.basis == .byHand)
+        #expect(try f.store.readings(forBook: ids[0]).first?.basis == .recovered)
+    }
+
+    @Test func aLoneReadingOnAnotherDayStaysAndASecondIsAdded() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert")
+        let mine = try f.store.addReading(toBook: id, on: day(2025, 7, 1), basis: .recovered)
+        let report = try bringIn(f, [dune(rating: 0)])
+        #expect(report.matched.first?.note == "Adds a second reading")
+        let readings = try f.store.readings(forBook: id)
+        #expect(readings.map(\.finished) == [day(2025, 7, 1), day(2026, 1, 12)])
+        #expect(readings.first == mine)
+    }
+
+    @Test func aReadingOnTheSameCrowdedDayIsNeitherAddedNorMoved() throws {
+        let f = try F()
+        let ids = try crowdedShelf(f)
+        let item = ReadingHistoryItem(
+            title: "Book 1", authors: ["Ann Author"], shelf: .read, readOn: [day(2026, 12, 2), day(2019, 5, 5)])
+        try bringIn(f, [item])
+        // The crowded day is that book's own; the other day of the export is a reading of its own.
+        #expect(try f.store.readings(forBook: ids[0]).map(\.finished) == [day(2019, 5, 5), day(2026, 12, 2)])
+    }
+
+    // MARK: Rows on a shelf of the person's own
+
+    @Test func aRowOnAShelfOfThePersonsOwnIsLeftOutByTitle() throws {
+        let text = """
+            Book Id,Title,Author,Exclusive Shelf,Date Read
+            1,Kim,Rudyard Kipling,favourites-2024,2024/01/01
+            2,Dune,Frank Herbert,read,2026/01/12
+            """
+        let read = try ReadingHistoryFile.items(in: Data(text.utf8))
+        #expect(read.unreadable.isEmpty)
+        #expect(read.items.map(\.shelf) == [.unknown, .read])
+        let f = try F()
+        let report = try f.service.bringInReadingHistory(read.items, from: read.source, apply: true)
+        #expect(report.skipped == [.init(title: "Kim", authors: ["Rudyard Kipling"], note: "On a shelf VoxCarrel does not know")])
+        #expect(try f.store.books().map(\.title) == ["Dune"])
+    }
+
+    // MARK: Undo after the book has come to be owned
+
+    @Test func undoKeepsABookThatHasSinceBeenBought() throws {
+        let f = try F()
+        try bringIn(f, [dune(), ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .wanted)])
+        let books = try f.store.books()
+        let dune = try #require(books.first { $0.title == "Dune" }?.id)
+        let kim = try #require(books.first { $0.title == "Kim" }?.id)
+        try f.service.hold(ExternalCopy(kind: .audible, form: .audio, holding: .purchased), for: [dune])
+        try f.service.undoLast()
+        #expect(try f.store.book(id: kim) == nil)
+        let kept = try #require(try f.store.book(id: dune))
+        #expect(kept.notOwned == nil)
+        #expect(kept.externalCopies.map(\.kind) == [.audible])
+        #expect(kept.readStatus == .unread && kept.dateFinished == nil && kept.rating == 0)
+        #expect(try f.store.readings(forBook: dune).isEmpty)
+        #expect(try shown { try f.store.books() }.map(\.id) == [dune])
+    }
+
+    // MARK: A large library
+
+    @Test func aLargeLibraryIsMatchedQuickly() throws {
+        let f = try F()
+        try f.store.dbQueue.write { db in
+            for n in 0..<10_000 {
+                var meta = F.meta("Title Number \(n)", "Author \(n % 900)")
+                if n % 4 == 0 { meta.isbn = String(format: "978%010d", n) }
+                var book = Book(metadata: meta, folderPath: nil, needsAttention: false)
+                book.externalCopies = [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)]
+                try book.insert(db)
+            }
+        }
+        let items = (0..<1_000).map { n -> ReadingHistoryItem in
+            switch n % 4 {
+            case 0:
+                // By ISBN, under another spelling of the title.
+                return ReadingHistoryItem(
+                    title: "Another Title \(n)", authors: ["Someone"], isbn: String(format: "978%010d", n * 8),
+                    shelf: .read, readOn: [day(2025, 1, 1 + n % 28)], rating: 4)
+            case 1, 2:
+                return ReadingHistoryItem(
+                    title: "Title Number \(n * 9)", authors: ["Author \(n * 9 % 900)"], shelf: .read,
+                    readOn: [day(2024, 1 + n % 12, 1 + n % 28)])
+            default:
+                return ReadingHistoryItem(title: "A New Book \(n)", authors: ["New Author"], shelf: .wanted)
+            }
+        }
+        let clock = ContinuousClock()
+        var planned = ReadingHistoryReport()
+        let plan = try clock.measure { planned = try bringIn(f, items, apply: false) }
+        #expect(planned.matched.count == 750)
+        #expect(planned.newWished.count == 250)
+        var applied = ReadingHistoryReport()
+        let apply = try clock.measure { applied = try bringIn(f, items, apply: true) }
+        #expect(applied == planned)
+        print("Reading history, 10,000 books and 1,000 rows: plan \(plan), apply \(apply)")
+        #expect(plan < .seconds(5))
+        #expect(apply < .seconds(5))
+    }
 }

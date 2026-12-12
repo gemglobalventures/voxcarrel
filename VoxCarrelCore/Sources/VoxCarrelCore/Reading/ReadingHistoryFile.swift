@@ -2,7 +2,9 @@ import Foundation
 
 /// One book of a reading history exported from Goodreads or StoryGraph.
 public struct ReadingHistoryItem: Equatable, Sendable {
-    public enum Shelf: Sendable { case read, reading, wanted, didNotFinish }
+    /// `unknown` is a shelf of the person's own making, which says nothing VoxCarrel
+    /// can use: such a row is listed as left out.
+    public enum Shelf: Sendable { case read, reading, wanted, didNotFinish, unknown }
 
     public var title: String
     public var authors: [String]
@@ -110,7 +112,8 @@ public enum ReadingHistoryFile {
     }
 
     /// The books of the export, and the 1-based numbers of the rows (not counting the
-    /// headings) that could not be read: no title, or a shelf not known.
+    /// headings) that could not be read: no title, or no shelf. A row with a title on a
+    /// shelf not known is an item on the shelf `unknown`.
     public static func items(in data: Data) throws -> (source: Source, items: [ReadingHistoryItem], unreadable: [Int]) {
         guard let text = text(data) else { throw Problem.notAList }
         var rows = HeldListFile.rows(of: text)
@@ -134,10 +137,11 @@ public enum ReadingHistoryFile {
                 let text = row[index].trimmingCharacters(in: .whitespacesAndNewlines)
                 return text.isEmpty ? nil : text
             }
-            guard var name = cell(title), let kind = cell(shelf).flatMap({ columns.shelves[$0.lowercased()] }) else {
+            guard var name = cell(title), let shelfName = cell(shelf) else {
                 unreadable.append(offset + 1)
                 continue
             }
+            let kind = columns.shelves[shelfName.lowercased()] ?? .unknown
             var inSeries: String?, itsNumber: String?
             if let parted = HeldListFile.seriesInTitle(name) { (name, inSeries, itsNumber) = parted }
             var people = HeldListFile.names(cell(authors))

@@ -250,4 +250,47 @@ import VoxCarrelFixtures
         let checked = try LibraryService.checked(copy)
         #expect(checked.holding == .wished && checked.itemId == Holding.wishListMark)
     }
+
+    @Test func theLaunchCheckOwnsABookAnOlderVersionGaveFiles() throws {
+        let f = try F()
+        let id = try f.importNew([try f.makeM4B("kim.m4b", tags: F.meta("Kim", "An Author"))], F.meta("Kim", "An Author"))
+        let held = ExternalCopy(kind: .audible, form: .audio, holding: .purchased)
+        // As 1.0.2 leaves it: files joined to a wished book, whose copy keeps its mark.
+        let json = #"[{"kind":"other","form":"ebook","placeName":"Goodreads","itemId":"wish-list"}]"#
+        try f.store.dbQueue.write { db in
+            try db.execute(sql: "UPDATE book SET externalCopies = ? WHERE id = ?", arguments: [json, id])
+        }
+        #expect(try f.store.book(id: id)?.notOwned == .wished)
+        _ = try f.service.reconcile()
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.notOwned == nil && book.externalCopies.isEmpty)
+        // A book with files and an owned copy keeps the copy.
+        try f.service.hold(held, for: [id])
+        _ = try f.service.reconcile()
+        #expect(try f.store.book(id: id)?.externalCopies.map(\.kind) == [.audible])
+    }
+
+    @Test func aWishedBookHeldSomewhereLosesItsWishedCopy() throws {
+        let f = try F()
+        let id = try add(f, "Wished", [wished(.wished)])
+        try f.service.hold(ExternalCopy(kind: .audible, form: .audio, holding: .purchased), for: [id])
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.externalCopies.map(\.kind) == [.audible])
+        #expect(book.notOwned == nil)
+        // A not-owned copy given to a book does not take the place of an owned one.
+        try f.service.hold(wished(.readNotOwned), for: [id])
+        #expect(try f.store.book(id: id)?.notOwned == nil)
+    }
+
+    @Test func shownLeavesOutBooksNotOwnedAndHidden() throws {
+        let f = try F()
+        let owned = try add(f, "Owned", [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)])
+        try add(f, "Wished", [wished(.wished)])
+        try add(f, "Read", [wished(.readNotOwned)])
+        let hidden = try add(f, "Hidden", [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)])
+        try f.store.dbQueue.write { db in try db.execute(sql: "UPDATE book SET isHidden = 1 WHERE id = ?", arguments: [hidden]) }
+        #expect(try BookScope.shown { try f.store.books() }.map(\.id) == [owned])
+        #expect(try BookScope.shown { try f.store.bookCount() } == 1)
+        #expect(try f.store.books().count == 4)
+    }
 }

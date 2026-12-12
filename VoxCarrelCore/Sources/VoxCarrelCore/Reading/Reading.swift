@@ -175,22 +175,37 @@ extension LibraryStore {
 
     /// Rewrites the date, basis and detail of one history line.
     private static func rewrite(_ event: BookEvent, in db: Database) throws {
-        let detail = event.detail.isEmpty
-            ? nil : (try? JSONEncoder().encode(event.detail)).map { String(decoding: $0, as: UTF8.self) }
+        guard let id = event.id else { return }
+        try rewriteLine(id: id, at: event.at, basis: event.basis.rawValue, detail: event.detail, in: db)
+    }
+
+    /// Rewrites the date, basis and detail of the finished line with this id; any other
+    /// line is left as it is.
+    static func rewriteLine(id: Int64, at: Date, basis: String, detail: [String: String], in db: Database) throws {
+        let text = detail.isEmpty ? nil : (try? JSONEncoder().encode(detail)).map { String(decoding: $0, as: UTF8.self) }
         try db.execute(
-            sql: "UPDATE bookEvent SET at = ?, basis = ?, detail = ? WHERE id = ?",
-            arguments: [event.at, event.basis.rawValue, detail, event.id])
+            sql: "UPDATE bookEvent SET at = ?, basis = ?, detail = ? WHERE id = ? AND kind = ?",
+            arguments: [at, basis, text, id, BookEventKind.finished.rawValue])
+    }
+
+    /// The finished line with this id, as it is now.
+    func finishedLine(_ id: Int64) throws -> BookEvent? {
+        try dbQueue.read { db in try Self.finishedLine(id, in: db) }
     }
 
     /// Makes the book agree with its readings, without a history line of its own: its date
-    /// is the latest known reading, and it is finished while it has any reading. A book that
-    /// has none is left as it is, but for the date.
+    /// is the latest known reading, and an unread book that has a reading is finished. Where
+    /// the reader is with a book being read again is theirs: it stays in progress. A wished
+    /// book that has a reading is read, not owned. A book that has none is left as it is,
+    /// but for the date.
     private static func settle(bookId: Int64, in db: Database) throws {
         let readings = Reading.ordered(try events(forBook: bookId, in: db), owner: { _ in bookId })
         let latest = readings.compactMap(\.finished).max()
         try Book.filter(key: bookId).updateAll(db, Column("dateFinished").set(to: latest))
-        if !readings.isEmpty {
-            try Book.filter(key: bookId).updateAll(db, Column("readStatus").set(to: ReadStatus.finished.rawValue))
-        }
+        guard !readings.isEmpty, var book = try Book.fetchOne(db, key: bookId) else { return }
+        let before = book
+        if book.readStatus == .unread { book.readStatus = .finished }
+        book.readNotWished()
+        if book != before { try book.update(db) }
     }
 }

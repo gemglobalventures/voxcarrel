@@ -185,4 +185,46 @@ import Testing
         let book = try #require(try f.store.book(id: id))
         #expect(book.readStatus == .finished && book.dateFinished == day(2026, 3, 1))
     }
+
+    @Test func aBookBeingReadAgainStaysInProgressWhenAReadingChanges() throws {
+        let f = try F()
+        let id = try finishedBook(f, on: day(2026, 3, 1))
+        try f.store.setReadStatus(.inProgress, for: [id], on: day(2026, 4, 1))
+        let reading = try #require(try f.store.readings(forBook: id).first)
+        try f.store.changeReading(id: reading.id, to: day(2026, 2, 1))
+        #expect(try f.store.book(id: id)?.readStatus == .inProgress)
+        try f.store.setDateUnknown(true, forReadings: [reading.id])
+        #expect(try f.store.book(id: id)?.readStatus == .inProgress)
+        try f.store.addReading(toBook: id, on: day(2026, 5, 1), basis: .byHand)
+        #expect(try f.store.book(id: id)?.readStatus == .inProgress)
+        try f.store.removeReading(id: reading.id)
+        #expect(try f.store.book(id: id)?.readStatus == .inProgress)
+    }
+
+    private func wishedBook(_ f: F) throws -> Int64 {
+        var book = Book(metadata: BookMetadata(title: "Kim", authors: ["Rudyard Kipling"]))
+        book.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .wished)]
+        return try #require(try f.store.insert(book, files: []).id)
+    }
+
+    @Test func aWishedBookGivenAReadingIsReadNotOwned() throws {
+        let f = try F()
+        let id = try wishedBook(f)
+        try f.store.addReading(toBook: id, on: day(2026, 3, 1), basis: .byHand)
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.notOwned == .readNotOwned)
+        #expect(book.externalCopies.first?.itemId == Holding.readNotOwnedMark)
+        #expect(book.readStatus == .finished)
+    }
+
+    @Test func aWishedBookMarkedReadOrBeingReadIsReadNotOwned() throws {
+        let f = try F()
+        let finished = try wishedBook(f), reading = try wishedBook(f), unread = try wishedBook(f)
+        try f.store.setReadStatus(.finished, for: [finished], on: day(2026, 3, 1))
+        try f.store.setReadStatus(.inProgress, for: [reading], on: day(2026, 3, 1))
+        try f.store.setReadStatus(.unread, for: [unread], on: day(2026, 3, 1))
+        #expect(try f.store.book(id: finished)?.notOwned == .readNotOwned)
+        #expect(try f.store.book(id: reading)?.notOwned == .readNotOwned)
+        #expect(try f.store.book(id: unread)?.notOwned == .wished)
+    }
 }
