@@ -3,6 +3,8 @@ import Foundation
 /// A name with the books behind it: "Mysteries, 9".
 public struct Counted: Equatable, Sendable {
     public var name: String
+    /// In reading figures this counts readings (a re-read counts twice), while `bookIds`
+    /// lists each book once. In library figures it counts books.
     public var books: Int
     /// The books it rests on, each once, in the order they were first met.
     public var bookIds: [Int64]
@@ -77,7 +79,9 @@ public struct ReadingFigures: Equatable, Sendable {
     public var byAuthor: [Counted] = []
     public var byNarrator: [Counted] = []
     public var byForm: [Counted] = []
-    /// The books with the longest and the shortest reading, by hours and then by pages.
+    /// The books with the longest and the shortest reading: among the books measured in
+    /// hours when any reading is, else among those measured in pages. `shortest` is nil
+    /// when it would be the same book as `longest`.
     public var longest: Int64?
     public var shortest: Int64?
     /// The rated books, the highest rating first and the latest finished first among those.
@@ -91,6 +95,7 @@ public struct ReadingFigures: Equatable, Sendable {
 
     public static let audiobookForm = "Audiobook"
     public static let ebookForm = "Ebook"
+    public static let comicForm = "Comic"
 
     /// The figures for `year`, or for all time when it is nil.
     ///
@@ -98,9 +103,10 @@ public struct ReadingFigures: Equatable, Sendable {
     /// A reading with no known date counts in all time only. `Book` does not say which
     /// files it has, so `audioBookIds` names the books with an audio file; a book whose
     /// copies hold an audio form counts as audio as well. A book with no audio is an
-    /// ebook here: the form of a comic is not told apart.
+    /// ebook here, unless `comicBookIds` names it a comic. A comic counts as pages, never hours.
     public static func make(
         year: Int?, readings: [Reading], books: [Int64: Book], audioBookIds: Set<Int64>,
+        comicBookIds: Set<Int64>,
         calendar: Calendar = .current
     ) -> ReadingFigures {
         var figures = ReadingFigures(year: year)
@@ -112,9 +118,14 @@ public struct ReadingFigures: Equatable, Sendable {
         var forms: [String: Counted.Tally] = [:]
         var perYear: [Int: Int] = [:]
         var seen: Set<Int64> = []
-        var longest: (key: (Double, Double), id: Int64)?
-        var shortest: (key: (Double, Double), id: Int64)?
+        var hourLengths: [(length: Double, id: Int64)] = []
+        var pageLengths: [(length: Double, id: Int64)] = []
         var rated: [(rating: Int, finished: Date?, readingId: Int64, bookId: Int64)] = []
+
+        func distinct(_ names: [String]) -> [String] {
+            var listed: Set<String> = []
+            return names.filter { listed.insert($0).inserted }
+        }
 
         func add(_ name: String, _ id: Int64, to groups: inout [String: Counted.Tally]) {
             groups[name, default: Counted.Tally()].add(id)
@@ -139,25 +150,21 @@ public struct ReadingFigures: Equatable, Sendable {
             if let month, year != nil { figures.byMonth[month - 1] += 1 }
 
             let isAudio = audioBookIds.contains(id) || book.externalCopies.contains { $0.form == .audio }
-            var key: (Double, Double)?
-            if isAudio, let seconds = book.durationSeconds {
+            let isComic = !isAudio && comicBookIds.contains(id)
+            if isAudio, !isComic, let seconds = book.durationSeconds {
                 figures.hours.total += seconds / 3600
                 figures.hours.fromBooks += 1
-                key = (seconds / 3600, 0)
+                hourLengths.append((seconds / 3600, id))
             } else if let count = book.pageCount {
                 figures.pages.total += Double(count)
                 figures.pages.fromBooks += 1
-                key = (0, Double(count))
-            }
-            if let key {
-                if longest == nil || key > longest!.key { longest = (key, id) }
-                if shortest == nil || key < shortest!.key { shortest = (key, id) }
+                pageLengths.append((Double(count), id))
             }
 
             if let genre = book.genres.first { add(genre, id, to: &genres) }
-            for author in book.authors { add(author, id, to: &authors) }
-            for narrator in book.narrators { add(narrator, id, to: &narrators) }
-            add(isAudio ? audiobookForm : ebookForm, id, to: &forms)
+            for author in distinct(book.authors) { add(author, id, to: &authors) }
+            for narrator in distinct(book.narrators) { add(narrator, id, to: &narrators) }
+            add(isAudio ? audiobookForm : isComic ? comicForm : ebookForm, id, to: &forms)
             if book.rating == 5 { figures.fiveStar += 1 }
             if book.rating > 0 { rated.append((book.rating, reading.finished, reading.id, id)) }
             seen.insert(id)
@@ -168,8 +175,13 @@ public struct ReadingFigures: Equatable, Sendable {
         figures.byAuthor = Counted.ranked(authors)
         figures.byNarrator = Counted.ranked(narrators)
         figures.byForm = Counted.ranked(forms)
-        figures.longest = longest?.id
-        figures.shortest = shortest?.id
+        let lengths = hourLengths.isEmpty ? pageLengths : hourLengths
+        if let top = lengths.max(by: { $0.length < $1.length }) {
+            figures.longest = top.id
+            if let bottom = lengths.min(by: { $0.length < $1.length }), bottom.id != top.id {
+                figures.shortest = bottom.id
+            }
+        }
         rated.sort {
             if $0.rating != $1.rating { return $0.rating > $1.rating }
             switch ($0.finished, $1.finished) {

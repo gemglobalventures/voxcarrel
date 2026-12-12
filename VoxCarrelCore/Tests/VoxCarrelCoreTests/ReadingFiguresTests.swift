@@ -34,11 +34,11 @@ import Testing
     }
 
     private func make(
-        year: Int?, _ readings: [Reading], _ books: [Book], audio: Set<Int64> = []
+        year: Int?, _ readings: [Reading], _ books: [Book], audio: Set<Int64> = [], comics: Set<Int64> = [], calendar: Calendar? = nil
     ) -> ReadingFigures {
         ReadingFigures.make(
             year: year, readings: readings, books: Dictionary(uniqueKeysWithValues: books.map { ($0.id!, $0) }),
-            audioBookIds: audio, calendar: calendar)
+            audioBookIds: audio, comicBookIds: comics, calendar: calendar ?? self.calendar)
     }
 
     @Test func aYearCountsItsOwnReadings() {
@@ -141,12 +141,57 @@ import Testing
         #expect(figures.fiveStar == 2)
     }
 
-    @Test func longestAndShortestGoByHoursThenPages() {
+    @Test func longestAndShortestAreChosenAmongHourMeasuredBooksFirst() {
         let books = [book(1, hours: 10), book(2, hours: 2), book(3, pages: 400)]
         let readings = (1...3).map { reading(Int64($0), book: Int64($0), day(2026, $0, 1)) }
         let figures = make(year: 2026, readings, books, audio: [1, 2])
         #expect(figures.longest == 1)
-        #expect(figures.shortest == 3)
+        #expect(figures.shortest == 2)
+        let pagesOnly = make(year: 2026, [readings[2], readings[0]], [books[2], book(1, pages: 90)])
+        #expect(pagesOnly.longest == 3)
+        #expect(pagesOnly.shortest == 1)
+    }
+
+    @Test func shortestIsNilWhenItWouldBeTheLongest() {
+        let figures = make(year: 2026, [reading(1, book: 1, day(2026, 1, 5))], [book(1, pages: 90)])
+        #expect(figures.longest == 1)
+        #expect(figures.shortest == nil)
+    }
+
+    @Test func aComicIsItsOwnFormAndCountsPages() {
+        let books = [book(1, hours: 5, pages: 32), book(2, pages: 200)]
+        let readings = [reading(1, book: 1, day(2026, 1, 5)), reading(2, book: 2, day(2026, 2, 5))]
+        let figures = make(year: 2026, readings, books, comics: [1])
+        #expect(figures.hours.total == 0)
+        #expect(figures.pages.total == 232)
+        #expect(figures.byForm.map(\.name) == ["Comic", "Ebook"])
+    }
+
+    @Test func anAuthorListedTwiceCountsOncePerReading() {
+        var twice = book(1, authors: ["Ann", "Ann", "Bo"])
+        twice.narrators = ["Nina", "Nina"]
+        let readings = [reading(1, book: 1, day(2026, 1, 5)), reading(2, book: 1, day(2026, 6, 5))]
+        let figures = make(year: 2026, readings, [twice])
+        #expect(figures.byAuthor.map(\.books) == [2, 2])
+        #expect(figures.byAuthor.map(\.name) == ["Ann", "Bo"])
+        #expect(figures.byNarrator.first?.books == 2)
+    }
+
+    @Test func aReadingNearNewYearLandsInItsOwnYearInAnyTimeZone() {
+        var auckland = Calendar(identifier: .gregorian)
+        auckland.timeZone = TimeZone(identifier: "Pacific/Auckland")!
+        let noon = { (y: Int, m: Int, d: Int) in
+            auckland.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
+        }
+        let readings = [reading(1, book: 1, noon(2025, 12, 31)), reading(2, book: 1, noon(2026, 1, 1))]
+        let books = [book(1)]
+        let last = make(year: 2025, readings, books, calendar: auckland)
+        let next = make(year: 2026, readings, books, calendar: auckland)
+        #expect(last.readingIds == [1])
+        #expect(last.byMonth[11] == 1)
+        #expect(next.readingIds == [2])
+        #expect(next.byMonth[0] == 1)
+        #expect(ReadingFigures.years(in: readings, calendar: auckland) == [2026, 2025])
     }
 
     @Test func figuresCountByGenreAuthorNarratorAndForm() {
@@ -249,7 +294,7 @@ import Testing
         let clock = ContinuousClock()
         let took = clock.measure {
             let figures = ReadingFigures.make(
-                year: nil, readings: readings, books: books, audioBookIds: audio, calendar: calendar)
+                year: nil, readings: readings, books: books, audioBookIds: audio, comicBookIds: [], calendar: calendar)
             #expect(figures.books == 12_000)
         }
         #expect(took < .milliseconds(500))
