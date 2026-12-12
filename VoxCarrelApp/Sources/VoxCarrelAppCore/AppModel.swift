@@ -355,6 +355,9 @@ public final class AppModel {
         // The genres, and anything open about them, were those of the library shown before.
         closeGenreSheets()
         endFindCovers()
+        // The Statistics page was of the library shown before.
+        statisticsPick = nil
+        statistics.reset()
         worker = nil
         libraryIsAway = false
         catalogueIsOnMac = false
@@ -576,7 +579,6 @@ public final class AppModel {
             // The books of a figure are shown only while there are some to show.
             let newValue = newValue == .statisticsBooks && statisticsPick == nil ? .statistics : newValue
             guard newValue != storedSidebarSelection else { return }
-            if newValue != .statisticsBooks { statisticsPick = nil }
             storedSidebarSelection = newValue
             // A look for covers was for the list that was shown: it ends with it.
             endFindCovers()
@@ -862,6 +864,7 @@ public final class AppModel {
             if !item.showsNoBookRows { highlightCounts = read.highlightCounts }
             // Before the rows: the items are worked out from the rows and what they are of.
             shown = (item, search)
+            if item != .statisticsBooks { statisticsPick = nil }
             rows = storedSort.sorted(fetched, showing: item)
             rowsLoaded = true
             // GS19
@@ -936,6 +939,7 @@ public final class AppModel {
                     shownMissingLinks = read.missingLinks
                     if !item.showsNoBookRows { highlightCounts = read.highlightCounts }
                     shown = (item, search)
+                    if item != .statisticsBooks { statisticsPick = nil }
                     rows = storedSort.sorted(fetched, showing: item)
                     rowsLoaded = true
                     if !(keepEdits && hasUnsavedChanges) {
@@ -1169,7 +1173,7 @@ public final class AppModel {
     /// to what the rows show.
     func cancelPending() {
         if case .browse = pending {
-            storedSidebarSelection = shown.item
+            storedSidebarSelection = shown.item == .statisticsBooks && statisticsPick == nil ? .statistics : shown.item
             storedSearchText = shown.search
             returnSelection = nil
         }

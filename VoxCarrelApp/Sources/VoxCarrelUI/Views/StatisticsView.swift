@@ -47,9 +47,11 @@ struct StatisticsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             .accessibilityIdentifier("statistics.offer")
-        } else if let marked = stats.marked {
+        }
+        // Alongside any offer: the undo stays within reach while other days are pending.
+        if let message = stats.markedMessage {
             HStack {
-                Text(StatisticsText.marked(marked.readingIds.count))
+                Text(message)
                 Button(StatisticsText.putBack) { Task { await stats.putBack() } }
                     .accessibilityIdentifier("statistics.putBack")
             }
@@ -97,22 +99,26 @@ struct StatisticsView: View {
 
     private func tiles(_ figures: ReadingFigures) -> some View {
         HStack(alignment: .top, spacing: 32) {
-            tile("\(figures.books)", figures.books == 1 ? "book" : "books", id: "books", from: nil)
+            tile("\(figures.books)", figures.books == 1 ? "book" : "books", id: "books", from: nil) { stats.showReadings() }
             if figures.hours.total > 0 {
                 tile(
                     Self.number(figures.hours.total), "hours", id: "hours",
-                    from: figures.hours.fromBooks < figures.books ? figures.hours.fromBooks : nil)
+                    from: figures.hours.fromBooks < figures.books ? figures.hours.fromBooks : nil
+                ) { stats.showListened() }
             }
             if figures.pages.total > 0 {
                 tile(
                     Self.number(figures.pages.total), "pages", id: "pages",
-                    from: figures.pages.fromBooks < figures.books ? figures.pages.fromBooks : nil)
+                    from: figures.pages.fromBooks < figures.books ? figures.pages.fromBooks : nil
+                ) { stats.showReadOnThePage() }
             }
         }
     }
 
-    private func tile(_ value: String, _ label: String, id: String, from: Int?) -> some View {
-        Button { stats.showReadings() } label: {
+    private func tile(
+        _ value: String, _ label: String, id: String, from: Int?, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(value).font(.system(size: 40, weight: .semibold)).monospacedDigit()
                 Text(label).foregroundStyle(.secondary)
@@ -253,19 +259,19 @@ struct StatisticsView: View {
     @ViewBuilder private var librarySection: some View {
         let library = stats.library
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your Library").font(.title2.weight(.semibold))
             if library.books > 0 {
+                Text("Your Library").font(.title2.weight(.semibold))
                 HStack(alignment: .top, spacing: 32) {
-                    plain("\(library.books)", library.books == 1 ? "book" : "books")
-                    if library.audiobooks > 0 { plain("\(library.audiobooks)", "audiobooks") }
-                    if library.ebooks > 0 { plain("\(library.ebooks)", "ebooks") }
-                    if library.comics > 0 { plain("\(library.comics)", "comics") }
+                    listed("\(library.books)", library.books == 1 ? "book" : "books", .allBooks)
+                    if library.audiobooks > 0 { listed("\(library.audiobooks)", "audiobooks", .audiobooks) }
+                    if library.ebooks > 0 { listed("\(library.ebooks)", "ebooks", .ebooks) }
+                    if library.comics > 0 { listed("\(library.comics)", "comics", .comics) }
                 }
                 HStack(alignment: .top, spacing: 32) {
                     if library.series > 0 { plain("\(library.series)", "series") }
                     if library.authors > 0 { plain("\(library.authors)", "authors") }
                     if library.hours > 0 { plain(Self.number(library.hours), "hours") }
-                    if library.unread > 0 { plain("\(library.unread)", "unread") }
+                    if library.unread > 0 { listed("\(library.unread)", "unread", .unread) }
                     if let since = library.since { plain(String(since), "since") }
                 }
                 if let id = library.longest { bookRow("Longest", id) }
@@ -306,6 +312,13 @@ struct StatisticsView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    /// A figure of the library that is one of the sidebar's own lists: it opens that list.
+    private func listed(_ value: String, _ label: String, _ item: SidebarItem) -> some View {
+        Button { stats.showList(item) } label: { plain(value, label) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("statistics.library.\(label)")
     }
 
     private func plain(_ value: String, _ label: String) -> some View {

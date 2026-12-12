@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import VoxCarrelCore
+import VoxCarrelFixtures
 
 @testable import VoxCarrelAppCore
 
@@ -168,5 +169,104 @@ import VoxCarrelCore
         let stats = await stats(h)
         #expect(stats.library.books == owned)
         #expect(stats.reading.byAuthor.contains { $0.name == "Wren Halloway" })
+    }
+
+    // MARK: Another library
+
+    /// A second library, with six books each read on one day by a past mark; its folder.
+    private func otherLibrary(on day: Date) throws -> URL {
+        let root = try makeTempDir()
+        let store = try LibraryStore(libraryRoot: root)
+        try store.setKnowsFilesAgain(false)
+        for number in 1...6 {
+            var book = Book(
+                metadata: BookMetadata(title: "Other \(number)", authors: ["Wren Halloway"]), folderPath: nil,
+                needsAttention: false)
+            book.externalCopies = [ExternalCopy(kind: .audible, form: .audio, store: "uk")]
+            let id = try #require(try store.insert(book, files: []).id)
+            try store.addReading(toBook: id, on: day, basis: .recovered)
+        }
+        return root
+    }
+
+    @Test func aNewLibraryHasNothingOfTheLastOne() async throws {
+        let h = try await Harness.demo()
+        let first = noon(2031, 3, 3)
+        let second = noon(2031, 4, 4)
+        let titles = h.model.rows.map(\.book.title)
+        try read(h, Array(titles[0..<6]), on: first, basis: .recovered)
+        try read(h, Array(titles[6..<12]), on: second, basis: .recovered)
+        let stats = await stats(h)
+        #expect(stats.crowded.count == 2)
+        stats.dismiss(stats.crowded[0])
+        await stats.markUnknown(try #require(stats.crowded.first))
+        #expect(stats.canPutBack)
+
+        let root = try otherLibrary(on: first)
+        await h.model.adopt(root)
+        await stats.reload()
+        #expect(!stats.canPutBack && stats.markedMessage == nil)
+        // The day dealt with in the first library is still offered in this one.
+        #expect(stats.crowded.count == 1)
+        let readings = try LibraryStore(libraryRoot: root).allReadings()
+        #expect(readings.count == 6 && readings.allSatisfy { $0.finished != nil })
+    }
+
+    @Test func aYearOfHiddenOrWishedBooksIsNotOffered() async throws {
+        let h = try await Harness.demo()
+        var hidden = Book(metadata: BookMetadata(title: "Out Of Sight", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
+        hidden.isHidden = true
+        let hiddenId = try #require(try h.store().insert(hidden, files: []).id)
+        var wished = Book(metadata: BookMetadata(title: "Moonlit Wish", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
+        wished.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .wished)]
+        let wishedId = try #require(try h.store().insert(wished, files: []).id)
+        try h.store().addReading(toBook: hiddenId, on: noon(2033, 1, 1), basis: .byHand)
+        try h.store().addReading(toBook: wishedId, on: noon(2034, 1, 1), basis: .byHand)
+        let stats = await stats(h)
+        #expect(!stats.years.contains(2033) && !stats.years.contains(2034))
+    }
+
+    @Test func theUndoStaysWhileAnotherDayIsPending() async throws {
+        let h = try await Harness.demo()
+        let titles = h.model.rows.map(\.book.title)
+        try read(h, Array(titles[0..<6]), on: noon(2031, 3, 3), basis: .recovered)
+        try read(h, Array(titles[6..<12]), on: noon(2031, 4, 4), basis: .recovered)
+        let stats = await stats(h)
+        await stats.markUnknown(try #require(stats.crowded.first))
+        #expect(stats.crowded.count == 1)
+        #expect(stats.markedMessage == "6 dates marked unknown.")
+    }
+
+    @Test func theLibraryFiguresOpenTheSidebarsLists() async throws {
+        let h = try await Harness.demo()
+        let stats = await stats(h)
+        stats.showList(.audiobooks)
+        await h.model.latestReload?.value
+        #expect(h.model.sidebarSelection == .audiobooks)
+    }
+
+    @Test func hoursAndPagesOpenOnlyTheirOwnBooks() async throws {
+        let h = try await Harness.demo()
+        try read(h, h.model.rows.map(\.book.title), on: noon(2031, 3, 3))
+        let stats = await stats(h)
+        stats.year = 2031
+        stats.showListened()
+        let listened = try #require(h.model.statisticsPick)
+        #expect(listened.title == "Listened to in 2031")
+        #expect(!listened.bookIds.isEmpty && listened.bookIds.count == stats.reading.hours.fromBooks)
+        stats.showReadOnThePage()
+        let pages = try #require(h.model.statisticsPick)
+        #expect(pages.title == "Read on the page in 2031")
+        #expect(pages.bookIds.count == stats.reading.pages.fromBooks)
+        #expect(Set(pages.bookIds).isDisjoint(with: listened.bookIds))
+    }
+
+    @Test func cancellingAWaitingChangeNeverLeavesBooksWithNoPick() async throws {
+        let h = try await Harness.demo()
+        h.model.shown = (.statisticsBooks, "")
+        h.model.statisticsPick = nil
+        h.model.pending = .browse
+        h.model.cancelPending()
+        #expect(h.model.sidebarSelection == .statistics)
     }
 }

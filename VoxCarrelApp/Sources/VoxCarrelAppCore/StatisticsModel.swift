@@ -48,6 +48,14 @@ public enum StatisticsText {
         year.map { "Books read in \(String($0))" } ?? "Books read"
     }
 
+    public static func listenedTo(_ year: Int?) -> String {
+        year.map { "Listened to in \(String($0))" } ?? "Listened to"
+    }
+
+    public static func readOnThePage(_ year: Int?) -> String {
+        year.map { "Read on the page in \(String($0))" } ?? "Read on the page"
+    }
+
     public static func dayText(_ day: Date) -> String {
         day.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB")))
     }
@@ -89,7 +97,16 @@ public final class StatisticsModel {
     @ObservationIgnored private var yearChosen = false
     @ObservationIgnored private let calendar = Calendar.current
 
-    static let doneKey = "statisticsCrowdedDaysDone"
+    /// Where the days dealt with are remembered: one list for each library.
+    private var doneKey: String? {
+        model?.worker.map { "statisticsCrowdedDaysDone.\($0.libraryRoot.path)" }
+    }
+
+    /// A day as year-month-day text, so that it does not depend on a time of day.
+    private func dayKey(_ day: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+        return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
+    }
 
     public init(model: AppModel) {
         self.model = model
@@ -97,11 +114,27 @@ public final class StatisticsModel {
 
     public var canPutBack: Bool { marked != nil }
 
+    /// "68 dates marked unknown.", for as long as there is something to put back.
+    public var markedMessage: String? {
+        marked.map { StatisticsText.marked($0.readingIds.count) }
+    }
+
+    /// Forgets everything of the library that was shown: for when another is opened.
+    func reset() {
+        marked = nil
+        yearChosen = false
+        read = StatisticsRead()
+        isLoaded = false
+        years = []
+        year = nil
+        work()
+    }
+
     /// Reads the library again and works the figures out.
     public func reload() async {
         guard let model, let worker = model.worker, let fresh = try? await worker.statisticsRead() else { return }
         read = fresh
-        years = ReadingFigures.years(in: fresh.readings, calendar: calendar)
+        years = ReadingFigures.years(in: countedReadings, calendar: calendar)
         if !yearChosen {
             yearChosen = true
             year = years.first
@@ -119,7 +152,7 @@ public final class StatisticsModel {
         library = LibraryFigures.make(books: Array(read.books.values), formats: read.formats, calendar: calendar)
         let done = doneDays
         crowded = CrowdedDays.find(in: countedReadings, calendar: calendar)
-            .filter { !done.contains($0.day.timeIntervalSince1970) }
+            .filter { !done.contains(dayKey($0.day)) }
     }
 
     /// The readings of books the library has, leaving out wished ones.
@@ -157,21 +190,52 @@ public final class StatisticsModel {
         show(ids, titled: StatisticsText.readIn(year))
     }
 
+    /// The books behind the hours: the readings counted as listening.
+    public func showListened() {
+        show(booksBehind(hours: true), titled: StatisticsText.listenedTo(year))
+    }
+
+    /// The books behind the pages: the readings counted as pages.
+    public func showReadOnThePage() {
+        show(booksBehind(hours: false), titled: StatisticsText.readOnThePage(year))
+    }
+
+    /// A reading counts as hours when its book has an audio form and a length (and is not
+    /// a comic), as pages when it has a page count and is not counted in hours: as
+    /// `ReadingFigures.make` counts them.
+    private func booksBehind(hours: Bool) -> [Int64] {
+        let byId = Dictionary(uniqueKeysWithValues: read.readings.map { ($0.id, $0.bookId) })
+        var seen: Set<Int64> = []
+        return reading.readingIds.compactMap { byId[$0] }.filter { id in
+            guard let book = read.books[id] else { return false }
+            let isAudio = read.audioBookIds.contains(id) || book.externalCopies.contains { $0.form == .audio }
+            let isHours = isAudio && !(read.comicBookIds.contains(id) && !isAudio) && book.durationSeconds != nil
+            let counts = hours ? isHours : (!isHours && book.pageCount != nil)
+            return counts && seen.insert(id).inserted
+        }
+    }
+
+    /// Opens one of the sidebar's own lists, for a figure of the library that is that list.
+    public func showList(_ item: SidebarItem) {
+        model?.sidebarSelection = item
+    }
+
     public func showFiveStars() {
         show(reading.highestRated.filter { read.books[$0]?.rating == 5 }, titled: "Five stars")
     }
 
     // MARK: Crowded days
 
-    private var doneDays: Set<Double> {
-        Set((model?.defaults.array(forKey: Self.doneKey) as? [Double]) ?? [])
+    private var doneDays: Set<String> {
+        guard let key = doneKey else { return [] }
+        return Set(model?.defaults.stringArray(forKey: key) ?? [])
     }
 
     private func settle(_ day: CrowdedDay) {
-        guard let model else { return }
+        guard let model, let key = doneKey else { return }
         var done = doneDays
-        done.insert(day.day.timeIntervalSince1970)
-        model.defaults.set(done.sorted(), forKey: Self.doneKey)
+        done.insert(dayKey(day.day))
+        model.defaults.set(done.sorted(), forKey: key)
     }
 
     /// "They Were": the day is left as it is and not offered again.
@@ -195,6 +259,7 @@ public final class StatisticsModel {
         }
         marked = Marked(readingIds: day.readingIds, dates: dates)
         settle(day)
+        await model.reloadAll()
         await reload()
     }
 
@@ -208,6 +273,7 @@ public final class StatisticsModel {
             return
         }
         self.marked = nil
+        await model.reloadAll()
         await reload()
     }
 }
