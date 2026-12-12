@@ -11,8 +11,13 @@ import VoxCarrelFixtures
 @Suite struct WithoutFilesAppTests {
     /// Puts a book with no files in the library, as the reading history import leaves it.
     @discardableResult
-    private func add(_ h: Harness, _ title: String, by author: String = "Wren Halloway", as holding: Holding) async throws -> Int64 {
+    private func add(
+        _ h: Harness, _ title: String, by author: String = "Wren Halloway", as holding: Holding,
+        hidden: Bool = false, workKey: String? = nil
+    ) async throws -> Int64 {
         var book = Book(metadata: BookMetadata(title: title, authors: [author]), folderPath: nil, needsAttention: false)
+        book.isHidden = hidden
+        book.workKey = workKey
         let place = holding == .wished ? "Goodreads" : "StoryGraph"
         book.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: place, holding: holding)]
         let id = try #require(try h.store().insert(book, files: []).id)
@@ -136,5 +141,57 @@ import VoxCarrelFixtures
         #expect(row.ownedAsText == nil && row.coverLabel == nil)
         #expect(Holding.saved.title == "Saved" && row.book.externalCopies[0].status() == "Saved")
         #expect(row.whereaboutsText == "On Kindle, not on this Mac")
+    }
+
+    @Test func aHiddenWishedBookIsNotCountedNorListed() async throws {
+        let h = try await Harness.empty()
+        try await add(h, "Moonlit Wish", as: .wished, hidden: true)
+        try await add(h, "Borrowed Years", as: .readNotOwned, hidden: true)
+        #expect(h.model.sidebar.wishListCount == 0 && h.model.sidebar.readNotOwnedCount == 0)
+        #expect(!h.model.libraryEntries.contains(.wishList) && !h.model.libraryEntries.contains(.readNotOwned))
+        let worker = try #require(h.model.worker)
+        #expect(try await worker.rows(for: .wishList, search: "").isEmpty)
+    }
+
+    @Test func otherEditionsLeaveOutBooksNotOwnedWhileTheSwitchIsOff() async throws {
+        let h = try await Harness.empty()
+        var owned = Book(metadata: BookMetadata(title: "Tide Table", authors: ["Wren Halloway"]), folderPath: nil, needsAttention: false)
+        owned.externalCopies = [ExternalCopy(kind: .audible, form: .audio, store: "uk")]
+        owned.workKey = "tide"
+        let ownedId = try #require(try h.store().insert(owned, files: []).id)
+        let wished = try await add(h, "Tide Table (ebook)", as: .wished, workKey: "tide")
+        try await h.model.worker?.setShowsBooksWithoutFiles(false)
+        var detail = try #require(try await h.model.worker?.detail(bookId: ownedId))
+        #expect(detail.otherEditions.isEmpty)
+        // A book that is not owned itself still names its other edition.
+        detail = try #require(try await h.model.worker?.detail(bookId: wished))
+        #expect(detail.otherEditions.count == 1)
+        h.model.showsBooksWithoutFiles = true
+        await h.model.settle()
+        detail = try #require(try await h.model.worker?.detail(bookId: ownedId))
+        #expect(detail.otherEditions.count == 1)
+    }
+
+    @Test func aWishedBookCanBeRatedAndStaysOnItsList() async throws {
+        let h = try await Harness.empty()
+        let id = try await add(h, "Moonlit Wish", as: .wished)
+        h.model.sidebarSelection = .wishList
+        await h.model.settle()
+        h.model.click(id, modifiers: [])
+        await h.model.settle()
+        #expect(h.detail?.row.id == id)
+        h.model.updateDraft { $0.rating = 4 }
+        await h.model.save()
+        #expect(try h.book(id).rating == 4 && h.book(id).notOwned == .wished)
+        #expect(h.model.sidebarSelection == .wishList && h.model.rows.map(\.id) == [id])
+        #expect(h.model.sidebar.wishListCount == 1)
+    }
+
+    @Test func aLibraryOfBooksWithoutFilesIsNotEmpty() async throws {
+        let h = try await Harness.empty()
+        #expect(h.model.emptyState == .emptyLibrary)
+        try await add(h, "Moonlit Wish", as: .wished)
+        #expect(h.model.sidebar.counts[.allBooks] == 0)
+        #expect(h.model.emptyState != nil && h.model.emptyState != .emptyLibrary)
     }
 }

@@ -213,7 +213,8 @@ extension AppModel {
         // R10
         if sidebarSelection == .onAudible, sidebar.counts[.onAudible] == 0 { return .noAudibleBooks }
         if sidebarSelection == .hidden, sidebar.hiddenCount == 0 { return .noHiddenBooks }
-        if all == 0 { return .emptyLibrary }
+        // Books that are only read or wished for are books: the library is not empty.
+        if all == 0, sidebar.readNotOwnedCount + sidebar.wishListCount == 0 { return .emptyLibrary }
         // No book has a highlight: not a search that found nothing.
         if sidebarSelection == .highlights, sidebar.highlightedCount == 0 { return .noHighlights }
         // Nothing is being read, begun or waiting: not a search that found nothing.

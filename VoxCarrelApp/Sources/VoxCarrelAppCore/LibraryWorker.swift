@@ -343,8 +343,9 @@ public actor LibraryWorker {
         var data = try shown { try BookScope.readingOnce { try readSidebar() } }
         data.hiddenCount = try store.hiddenBookCount()
         // Each list of the books that are not owned is shown only while it has some.
-        data.readNotOwnedCount = try store.bookCount(notOwned: .readNotOwned)
-        data.wishListCount = try store.bookCount(notOwned: .wished)
+        // Without the hidden books, as the lists themselves are.
+        data.readNotOwnedCount = try BookScope.visible { try store.bookCount(notOwned: .readNotOwned) }
+        data.wishListCount = try BookScope.visible { try store.bookCount(notOwned: .wished) }
         return data
     }
 
@@ -663,9 +664,11 @@ public actor LibraryWorker {
            !other.isHidden || book.isHidden {
             detail.mergeOffer = MergeOffer(bookId: otherId, title: other.title)
         }
-        // A hidden edition is not named on a book that is not hidden.
+        // A hidden edition is not named on a book that is not hidden, nor an edition that
+        // is not owned while those are left out, unless the book is not owned itself.
         detail.otherEditions = try service.otherEditions(ofBook: bookId)
             .filter { !$0.isHidden || book.isHidden }
+            .filter { $0.notOwned == nil || showsBooksWithoutFiles || book.notOwned != nil }
             .map { other in
                 let title = other.title.trimmedOrNil ?? "Untitled book"
                 return LibraryService.whatSetsApart(other, from: book).map { "\(title) (\($0))" } ?? title
