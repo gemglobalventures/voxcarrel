@@ -80,4 +80,23 @@ import VoxCarrelFixtures
         #expect(try f.service.existingMatches(for: probe) == nil)
         #expect(try f.service.existingMatch(for: probe) == nil)
     }
+
+    @Test func differentASINsAreDifferentThingsWhateverTheISBN() throws {
+        let f = try F()
+        _ = try add(f, "Dune", "Frank Herbert", isbn: "9780441013593", asin: "B0ASINONE1")
+        var probe = F.meta("Different", "Someone")
+        probe.isbn = "9780441013593"
+        probe.asin = "B0ASINTWO2"
+        #expect(try f.service.existingMatches(for: probe) == nil)
+    }
+
+    @Test func aBookWithAnASINStillMatchesDetailsWithNone() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert", isbn: "9780441013593", asin: "B0ASINONE1")
+        var probe = F.meta("Different", "Someone")
+        probe.isbn = "9780441013593"
+        let match = try #require(try f.service.existingMatches(for: probe))
+        #expect(match.book.id == id)
+        #expect(match.strength == .isbn)
+    }
 }

@@ -162,7 +162,8 @@ extension LibraryService {
     ///   with the item IDs of its Audible copies.
     /// - `.isbn`: failing that, the one book with the same ISBN, a ten-digit ISBN and its
     ///   thirteen-digit form counting as the same (`HardcoverMatching.isbn13`). When two
-    ///   books share the ISBN none is matched this way.
+    ///   books share the ISBN none is matched this way. A book whose ASIN differs from the
+    ///   details' ASIN (both being set) is never matched this way, nor counted as sharing.
     /// - `.sure`: failing that, a book with the same first author
     ///   (`KnownNames.authorKey`) and the same title, edition words aside
     ///   (`TitleMatch.relation` is `.same`).
@@ -193,7 +194,11 @@ extension LibraryService {
 
         // One book only: two books sharing an ISBN are two editions, and no guess is made between them.
         if let isbn = HardcoverMatching.isbn13(metadata.isbn) {
-            let sameISBN = books.filter { HardcoverMatching.isbn13($0.isbn) == isbn }
+            // An ASIN names one product: a book with another ASIN than the details' is another thing.
+            let sameISBN = books.filter { book in
+                guard HardcoverMatching.isbn13(book.isbn) == isbn else { return false }
+                return asin.isEmpty || key(book.asin).isEmpty || key(book.asin) == asin
+            }
             if sameISBN.count == 1, let match = sameISBN.first { return ExistingMatch(book: match, strength: .isbn) }
         }
 
