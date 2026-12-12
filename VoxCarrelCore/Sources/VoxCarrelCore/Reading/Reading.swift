@@ -34,16 +34,17 @@ extension BookEvent {
 }
 
 extension Reading {
-    fileprivate init?(_ event: BookEvent) {
+    fileprivate init?(_ event: BookEvent, heldBy bookId: Int64) {
         guard event.kind == .finished, let id = event.id else { return nil }
         self.init(
-            id: id, bookId: event.bookId, finished: event.dateIsUnknown ? nil : event.at, basis: event.basis,
+            id: id, bookId: bookId, finished: event.dateIsUnknown ? nil : event.at, basis: event.basis,
             list: event.detail[BookEvent.listKey])
     }
 
     /// Oldest first; those with no known date after the rest, in the order they were written.
-    fileprivate static func ordered(_ events: [BookEvent]) -> [Reading] {
-        events.compactMap(Reading.init).sorted {
+    /// `owner` says which book holds a line now: lines of an entry merged into another belong to the other.
+    fileprivate static func ordered(_ events: [BookEvent], owner: (Int64) -> Int64) -> [Reading] {
+        events.compactMap { Reading($0, heldBy: owner($0.bookId)) }.sorted {
             switch ($0.finished, $1.finished) {
             case let (a?, b?): return a == b ? $0.id < $1.id : a < b
             case (_?, nil): return true
@@ -57,12 +58,22 @@ extension Reading {
 extension LibraryStore {
     /// The times a book was finished, oldest first, with those of unknown date last.
     public func readings(forBook bookId: Int64) throws -> [Reading] {
-        Reading.ordered(try events(forBook: bookId))
+        try dbQueue.read { db in
+            Reading.ordered(try Self.events(forBook: bookId, in: db), owner: try Self.owners(in: db))
+        }
     }
 
-    /// Every reading of every book, in the same order.
+    /// Every reading of every book that is still in the library, in the same order; each
+    /// is the reading of the book that holds it now, after any merge.
     public func allReadings() throws -> [Reading] {
-        Reading.ordered(try events())
+        try dbQueue.read { db in
+            let owner = try Self.owners(in: db)
+            let present = Set(try Int64.fetchAll(db, sql: "SELECT id FROM book"))
+            let lines = try Row.fetchAll(
+                db, sql: "SELECT * FROM bookEvent WHERE kind = ? ORDER BY at, id", arguments: [BookEventKind.finished.rawValue]
+            ).map(Self.event(from:)).filter { present.contains(owner($0.bookId)) }
+            return Reading.ordered(lines, owner: owner)
+        }
     }
 
     /// Adds a reading to a book. A nil date is a reading whose date is not known.
@@ -100,7 +111,7 @@ extension LibraryStore {
                 event.detail[BookEvent.dateUnknownKey] = nil
             }
             try Self.rewrite(event, in: db)
-            try Self.settle(bookId: event.bookId, in: db)
+            try Self.settle(bookId: try Self.owners(in: db)(event.bookId), in: db)
         }
     }
 
@@ -109,7 +120,7 @@ extension LibraryStore {
         try dbQueue.write { db in
             guard let event = try Self.finishedLine(id, in: db) else { return }
             try db.execute(sql: "DELETE FROM bookEvent WHERE id = ?", arguments: [id])
-            try Self.settle(bookId: event.bookId, in: db)
+            try Self.settle(bookId: try Self.owners(in: db)(event.bookId), in: db)
         }
     }
 
@@ -119,18 +130,38 @@ extension LibraryStore {
     public func setDateUnknown(_ unknown: Bool, forReadings ids: [Int64], restoring dates: [Int64: Date] = [:]) throws {
         try dbQueue.write { db in
             var books: Set<Int64> = []
+            let owner = try Self.owners(in: db)
             for id in ids {
                 guard var event = try Self.finishedLine(id, in: db) else { continue }
                 if unknown {
                     event.detail[BookEvent.dateUnknownKey] = "1"
                 } else {
+                    // Without a date to put back, the stored one is not to be trusted: it stays unknown.
+                    guard let date = dates[id] else { continue }
                     event.detail[BookEvent.dateUnknownKey] = nil
-                    if let date = dates[id] { event.at = date }
+                    event.at = date
                 }
                 try Self.rewrite(event, in: db)
-                books.insert(event.bookId)
+                books.insert(owner(event.bookId))
             }
             for bookId in books.sorted() { try Self.settle(bookId: bookId, in: db) }
+        }
+    }
+
+    /// Which book holds the lines written under an id now: the id itself, or the book an
+    /// entry was merged into, followed to the end.
+    private static func owners(in db: Database) throws -> (Int64) -> Int64 {
+        var into: [Int64: Int64] = [:]
+        for row in try Row.fetchAll(
+            db, sql: "SELECT bookId, detail FROM bookEvent WHERE kind = ?", arguments: [BookEventKind.merged.rawValue])
+        {
+            if let from = Self.detail(row["detail"])["from"].flatMap(Int64.init) { into[from] = row["bookId"] }
+        }
+        return { id in
+            var id = id
+            var seen: Set<Int64> = [id]
+            while let next = into[id], seen.insert(next).inserted { id = next }
+            return id
         }
     }
 
@@ -153,7 +184,7 @@ extension LibraryStore {
     /// is the latest known reading, and it is finished while it has any reading. A book that
     /// has none is left as it is, but for the date.
     private static func settle(bookId: Int64, in db: Database) throws {
-        let readings = Reading.ordered(try events(forBook: bookId, in: db))
+        let readings = Reading.ordered(try events(forBook: bookId, in: db), owner: { _ in bookId })
         let latest = readings.compactMap(\.finished).max()
         try Book.filter(key: bookId).updateAll(db, Column("dateFinished").set(to: latest))
         if !readings.isEmpty {

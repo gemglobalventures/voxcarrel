@@ -117,4 +117,63 @@ import Testing
         ])
         #expect(try f.store.readings(forBook: id).first?.finished == day(2024, 5, 5))
     }
+
+    /// Two books, the second merged into the first as the history records it; the second's
+    /// reading is then held by the first.
+    private func merged(_ f: F) throws -> (keeper: Int64, gone: Int64) {
+        let keeper = try finishedBook(f, on: day(2026, 3, 1))
+        let gone = try finishedBook(f, on: day(2026, 8, 1))
+        try f.store.deleteBook(id: gone)
+        try f.store.recordEvents([
+            BookEvent(bookId: keeper, title: "Dune", kind: .merged, at: Date(), detail: ["from": String(gone)])
+        ])
+        return (keeper, gone)
+    }
+
+    @Test func aReadingFromAMergedEntryReportsTheSurvivingBook() throws {
+        let f = try F()
+        let (keeper, _) = try merged(f)
+        let readings = try f.store.readings(forBook: keeper)
+        #expect(readings.count == 2 && readings.allSatisfy { $0.bookId == keeper })
+        #expect(try f.store.allReadings().allSatisfy { $0.bookId == keeper })
+        #expect(try f.store.allReadings().count == 2)
+    }
+
+    @Test func changingOrRemovingAMergedReadingSettlesTheSurvivingBook() throws {
+        let f = try F()
+        let (keeper, _) = try merged(f)
+        let later = try #require(try f.store.readings(forBook: keeper).last)
+        #expect(later.finished == day(2026, 8, 1))
+        try f.store.changeReading(id: later.id, to: day(2026, 9, 9))
+        #expect(try f.store.book(id: keeper)?.dateFinished == day(2026, 9, 9))
+        try f.store.removeReading(id: later.id)
+        #expect(try f.store.book(id: keeper)?.dateFinished == day(2026, 3, 1))
+        let first = try #require(try f.store.readings(forBook: keeper).first)
+        try f.store.setDateUnknown(true, forReadings: [first.id])
+        #expect(try f.store.book(id: keeper)?.dateFinished == nil)
+    }
+
+    @Test func allReadingsOmitsADeletedBooksReadings() throws {
+        let f = try F()
+        let kept = try finishedBook(f, on: day(2026, 3, 1))
+        let gone = try finishedBook(f, on: day(2026, 4, 1))
+        try f.store.deleteBook(id: gone)
+        #expect(try f.store.allReadings().map(\.bookId) == [kept])
+    }
+
+    @Test func anUnknownDateStaysUnknownWithoutADateToRestore() throws {
+        let f = try F()
+        let id = try finishedBook(f, on: day(2026, 3, 1))
+        let added = try f.store.addReading(toBook: id, on: nil, basis: .source)
+        try f.store.setDateUnknown(false, forReadings: [added.id])
+        #expect(try f.store.readings(forBook: id).last?.finished == nil)
+    }
+
+    @Test func addingAReadingToAnUnreadBookFinishesIt() throws {
+        let f = try F()
+        let id = try #require(try f.store.insert(Book(metadata: BookMetadata(title: "Dune", authors: ["F"])), files: []).id)
+        try f.store.addReading(toBook: id, on: day(2026, 3, 1), basis: .byHand)
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.readStatus == .finished && book.dateFinished == day(2026, 3, 1))
+    }
 }
