@@ -96,6 +96,33 @@ import VoxCarrelFixtures
         #expect(try f.store.book(id: #require(added.id))?.externalCopies.isEmpty == true)
     }
 
+    @Test func aWriteThatGivesFilesDropsTheCopyAndUndoPutsItBack() throws {
+        let f = try F()
+        let id = try add(f, "Wished", [wished(.wished)])
+        let before = try #require(try f.store.book(id: id))
+
+        // No files: the wished copy is left alone.
+        var bare = LibraryChange()
+        bare.writes = [.init(book: before, files: [])]
+        _ = try f.store.apply(bare)
+        #expect(try f.store.book(id: id)?.notOwned == .wished)
+
+        var change = LibraryChange()
+        change.writes = [.init(book: before, files: [BookFile(path: "a/b.m4b", format: .m4b, role: .audio, position: 0)])]
+        change.batch = .init(label: "Attach", moves: [], snapshot: nil)
+        _ = try f.store.apply(change)
+        #expect(try f.store.book(id: id)?.externalCopies.isEmpty == true)
+        #expect(try f.store.book(id: id)?.notOwned == nil)
+        #expect(try shown { try f.store.books() }.map(\.id) == [id])
+
+        var undo = LibraryChange()
+        undo.writes = [.init(book: before, files: [])]
+        undo.popsJournal = true
+        _ = try f.store.apply(undo)
+        #expect(try f.store.book(id: id)?.notOwned == .wished)
+        #expect(try f.store.books(notOwned: .wished).map(\.id) == [id])
+    }
+
     @Test func aMarkWithAnotherHoldingIsOwned() throws {
         let f = try F()
         let id = try add(f, "Bought", [])

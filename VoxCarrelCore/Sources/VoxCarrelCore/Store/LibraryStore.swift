@@ -1168,7 +1168,7 @@ public final class LibraryStore: Sendable {
     }
 
     /// The copies without those that say the book is read and not owned, or wished for.
-    private static func withoutNotOwnedCopies(_ copies: [ExternalCopy]) -> [ExternalCopy] {
+    static func withoutNotOwnedCopies(_ copies: [ExternalCopy]) -> [ExternalCopy] {
         copies.filter { $0.holding?.notOwned == nil }
     }
 
