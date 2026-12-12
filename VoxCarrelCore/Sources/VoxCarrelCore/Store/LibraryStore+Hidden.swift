@@ -10,6 +10,11 @@ import GRDB
 public enum BookScope {
     @TaskLocal public static var visibleOnly = false
 
+    /// Whether the lists, counts and searches of All Books also take in the books that
+    /// are not owned (read and not owned, wished for). Off by default: those books are
+    /// listed by `books(notOwned:)` and nowhere else.
+    @TaskLocal public static var withNotOwned = false
+
     /// Runs `body` seeing only the books that are not hidden.
     public static func visible<T>(_ body: () throws -> T) rethrows -> T {
         try $visibleOnly.withValue(true, operation: body)

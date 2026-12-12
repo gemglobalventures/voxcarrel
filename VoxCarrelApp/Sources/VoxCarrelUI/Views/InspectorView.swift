@@ -824,7 +824,7 @@ struct HeldForm: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("held.form")
                 Picker(HeldText.holding, selection: $holding) {
-                    ForEach(Holding.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(Holding.allCases.filter { $0.notOwned == nil }, id: \.self) { Text($0.title).tag($0) }
                 }
                 .accessibilityIdentifier("held.holding")
                 if holding == .borrowed {

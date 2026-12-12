@@ -58,6 +58,11 @@ public enum Holding: String, Codable, Sendable, CaseIterable {
     case borrowed
     /// On a list there; whether it is owned is not known.
     case saved
+    /// Read, and not owned in any form: counted in reading, never in what is owned.
+    /// The book has no files and this one copy.
+    case readNotOwned
+    /// Wished for, on a list: counted in nothing. The book has no files and this one copy.
+    case wished
 
     public var title: String {
         switch self {
@@ -65,8 +70,52 @@ public enum Holding: String, Codable, Sendable, CaseIterable {
         case .included: "Included"
         case .borrowed: "Borrowed"
         case .saved: "Saved"
+        case .readNotOwned: "Read, not owned"
+        case .wished: "Wish list"
         }
     }
+
+    /// The `itemId` that marks a copy of the kind `.other` as read, not owned.
+    public static let readNotOwnedMark = "read-not-owned"
+    /// The `itemId` that marks a copy of the kind `.other` as wished for.
+    public static let wishListMark = "wish-list"
+
+    /// What is written in a copy's `itemId` beside the holding. A version that does not
+    /// know these holdings reads the holding as not said and writes it back that way,
+    /// but keeps the item ID as it was, so the mark is what lets a later version
+    /// restore the holding.
+    public var mark: String? {
+        switch self {
+        case .readNotOwned: Self.readNotOwnedMark
+        case .wished: Self.wishListMark
+        default: nil
+        }
+    }
+
+    /// The holding a mark stands for.
+    init?(mark: String?) {
+        switch mark {
+        case Self.readNotOwnedMark: self = .readNotOwned
+        case Self.wishListMark: self = .wished
+        default: return nil
+        }
+    }
+
+    /// The kind of book that is not owned that this holding means, if it means one.
+    public var notOwned: NotOwnedKind? {
+        switch self {
+        case .readNotOwned: .readNotOwned
+        case .wished: .wished
+        default: nil
+        }
+    }
+}
+
+/// A book that has no files and is not owned: one that was read, or one that is wished for.
+public enum NotOwnedKind: Sendable, CaseIterable {
+    case readNotOwned, wished
+
+    var holding: Holding { self == .wished ? .wished : .readNotOwned }
 }
 
 /// One place a book is held other than as files in the library.
@@ -97,7 +146,7 @@ public struct ExternalCopy: Codable, Equatable, Hashable, Sendable {
         self.kind = kind
         self.form = form
         self.store = store
-        self.itemId = itemId
+        self.itemId = kind == .other && itemId == nil ? holding?.mark : itemId
         self.placeName = placeName
         self.holding = holding
         self.since = since
@@ -121,6 +170,8 @@ public struct ExternalCopy: Codable, Equatable, Hashable, Sendable {
         itemId = (try? c.decodeIfPresent(String.self, forKey: .itemId)) ?? nil
         placeName = (try? c.decodeIfPresent(String.self, forKey: .placeName)) ?? nil
         holding = (try? c.decodeIfPresent(Holding.self, forKey: .holding)) ?? nil
+        // An older version drops a holding it does not know and keeps the mark.
+        if holding == nil, kind == .other { holding = Holding(mark: itemId) }
         func date(_ key: CodingKeys) -> Date? {
             ((try? c.decodeIfPresent(Double.self, forKey: key)) ?? nil).map(Date.init(timeIntervalSince1970:))
         }
@@ -134,7 +185,7 @@ public struct ExternalCopy: Codable, Equatable, Hashable, Sendable {
         try c.encode(kind, forKey: .kind)
         try c.encode(form, forKey: .form)
         try c.encodeIfPresent(store, forKey: .store)
-        try c.encodeIfPresent(itemId, forKey: .itemId)
+        try c.encodeIfPresent(itemId ?? (kind == .other ? holding?.mark : nil), forKey: .itemId)
         try c.encodeIfPresent(placeName, forKey: .placeName)
         try c.encodeIfPresent(holding, forKey: .holding)
         try c.encodeIfPresent(since?.timeIntervalSince1970, forKey: .since)
@@ -370,6 +421,15 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
 
     /// True when the book is owned somewhere other than as files in the library.
     public var isOwnedElsewhere: Bool { !externalCopies.isEmpty }
+
+    /// Which kind of book not owned this is: set only when its copies are all of one of
+    /// the two holdings that mean it. A book held anywhere else as well is owned.
+    public var notOwned: NotOwnedKind? {
+        guard let first = externalCopies.first?.holding?.notOwned,
+            externalCopies.allSatisfy({ $0.holding?.notOwned == first })
+        else { return nil }
+        return first
+    }
 
     public func isOwned(on kind: ExternalKind) -> Bool {
         externalCopies.contains { $0.kind == kind }

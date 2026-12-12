@@ -952,11 +952,14 @@ public final class LibraryStore: Sendable {
         having role: FileRole? = nil, needsAttention: Bool? = nil, readStatus: ReadStatus? = nil
     ) throws -> [Book] {
         let visibleOnly = BookScope.visibleOnly
-        let key = "books|\(role?.rawValue ?? "")|\(needsAttention.map(String.init) ?? "")|\(readStatus?.rawValue ?? "")|\(visibleOnly)"
+        let withNotOwned = BookScope.withNotOwned
+        let key = "books|\(role?.rawValue ?? "")|\(needsAttention.map(String.init) ?? "")|\(readStatus?.rawValue ?? "")|\(visibleOnly)|\(withNotOwned)"
         if let kept = BookScope.memo?.books[key] { return kept }
         let found = try dbQueue.read { db in
-            try Self.request(having: role, needsAttention: needsAttention, readStatus: readStatus, visibleOnly: visibleOnly)
-                .order(Column("title").collating(.nocase)).fetchAll(db)
+            try Self.request(
+                having: role, needsAttention: needsAttention, readStatus: readStatus, visibleOnly: visibleOnly,
+                withNotOwned: withNotOwned
+            ).order(Column("title").collating(.nocase)).fetchAll(db)
         }
         BookScope.memo?.books[key] = found
         return found
@@ -968,26 +971,72 @@ public final class LibraryStore: Sendable {
         having role: FileRole? = nil, needsAttention: Bool? = nil, readStatus: ReadStatus? = nil
     ) throws -> Int {
         let visibleOnly = BookScope.visibleOnly
+        let withNotOwned = BookScope.withNotOwned
         return try dbQueue.read { db in
-            try Self.request(having: role, needsAttention: needsAttention, readStatus: readStatus, visibleOnly: visibleOnly)
-                .fetchCount(db)
+            try Self.request(
+                having: role, needsAttention: needsAttention, readStatus: readStatus, visibleOnly: visibleOnly,
+                withNotOwned: withNotOwned
+            ).fetchCount(db)
         }
     }
 
     /// The ids of the books `books(having:)` would give, without reading the books.
     public func bookIds(having role: FileRole) throws -> Set<Int64> {
         let visibleOnly = BookScope.visibleOnly
+        let withNotOwned = BookScope.withNotOwned
         return try dbQueue.read { db in
             Set(try Int64.fetchAll(
-                db, Self.request(having: role, needsAttention: nil, readStatus: nil, visibleOnly: visibleOnly).select(Column("id"))))
+                db,
+                Self.request(
+                    having: role, needsAttention: nil, readStatus: nil, visibleOnly: visibleOnly, withNotOwned: withNotOwned
+                ).select(Column("id"))))
         }
+    }
+
+    /// The books that are not owned and are of this kind, sorted by title. The switch
+    /// `BookScope.withNotOwned` has no say here; hidden books are left out inside
+    /// `BookScope.visible`.
+    public func books(notOwned kind: NotOwnedKind) throws -> [Book] {
+        let visibleOnly = BookScope.visibleOnly
+        return try dbQueue.read { db in
+            try Book.fetchAll(db, sql: """
+                SELECT book.* FROM book WHERE \(Self.isNotOwned(kind))\(visibleOnly ? " AND isHidden = 0" : "")
+                ORDER BY book.title COLLATE NOCASE
+                """)
+        }
+    }
+
+    public func bookCount(notOwned kind: NotOwnedKind) throws -> Int {
+        let visibleOnly = BookScope.visibleOnly
+        return try dbQueue.read { db in
+            try Int.fetchOne(db, sql: """
+                SELECT COUNT(*) FROM book WHERE \(Self.isNotOwned(kind))\(visibleOnly ? " AND isHidden = 0" : "")
+                """) ?? 0
+        }
+    }
+
+    /// A condition on `book`: its copies are all of this kind of not owned. A copy is of
+    /// the kind by its holding, or, once a version that does not know the holding has
+    /// saved the book, by the mark in its item ID. A copy of a kind this code cannot
+    /// read is not counted, as when a book is read.
+    private static func isNotOwned(_ kind: NotOwnedKind) -> String {
+        let holding = "COALESCE(\(copyField("holding")), '')"
+        let item = "COALESCE(\(copyField("itemId")), '')"
+        let ofKind = "(\(holding) = '\(kind.holding.rawValue)' OR (\(copyField("kind")) = 'other' AND \(item) = '\(kind.holding.mark ?? "")'))"
+        return """
+            (EXISTS (SELECT 1 FROM \(storedCopies) WHERE \(copyField("kind")) IN (\(knownKinds)) AND \(ofKind))
+             AND NOT EXISTS (SELECT 1 FROM \(storedCopies) WHERE \(copyField("kind")) IN (\(knownKinds)) AND NOT \(ofKind)))
+            """
     }
 
     /// The books that pass these conditions, in no order.
     private static func request(
-        having role: FileRole?, needsAttention: Bool?, readStatus: ReadStatus?, visibleOnly: Bool
+        having role: FileRole?, needsAttention: Bool?, readStatus: ReadStatus?, visibleOnly: Bool, withNotOwned: Bool
     ) -> QueryInterfaceRequest<Book> {
         var request = Book.all()
+        if !withNotOwned {
+            request = request.filter(sql: "NOT \(isNotOwned(.readNotOwned)) AND NOT \(isNotOwned(.wished))")
+        }
         if let role {
             let hasFile = """
                 EXISTS (SELECT 1 FROM bookFile

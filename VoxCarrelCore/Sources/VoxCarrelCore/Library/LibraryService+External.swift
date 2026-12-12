@@ -122,7 +122,12 @@ extension LibraryService {
                 var copies = book.externalCopies
                 var mine = copy
                 if let index = copies.firstIndex(where: { $0.identity == copy.identity }) {
-                    mine.itemId = mine.itemId ?? copies[index].itemId
+                    // A mark that says the copy is wished for or read is not carried over a
+                    // copy that is held some other way now.
+                    let had = copies[index].itemId
+                    if Holding(mark: had) == nil || Holding(mark: had) == mine.holding {
+                        mine.itemId = mine.itemId ?? had
+                    }
                     mine.store = mine.store ?? copies[index].store
                     copies[index] = mine
                 } else {
@@ -215,7 +220,7 @@ extension LibraryService {
 
     /// The copy as it is stored: its store and item ID without surrounding spaces, and
     /// nil when nothing is left. Throws when its form is not one a copy can have.
-    private static func checked(_ copy: ExternalCopy) throws -> ExternalCopy {
+    static func checked(_ copy: ExternalCopy) throws -> ExternalCopy {
         guard copy.form == .audio || copy.form == .ebook else {
             throw LibraryError.invalidDetails("A book owned elsewhere is an audiobook or an ebook")
         }
