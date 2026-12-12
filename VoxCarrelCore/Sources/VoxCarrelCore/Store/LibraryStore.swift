@@ -737,6 +737,7 @@ public final class LibraryStore: Sendable {
     public func insert(_ book: Book, files: [BookFile]) throws -> Book {
         try dbQueue.write { db in
             var book = book
+            if !files.isEmpty { book.externalCopies = Self.withoutNotOwnedCopies(book.externalCopies) }
             try book.insert(db)
             for var file in files {
                 file.id = nil
@@ -1006,6 +1007,8 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// How many books `books(notOwned:)` would give. Like it, it ignores
+    /// `BookScope.withNotOwned`.
     public func bookCount(notOwned kind: NotOwnedKind) throws -> Int {
         let visibleOnly = BookScope.visibleOnly
         return try dbQueue.read { db in
@@ -1019,15 +1022,23 @@ public final class LibraryStore: Sendable {
     /// the kind by its holding, or, once a version that does not know the holding has
     /// saved the book, by the mark in its item ID. A copy of a kind this code cannot
     /// read is not counted, as when a book is read.
-    private static func isNotOwned(_ kind: NotOwnedKind) -> String {
+    /// A book with files is never one of them: only a book with no files can be.
+    static func isNotOwned(_ kind: NotOwnedKind) -> String {
         let holding = "COALESCE(\(copyField("holding")), '')"
         let item = "COALESCE(\(copyField("itemId")), '')"
-        let ofKind = "(\(holding) = '\(kind.holding.rawValue)' OR (\(copyField("kind")) = 'other' AND \(item) = '\(kind.holding.mark ?? "")'))"
+        let ofKind = """
+            (\(holding) = '\(kind.holding.rawValue)'
+             OR (\(holding) = '' AND \(copyField("kind")) = 'other' AND \(item) = '\(kind.holding.mark ?? "")'))
+            """
         return """
-            (EXISTS (SELECT 1 FROM \(storedCopies) WHERE \(copyField("kind")) IN (\(knownKinds)) AND \(ofKind))
+            (NOT EXISTS (SELECT 1 FROM bookFile WHERE bookFile.bookId = book.id)
+             AND EXISTS (SELECT 1 FROM \(storedCopies) WHERE \(copyField("kind")) IN (\(knownKinds)) AND \(ofKind))
              AND NOT EXISTS (SELECT 1 FROM \(storedCopies) WHERE \(copyField("kind")) IN (\(knownKinds)) AND NOT \(ofKind)))
             """
     }
+
+    /// The condition that leaves out the books that are not owned, of either kind.
+    static var leavesOutNotOwned: String { "NOT \(isNotOwned(.readNotOwned)) AND NOT \(isNotOwned(.wished))" }
 
     /// The books that pass these conditions, in no order.
     private static func request(
@@ -1035,7 +1046,7 @@ public final class LibraryStore: Sendable {
     ) -> QueryInterfaceRequest<Book> {
         var request = Book.all()
         if !withNotOwned {
-            request = request.filter(sql: "NOT \(isNotOwned(.readNotOwned)) AND NOT \(isNotOwned(.wished))")
+            request = request.filter(sql: leavesOutNotOwned)
         }
         if let role {
             let hasFile = """
@@ -1156,6 +1167,11 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// The copies without those that say the book is read and not owned, or wished for.
+    private static func withoutNotOwnedCopies(_ copies: [ExternalCopy]) -> [ExternalCopy] {
+        copies.filter { $0.holding?.notOwned == nil }
+    }
+
     public func replaceFiles(bookId: Int64, files: [BookFile]) throws {
         try dbQueue.write { db in
             let book = try Book.fetchOne(db, key: bookId)
@@ -1165,6 +1181,13 @@ public final class LibraryStore: Sendable {
                 file.id = nil
                 file.bookId = bookId
                 try file.insert(db)
+            }
+            // A book with files is owned: it keeps no copy that says it is not.
+            if var owned = book, !files.isEmpty,
+                owned.externalCopies.contains(where: { $0.holding?.notOwned != nil })
+            {
+                owned.externalCopies = Self.withoutNotOwnedCopies(owned.externalCopies)
+                try owned.update(db)
             }
             if let book {
                 try Self.record(

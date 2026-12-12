@@ -423,7 +423,8 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
     public var isOwnedElsewhere: Bool { !externalCopies.isEmpty }
 
     /// Which kind of book not owned this is: set only when its copies are all of one of
-    /// the two holdings that mean it. A book held anywhere else as well is owned.
+    /// the two holdings that mean it. A book held anywhere else as well is owned. It
+    /// speaks of the copies alone: the store never keeps such a copy on a book with files.
     public var notOwned: NotOwnedKind? {
         guard let first = externalCopies.first?.holding?.notOwned,
             externalCopies.allSatisfy({ $0.holding?.notOwned == first })
