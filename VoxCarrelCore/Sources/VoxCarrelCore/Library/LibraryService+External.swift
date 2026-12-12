@@ -4,6 +4,8 @@ import Foundation
 public enum MatchStrength: Equatable, Sendable {
     /// The same Audible ID.
     case audibleID
+    /// The same ISBN, a ten-digit one and its thirteen-digit form counting as the same.
+    case isbn
     /// The same first author and the same title, edition words aside.
     case sure
     /// Worth asking about, and never to be joined without asking.
@@ -158,6 +160,9 @@ extension LibraryService {
     /// - `.audibleID`: a book with the same Audible ID. The ID is the details' ASIN,
     ///   compared ignoring case and surrounding spaces with each book's own ASIN and
     ///   with the item IDs of its Audible copies.
+    /// - `.isbn`: failing that, the one book with the same ISBN, a ten-digit ISBN and its
+    ///   thirteen-digit form counting as the same (`HardcoverMatching.isbn13`). When two
+    ///   books share the ISBN none is matched this way.
     /// - `.sure`: failing that, a book with the same first author
     ///   (`KnownNames.authorKey`) and the same title, edition words aside
     ///   (`TitleMatch.relation` is `.same`).
@@ -186,6 +191,12 @@ extension LibraryService {
             if let match = earliest(sameId) { return ExistingMatch(book: match, strength: .audibleID) }
         }
 
+        // One book only: two books sharing an ISBN are two editions, and no guess is made between them.
+        if let isbn = HardcoverMatching.isbn13(metadata.isbn) {
+            let sameISBN = books.filter { HardcoverMatching.isbn13($0.isbn) == isbn }
+            if sameISBN.count == 1, let match = sameISBN.first { return ExistingMatch(book: match, strength: .isbn) }
+        }
+
         let title = TitleMatch.parts(metadata.title)
         guard !title.core.isEmpty else { return nil }
         let author = KnownNames.authorKey(metadata.authors.first ?? "")
@@ -209,7 +220,7 @@ extension LibraryService {
     }
 
     /// The library book a set of details is, when that is sure enough to join it without
-    /// asking: `existingMatches(for:)` when its strength is `.audibleID` or `.sure`. A
+    /// asking: `existingMatches(for:)` when its strength is `.audibleID`, `.isbn` or `.sure`. A
     /// possible match is none.
     public func existingMatch(for metadata: BookMetadata) throws -> Book? {
         guard let match = try existingMatches(for: metadata), match.strength != .possible else { return nil }

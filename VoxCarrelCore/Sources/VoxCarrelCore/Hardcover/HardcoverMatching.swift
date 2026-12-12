@@ -49,7 +49,7 @@ public enum HardcoverMatching {
     }
 
     /// An ISBN as thirteen digits: a ten-digit one is given its 978 and a new check digit. Nil when it is neither.
-    static func isbn13(_ text: String?) -> String? {
+    public static func isbn13(_ text: String?) -> String? {
         guard let text else { return nil }
         let kept = text.uppercased().filter { $0.isNumber || $0 == "X" }
         if kept.count == 13, kept.allSatisfy(\.isNumber) { return kept }
