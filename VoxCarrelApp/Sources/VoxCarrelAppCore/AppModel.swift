@@ -358,6 +358,7 @@ public final class AppModel {
         // The Statistics page was of the library shown before.
         statisticsPick = nil
         statistics.reset()
+        libraryCard?.close()
         libraryCard = nil
         worker = nil
         libraryIsAway = false

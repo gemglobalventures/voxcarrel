@@ -60,7 +60,9 @@ public enum LibraryCardPicture {
             ? font : CTFontCreateWithName("Courier" as CFString, points, nil)
     }
 
-    private static func line(_ text: String, _ points: CGFloat, _ colour: CGColor, kern: CGFloat = 0) -> CTLine {
+    private static func line(_ words: String, _ points: CGFloat, _ colour: CGColor, kern: CGFloat = 0) -> CTLine {
+        // A line break or a tab in a title is drawn as a space.
+        let text = String(words.map { $0.isNewline || $0 == "\t" ? " " : $0 })
         let attributes: [CFString: Any] = [
             kCTFontAttributeName: font(points), kCTForegroundColorAttributeName: colour, kCTKernAttributeName: kern,
         ]

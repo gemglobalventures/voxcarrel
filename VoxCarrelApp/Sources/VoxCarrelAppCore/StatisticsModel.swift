@@ -130,9 +130,25 @@ public final class StatisticsModel {
         work()
     }
 
-    /// Reads the library again and works the figures out.
-    public func reload() async {
-        guard let model, let worker = model.worker, let fresh = try? await worker.statisticsRead() else { return }
+    /// Where the library is read from; the worker's own read unless a test gives another.
+    @ObservationIgnored var reader: (@Sendable () async throws -> StatisticsRead)?
+
+    /// Reads the library again and works the figures out. False when it could not be read.
+    @discardableResult
+    public func reload() async -> Bool {
+        guard let model else { return false }
+        let fresh: StatisticsRead
+        do {
+            if let reader {
+                fresh = try await reader()
+            } else if let worker = model.worker {
+                fresh = try await worker.statisticsRead()
+            } else {
+                return false
+            }
+        } catch {
+            return false
+        }
         read = fresh
         years = ReadingFigures.years(in: countedReadings, calendar: calendar)
         if !yearChosen {
@@ -143,6 +159,7 @@ public final class StatisticsModel {
         }
         isLoaded = true
         work()
+        return true
     }
 
     private func work() {

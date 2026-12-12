@@ -15,6 +15,7 @@ public enum LibraryCardText {
     public static let saveTitle = "Save…"
     public static let doneTitle = "Done"
     public static let savePanelMessage = "Saves the card as a picture. Nothing is sent anywhere."
+    public static let notRead = "VoxCarrel could not read the library for the card. Try again in a moment."
     public static let nothingSent = "The picture is drawn on this Mac. Nothing is sent anywhere."
 
     /// "VoxCarrel Library Card 2026.png" or "VoxCarrel Library Card.png".
@@ -53,7 +54,8 @@ public final class LibraryCardSession {
         didSet {
             guard kind != oldValue else { return }
             // Covers chosen for one card are not those of another; what is left out stays left out.
-            thinYearNote = nil
+            startedOnLibraryBecauseThin = nil
+            candidates = candidateBooks()
             choices.covers = nil
         }
     }
@@ -63,8 +65,20 @@ public final class LibraryCardSession {
     public private(set) var content: LibraryCardContent
     /// The years that have a reading with a known date, newest first.
     public let years: [Int]
-    /// Said beside the picker when the newest year is too thin to start on.
-    public private(set) var thinYearNote: String?
+    /// Said beside the picker when the year shown is too thin to make much of a card, or
+    /// when the card opened on the library because the newest year was.
+    public var thinYearNote: String? {
+        switch kind {
+        case .year(let year):
+            let figures = figures(forYear: year)
+            return LibraryCardContent.yearIsThin(figures) ? LibraryCardText.thinYear(year, books: figures.books) : nil
+        case .library:
+            return startedOnLibraryBecauseThin
+        }
+    }
+    /// Whether the picture has every cover it will have: copying or saving before then
+    /// would give placeholders.
+    public private(set) var coversReady = false
     /// The card as it will be saved.
     public private(set) var preview: CGImage?
     /// The books that can stand in for a cover on this card, by title.
@@ -72,6 +86,8 @@ public final class LibraryCardSession {
     /// The covers the card is drawn with, once read.
     public private(set) var covers: [Int64: LibraryCardPicture.Cover] = [:]
 
+    private var startedOnLibraryBecauseThin: String?
+    @ObservationIgnored private var shareFolder: URL?
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private let source: StatisticsRead
     @ObservationIgnored private let libraryFigures: LibraryFigures
@@ -97,11 +113,12 @@ public final class LibraryCardSession {
         } else if let newest = years.first {
             let figures = figures(forYear: newest)
             if LibraryCardContent.yearIsThin(figures) {
-                thinYearNote = LibraryCardText.thinYear(newest, books: figures.books)
+                startedOnLibraryBecauseThin = LibraryCardText.thinYear(newest, books: figures.books)
             } else {
                 kind = .year(newest)
             }
         }
+        candidates = candidateBooks()
         rebuild()
     }
 
@@ -123,7 +140,7 @@ public final class LibraryCardSession {
         case .library:
             content = .library(figures: libraryFigures, books: source.books, choices: choices, shuffle: seed)
         }
-        candidates = candidateBooks()
+        coversReady = content.coverBookIds.allSatisfy(looked.contains)
         redraw()
     }
 
@@ -200,7 +217,12 @@ public final class LibraryCardSession {
     /// again with them. Books without a cover are drawn with the cover made for them.
     public func loadCovers() async {
         let wanted = content.coverBookIds.filter { !looked.contains($0) }
-        guard !wanted.isEmpty, let worker = model?.worker else { return }
+        guard !wanted.isEmpty else { coversReady = true; return }
+        guard let worker = model?.worker else {
+            looked.formUnion(wanted)
+            coversReady = content.coverBookIds.allSatisfy(looked.contains)
+            return
+        }
         let found = await worker.coverData(for: wanted)
         for id in wanted {
             looked.insert(id)
@@ -208,6 +230,7 @@ public final class LibraryCardSession {
             covers[id] = LibraryCardPicture.Cover(
                 image: found[id].flatMap(Self.decode), title: book?.title ?? "", authors: book?.authors ?? [])
         }
+        coversReady = content.coverBookIds.allSatisfy(looked.contains)
         redraw()
     }
 
@@ -230,6 +253,25 @@ public final class LibraryCardSession {
         LibraryCardPicture.png(content, covers: covers)
     }
 
+    /// The card as a file in a folder of its own, for the share picker; the folder goes
+    /// when the sheet closes.
+    public func shareFile(named name: String) -> URL? {
+        guard let data = png() else { return nil }
+        do {
+            let folder = try shareFolder ?? {
+                let made = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+                return made
+            }()
+            shareFolder = folder
+            let url = folder.appendingPathComponent(name)
+            try data.write(to: url)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
     /// Writes the card to a file as a PNG; says so in the window when it cannot.
     public func save(to url: URL) {
         do {
@@ -242,6 +284,8 @@ public final class LibraryCardSession {
 
     /// Closes the sheet.
     public func close() {
+        if let shareFolder { try? FileManager.default.removeItem(at: shareFolder) }
+        shareFolder = nil
         guard let model, model.libraryCard === self else { return }
         model.libraryCard = nil
     }
@@ -250,7 +294,12 @@ public final class LibraryCardSession {
 extension AppModel {
     /// Whether a library card can be made now.
     public var canMakeLibraryCard: Bool {
-        isLibraryOpen && busyLabel == nil && review == nil && libraryCard == nil
+        isLibraryOpen && busyLabel == nil && review == nil && libraryCard == nil && hasMaterialForLibraryCard
+    }
+
+    /// Whether there is anything to put on a card: an owned book, or one read and not owned.
+    var hasMaterialForLibraryCard: Bool {
+        (sidebar.counts[.allBooks] ?? 0) > 0 || sidebar.readNotOwnedCount > 0
     }
 
     /// Opens the sheet that makes a library card, on the figures of the Statistics page.
@@ -258,7 +307,11 @@ extension AppModel {
     ///   library card.
     public func beginLibraryCard(showing kind: LibraryCardContent.Kind? = nil) async {
         guard canMakeLibraryCard else { return }
-        if !statistics.isLoaded { await statistics.reload() }
+        // The figures are read afresh: an import or an edit since the page was last shown counts.
+        guard await statistics.reload() else {
+            alert = LibraryCardText.notRead
+            return
+        }
         guard canMakeLibraryCard else { return }
         let session = LibraryCardSession(model: self, start: kind)
         libraryCard = session

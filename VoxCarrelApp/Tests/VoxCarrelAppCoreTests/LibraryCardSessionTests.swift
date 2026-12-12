@@ -29,6 +29,7 @@ import VoxCarrelFixtures
                 _ = try h.store().addReading(toBook: saved.id!, on: noon(2026, 1, n), basis: .byHand)
             }
         }
+        await h.model.reloadAll()
         return h
     }
 
@@ -54,11 +55,10 @@ import VoxCarrelFixtures
     }
 
     @Test func withNothingReadItStartsOnTheLibraryCard() async throws {
-        let h = try await Harness.empty()
+        let h = try await library(reading: 0)
         let session = try await open(h)
         #expect(session.kind == .library)
         #expect(session.thinYearNote == nil)
-        #expect(session.content.stamp == nil)
         #expect(LibraryCardPicture.png(session.content, covers: [:]) != nil)
     }
 
@@ -66,7 +66,65 @@ import VoxCarrelFixtures
         let h = try await library(reading: 3)
         let session = try await open(h, showing: .year(2026))
         #expect(session.kind == .year(2026))
+        // The year card stays; the note offers the library card.
+        #expect(session.thinYearNote == "2026 has 3 dated books, so the library card is shown first.")
+        session.kind = .library
         #expect(session.thinYearNote == nil)
+    }
+
+    @Test func pickingAThinYearShowsTheNote() async throws {
+        let h = try await library(reading: 3)
+        let session = try await open(h)
+        #expect(session.thinYearNote != nil)
+        session.kind = .year(2026)
+        session.kind = .library
+        #expect(session.thinYearNote == nil)
+        session.kind = .year(2026)
+        #expect(session.thinYearNote == "2026 has 3 dated books, so the library card is shown first.")
+    }
+
+    @Test func thereIsNothingToShowInAnEmptyLibrary() async throws {
+        let h = try await Harness.empty()
+        #expect(!h.model.canMakeLibraryCard)
+        await h.model.beginLibraryCard()
+        #expect(h.model.libraryCard == nil)
+    }
+
+    @Test func theCardIsMadeFromAFreshReading() async throws {
+        let h = try await library(reading: 12)
+        await h.model.statistics.reload()
+        let id = try h.id("Title 14")
+        _ = try h.store().addReading(toBook: id, on: noon(2026, 3, 1), basis: .byHand)
+        let session = try await open(h)
+        #expect(session.content.stamp == "13 READ")
+    }
+
+    @Test func aFailedReadShowsANoticeAndOpensNothing() async throws {
+        let h = try await library(reading: 12)
+        h.model.statistics.reader = { throw CocoaError(.fileReadUnknown) }
+        await h.model.beginLibraryCard()
+        #expect(h.model.libraryCard == nil)
+        #expect(h.model.alert == "VoxCarrel could not read the library for the card. Try again in a moment.")
+    }
+
+    @Test func theCoversAreReadyOnceLoaded() async throws {
+        let h = try await library(reading: 12)
+        let session = try await open(h)
+        #expect(session.coversReady)
+        let chosen = try #require(session.candidates.map(\.id).first { !session.content.coverBookIds.contains($0) })
+        session.swapCover(at: 0, to: chosen)
+        #expect(!session.coversReady)
+        await session.loadCovers()
+        #expect(session.coversReady)
+    }
+
+    @Test func theShareFileGoesWhenTheSheetCloses() async throws {
+        let h = try await library(reading: 12)
+        let session = try await open(h)
+        let url = try #require(session.shareFile(named: session.suggestedFileName))
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        session.close()
+        #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
     }
 
     @Test func swappingACover() async throws {
@@ -276,6 +334,34 @@ import VoxCarrelFixtures
         #expect(darkest(rep, x: 1075..<1105, y: 400..<800) > 0.7)
         // And the row is still written: there is ink in the stars' column of the first row.
         #expect(darkest(rep, x: 100..<1000, y: 420..<450) < 0.5)
+    }
+
+    @Test func japaneseAndHebrewTitlesStayInTheirColumn() throws {
+        for title in [
+            String(repeating: "吾輩は猫である名前はまだ無い", count: 6),
+            String(repeating: "ספר על ספרים ועל הכל ", count: 6),
+        ] {
+            let rows = (1...3).map { LibraryCardContent.Row(left: "0\($0) FEB", middle: title, right: "Buchan", stars: 5) }
+            let rep = try bitmap(try #require(LibraryCardPicture.png(fullYear(rows: rows), covers: fixedCovers)))
+            #expect(darkest(rep, x: 1075..<1105, y: 400..<560) > 0.7)
+            #expect(darkest(rep, x: 200..<500, y: 420..<450) < 0.5)
+        }
+    }
+
+    @Test func aLongAuthorIsCut() throws {
+        let rows = [LibraryCardContent.Row(left: "12 JAN", middle: "Kim", right: String(repeating: "Kipling-Smythe ", count: 8), stars: 0)]
+        let rep = try bitmap(try #require(LibraryCardPicture.png(fullYear(rows: rows, more: nil), covers: fixedCovers)))
+        #expect(darkest(rep, x: 520..<1100, y: 415..<450) > 0.7)
+        #expect(darkest(rep, x: 280..<480, y: 415..<450) < 0.7)
+    }
+
+    @Test func aLineBreakInATitleIsDrawnAsASpace() throws {
+        func card(_ title: String) -> LibraryCardContent {
+            fullYear(rows: [.init(left: "12 JAN", middle: title, right: "Kipling", stars: 0)], more: nil)
+        }
+        let broken = try #require(LibraryCardPicture.png(card("Kim\nand\tKim"), covers: fixedCovers))
+        let spaced = try #require(LibraryCardPicture.png(card("Kim and Kim"), covers: fixedCovers))
+        #expect(broken == spaced)
     }
 
     @Test func partsThatAreNotThereAreNotDrawn() throws {

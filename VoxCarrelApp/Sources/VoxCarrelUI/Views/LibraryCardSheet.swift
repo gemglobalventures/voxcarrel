@@ -51,11 +51,14 @@ struct LibraryCardSheet: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Button(LibraryCardText.copyTitle) { copy() }
+                    .disabled(!session.coversReady)
                     .accessibilityIdentifier("libraryCard.copy")
                 Button(LibraryCardText.saveTitle) { save() }
+                    .disabled(!session.coversReady)
                     .accessibilityIdentifier("libraryCard.save")
                 ShareLink(item: CardPicture(session: session, name: session.suggestedFileName), preview: SharePreview(session.suggestedFileName))
                     .labelStyle(.iconOnly)
+                    .disabled(!session.coversReady)
                     .accessibilityIdentifier("libraryCard.share")
                 Spacer(minLength: 0)
                 Button(LibraryCardText.doneTitle) { session.close() }
@@ -213,12 +216,8 @@ private struct CardPicture: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .png) { item in
-            let data = await MainActor.run { item.session.png() }
-            guard let data else { throw CocoaError(.fileWriteUnknown) }
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(item.name)
-            try data.write(to: url)
+            let url = await MainActor.run { item.session.shareFile(named: item.name) }
+            guard let url else { throw CocoaError(.fileWriteUnknown) }
             return SentTransferredFile(url)
         }
     }
