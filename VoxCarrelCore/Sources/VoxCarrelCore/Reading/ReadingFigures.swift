@@ -1,0 +1,289 @@
+import Foundation
+
+/// A name with the books behind it: "Mysteries, 9".
+public struct Counted: Equatable, Sendable {
+    public var name: String
+    public var books: Int
+    /// The books it rests on, each once, in the order they were first met.
+    public var bookIds: [Int64]
+
+    public init(name: String, books: Int, bookIds: [Int64]) {
+        self.name = name
+        self.books = books
+        self.bookIds = bookIds
+    }
+
+    /// Most books first; those with as many by name.
+    fileprivate static func ranked(_ groups: [String: Tally]) -> [Counted] {
+        groups.map { Counted(name: $0.key, books: $0.value.readings, bookIds: $0.value.bookIds) }
+            .sorted { a, b in
+                a.books != b.books ? a.books > b.books : a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+    }
+
+    /// What a group has so far: the readings, and the books they are of, each once.
+    struct Tally {
+        var readings = 0
+        var bookIds: [Int64] = []
+        private var listed: Set<Int64> = []
+
+        mutating func add(_ id: Int64) {
+            readings += 1
+            if listed.insert(id).inserted { bookIds.append(id) }
+        }
+    }
+}
+
+/// A total of hours or of pages, and how many readings it rests on, so that no figure
+/// claims more than it knows.
+public struct Measure: Equatable, Sendable {
+    public var total: Double
+    public var fromBooks: Int
+
+    public init(total: Double = 0, fromBooks: Int = 0) {
+        self.total = total
+        self.fromBooks = fromBooks
+    }
+}
+
+/// How many books were read in one year.
+public struct YearCount: Equatable, Sendable {
+    public var year: Int
+    public var books: Int
+
+    public init(year: Int, books: Int) {
+        self.year = year
+        self.books = books
+    }
+}
+
+/// What was read, for one year or for all time. Worked out from the readings and the
+/// books alone, so every page that shows it shows the same sums.
+public struct ReadingFigures: Equatable, Sendable {
+    /// The year these figures are for; nil for all time.
+    public var year: Int?
+    /// The readings counted: a book read twice is two.
+    public var books = 0
+    /// A reading counts as hours when its book has an audio form and a length; as pages
+    /// when it has a page count and is not counted in hours; else as a book only.
+    public var hours = Measure()
+    public var pages = Measure()
+    /// Twelve values, January first; empty for all time.
+    public var byMonth: [Int] = []
+    /// Oldest year first; for all time only.
+    public var byYear: [YearCount] = []
+    /// Most books first, those with as many by name.
+    public var byGenre: [Counted] = []
+    public var byAuthor: [Counted] = []
+    public var byNarrator: [Counted] = []
+    public var byForm: [Counted] = []
+    /// The books with the longest and the shortest reading, by hours and then by pages.
+    public var longest: Int64?
+    public var shortest: Int64?
+    /// The rated books, the highest rating first and the latest finished first among those.
+    /// Empty when none is rated.
+    public var highestRated: [Int64] = []
+    public var fiveStar = 0
+    /// Readings whose date is not known; for all time only.
+    public var withNoDate = 0
+    /// The readings counted.
+    public var readingIds: [Int64] = []
+
+    public static let audiobookForm = "Audiobook"
+    public static let ebookForm = "Ebook"
+
+    /// The figures for `year`, or for all time when it is nil.
+    ///
+    /// A reading whose book is not in `books` is left out, as is one of a wished book.
+    /// A reading with no known date counts in all time only. `Book` does not say which
+    /// files it has, so `audioBookIds` names the books with an audio file; a book whose
+    /// copies hold an audio form counts as audio as well. A book with no audio is an
+    /// ebook here: the form of a comic is not told apart.
+    public static func make(
+        year: Int?, readings: [Reading], books: [Int64: Book], audioBookIds: Set<Int64>,
+        calendar: Calendar = .current
+    ) -> ReadingFigures {
+        var figures = ReadingFigures(year: year)
+        if year != nil { figures.byMonth = Array(repeating: 0, count: 12) }
+
+        var genres: [String: Counted.Tally] = [:]
+        var authors: [String: Counted.Tally] = [:]
+        var narrators: [String: Counted.Tally] = [:]
+        var forms: [String: Counted.Tally] = [:]
+        var perYear: [Int: Int] = [:]
+        var seen: Set<Int64> = []
+        var longest: (key: (Double, Double), id: Int64)?
+        var shortest: (key: (Double, Double), id: Int64)?
+        var rated: [(rating: Int, finished: Date?, readingId: Int64, bookId: Int64)] = []
+
+        func add(_ name: String, _ id: Int64, to groups: inout [String: Counted.Tally]) {
+            groups[name, default: Counted.Tally()].add(id)
+        }
+
+        for reading in readings {
+            guard let book = books[reading.bookId], book.notOwned != .wished else { continue }
+            var month: Int?
+            if let finished = reading.finished {
+                let parts = calendar.dateComponents([.year, .month], from: finished)
+                if let year, parts.year != year { continue }
+                month = parts.month
+                if year == nil, let readYear = parts.year { perYear[readYear, default: 0] += 1 }
+            } else {
+                // Without a date it belongs to no year.
+                if year != nil { continue }
+                figures.withNoDate += 1
+            }
+            let id = reading.bookId
+            figures.books += 1
+            figures.readingIds.append(reading.id)
+            if let month, year != nil { figures.byMonth[month - 1] += 1 }
+
+            let isAudio = audioBookIds.contains(id) || book.externalCopies.contains { $0.form == .audio }
+            var key: (Double, Double)?
+            if isAudio, let seconds = book.durationSeconds {
+                figures.hours.total += seconds / 3600
+                figures.hours.fromBooks += 1
+                key = (seconds / 3600, 0)
+            } else if let count = book.pageCount {
+                figures.pages.total += Double(count)
+                figures.pages.fromBooks += 1
+                key = (0, Double(count))
+            }
+            if let key {
+                if longest == nil || key > longest!.key { longest = (key, id) }
+                if shortest == nil || key < shortest!.key { shortest = (key, id) }
+            }
+
+            if let genre = book.genres.first { add(genre, id, to: &genres) }
+            for author in book.authors { add(author, id, to: &authors) }
+            for narrator in book.narrators { add(narrator, id, to: &narrators) }
+            add(isAudio ? audiobookForm : ebookForm, id, to: &forms)
+            if book.rating == 5 { figures.fiveStar += 1 }
+            if book.rating > 0 { rated.append((book.rating, reading.finished, reading.id, id)) }
+            seen.insert(id)
+        }
+
+        figures.byYear = perYear.map { YearCount(year: $0.key, books: $0.value) }.sorted { $0.year < $1.year }
+        figures.byGenre = Counted.ranked(genres)
+        figures.byAuthor = Counted.ranked(authors)
+        figures.byNarrator = Counted.ranked(narrators)
+        figures.byForm = Counted.ranked(forms)
+        figures.longest = longest?.id
+        figures.shortest = shortest?.id
+        rated.sort {
+            if $0.rating != $1.rating { return $0.rating > $1.rating }
+            switch ($0.finished, $1.finished) {
+            case let (a?, b?) where a != b: return a > b
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return $0.readingId < $1.readingId
+            }
+        }
+        var listed: Set<Int64> = []
+        figures.highestRated = rated.map(\.bookId).filter { listed.insert($0).inserted }
+        return figures
+    }
+
+    /// The years that have a reading with a known date, newest first.
+    public static func years(in readings: [Reading], calendar: Calendar = .current) -> [Int] {
+        Set(readings.compactMap { $0.finished.map { calendar.component(.year, from: $0) } }).sorted(by: >)
+    }
+}
+
+/// What the library holds, without any reading history.
+public struct LibraryFigures: Equatable, Sendable {
+    public var books = 0
+    public var audiobooks = 0
+    public var ebooks = 0
+    public var comics = 0
+    public var series = 0
+    public var authors = 0
+    public var hours = 0.0
+    public var unread = 0
+    /// By each book's main genre, most first.
+    public var byGenre: [Counted] = []
+    /// By the names of the formats of the books' files; a book with files of two formats is in both.
+    public var byFormat: [Counted] = []
+    public var mostHeldAuthor: Counted?
+    /// The book with the greatest length.
+    public var longest: Int64?
+    /// The year the earliest book was added.
+    public var since: Int?
+
+    /// The figures for owned books. `formats` gives, for each book, the names of the
+    /// formats of its files ("m4b", "epub"); a book not in it is taken from its copies.
+    /// A book that is not owned is left out: wished for, or read and not owned.
+    public static func make(
+        books: [Book], formats: [Int64: Set<String>], calendar: Calendar = .current
+    ) -> LibraryFigures {
+        var figures = LibraryFigures()
+        var genres: [String: Counted.Tally] = [:]
+        var byFormat: [String: Counted.Tally] = [:]
+        var authors: [String: Counted.Tally] = [:]
+        var series: Set<String> = []
+        var longest: (seconds: Double, id: Int64)?
+        var earliest: Date?
+
+        for book in books where book.notOwned == nil {
+            guard let id = book.id else { continue }
+            figures.books += 1
+            let names = formats[id] ?? []
+            let known = names.map { FileFormat(rawValue: $0) ?? .other($0) }
+            if known.contains(where: { $0.defaultRole == .audio })
+                || (known.isEmpty && book.externalCopies.contains { $0.form == .audio })
+            {
+                figures.audiobooks += 1
+            } else if !known.isEmpty && known.allSatisfy(\.isComic) {
+                figures.comics += 1
+            } else {
+                figures.ebooks += 1
+            }
+            for name in names { byFormat[name, default: Counted.Tally()].add(id) }
+            if let genre = book.genres.first { genres[genre, default: Counted.Tally()].add(id) }
+            for author in Set(book.authors) { authors[author, default: Counted.Tally()].add(id) }
+            if let name = book.series { series.insert(name) }
+            if let seconds = book.durationSeconds {
+                figures.hours += seconds / 3600
+                if longest == nil || seconds > longest!.seconds { longest = (seconds, id) }
+            }
+            if book.readStatus == .unread { figures.unread += 1 }
+            if earliest == nil || book.dateAdded < earliest! { earliest = book.dateAdded }
+        }
+        figures.series = series.count
+        figures.authors = authors.count
+        figures.byGenre = Counted.ranked(genres)
+        figures.byFormat = Counted.ranked(byFormat)
+        figures.mostHeldAuthor = Counted.ranked(authors).first
+        figures.longest = longest?.id
+        figures.since = earliest.map { calendar.component(.year, from: $0) }
+        return figures
+    }
+}
+
+/// A day with so many readings that they were most likely marked in one go.
+public struct CrowdedDay: Equatable, Sendable {
+    public var day: Date
+    public var readingIds: [Int64]
+
+    public init(day: Date, readingIds: [Int64]) {
+        self.day = day
+        self.readingIds = readingIds
+    }
+}
+
+public enum CrowdedDays {
+    /// The days with more than `threshold` readings that were recovered or seen, rather
+    /// than given a date by their source or by hand, oldest day first.
+    public static func find(
+        in readings: [Reading], moreThan threshold: Int = 5, calendar: Calendar = .current
+    ) -> [CrowdedDay] {
+        var days: [Date: [Int64]] = [:]
+        for reading in readings where reading.basis == .recovered || reading.basis == .seen {
+            guard let finished = reading.finished else { continue }
+            days[calendar.startOfDay(for: finished), default: []].append(reading.id)
+        }
+        return days.filter { $0.value.count > threshold }
+            .map { CrowdedDay(day: $0.key, readingIds: $0.value) }
+            .sorted { $0.day < $1.day }
+    }
+}
