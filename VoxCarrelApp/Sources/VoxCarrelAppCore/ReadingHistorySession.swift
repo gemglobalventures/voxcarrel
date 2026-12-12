@@ -19,6 +19,7 @@ public enum ReadingHistoryText {
     public static let cancelTitle = "Cancel"
     public static let bringInTitle = "Bring In"
     public static let doneTitle = "Done"
+    public static let busy = "VoxCarrel is busy with something else. Try again in a moment."
     public static let notAHistory = "That file is not a reading history. Export one from Goodreads or StoryGraph."
 }
 
@@ -36,6 +37,8 @@ public final class ReadingHistorySession {
     }
 
     public private(set) var stage = Stage.reading
+    /// Said under the review when Bring In could not begin because something else was going on.
+    public private(set) var notice: String?
     /// Which service the file came from; nil when it is from neither.
     public let source: ReadingHistoryFile.Source?
 
@@ -75,10 +78,13 @@ public final class ReadingHistorySession {
     public func confirm() async {
         guard case .review(let shown) = stage, let model, model.readingHistory === self, let source else { return }
         stage = .working
+        notice = nil
         let items = items, unreadable = unreadable
         var report = shown
         var problem: String?
+        var applied = false
         await model.perform(ReadingHistoryText.working) { worker in
+            applied = true
             do {
                 report = try await worker.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: true)
             } catch {
@@ -86,6 +92,12 @@ public final class ReadingHistorySession {
             }
         }
         guard model.readingHistory === self else { return }
+        if !applied {
+            // The operation was refused, so nothing was changed: back to the review.
+            notice = ReadingHistoryText.busy
+            stage = .review(shown)
+            return
+        }
         stage = problem.map(Stage.failed) ?? .done(report)
     }
 

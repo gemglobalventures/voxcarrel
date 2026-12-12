@@ -88,4 +88,50 @@ import VoxCarrelCore
         #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
         #expect(try await worker.rows(for: .wishList, search: "").isEmpty)
     }
+
+    @Test func aRefusedImportGoesBackToReviewAndSaysSo() async throws {
+        let h = try await Harness.empty()
+        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
+        let session = try #require(h.model.readingHistory)
+        let shown = try review(h)
+        h.model.busyLabel = "Something else"
+        await session.confirm()
+        #expect(session.stage == .review(shown))
+        #expect(session.notice == "VoxCarrel is busy with something else. Try again in a moment.")
+        h.model.busyLabel = nil
+        let worker = try #require(h.model.worker)
+        #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
+        #expect(h.model.sidebar.wishListCount == 0 && !h.model.canUndo)
+        await session.confirm()
+        guard case .done = session.stage else { Issue.record("stage is \(session.stage)"); return }
+        #expect(session.notice == nil)
+        #expect(try await !worker.rows(for: .readNotOwned, search: "").isEmpty)
+    }
+
+    @Test func cancelWhileReadingLeavesAndDropsTheLateResult() async throws {
+        let h = try await Harness.empty()
+        h.model.askWhereListIsHeld(try file(Self.goodreads, in: h))
+        let session = try #require(h.model.readingHistory)
+        #expect(session.stage == .reading)
+        session.cancel()
+        #expect(h.model.readingHistory == nil)
+        await h.model.settle()
+        #expect(session.stage == .reading)
+        #expect(h.model.readingHistory == nil)
+    }
+
+    @Test func aSecondConfirmWhileWorkingBringsInNothingMore() async throws {
+        let h = try await Harness.empty()
+        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
+        let session = try #require(h.model.readingHistory)
+        let other = Task { await session.confirm() }
+        await session.confirm()
+        await other.value
+        guard case .done = session.stage else { Issue.record("stage is \(session.stage)"); return }
+        // One operation: one Undo takes it all back.
+        await h.model.undo()
+        let worker = try #require(h.model.worker)
+        #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
+        #expect(try await worker.rows(for: .wishList, search: "").isEmpty)
+    }
 }

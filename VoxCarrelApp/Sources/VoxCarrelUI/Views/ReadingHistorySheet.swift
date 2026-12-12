@@ -29,6 +29,11 @@ struct ReadingHistorySheet: View {
                 } else {
                     lists(report)
                 }
+                if let notice = session.notice {
+                    Text(notice)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("readingHistory.notice")
+                }
             case .done:
                 Text(ReadingHistoryText.brought)
                     .fixedSize(horizontal: false, vertical: true)
@@ -44,7 +49,11 @@ struct ReadingHistorySheet: View {
                     Button(ReadingHistoryText.bringInTitle) { Task { await session.confirm() } }
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("readingHistory.bringIn")
-                } else if session.stage == .reading || session.stage == .working {
+                } else if session.stage == .reading {
+                    Button(ReadingHistoryText.cancelTitle) { session.cancel() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("readingHistory.cancel")
+                } else if session.stage == .working {
                     EmptyView()
                 } else {
                     Button(ReadingHistoryText.doneTitle) { session.cancel() }
@@ -54,6 +63,8 @@ struct ReadingHistorySheet: View {
             }
         }
         .padding(20)
+        // Escape leaves the sheet in every stage but the one that is bringing in.
+        .onExitCommand { session.cancel() }
         .frame(width: 520)
     }
 
