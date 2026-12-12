@@ -557,6 +557,13 @@ public final class AppModel {
     /// behind its list (`openLibrary`): the status bar says so.
     public internal(set) var isCheckingLibrary = false
 
+    /// The books a figure of the Statistics page opened, while `.statisticsBooks` is shown;
+    /// nil whenever anything else is.
+    public internal(set) var statisticsPick: StatisticsPick?
+
+    /// The Statistics page's figures. Made when first asked for.
+    @ObservationIgnored public private(set) lazy var statistics = StatisticsModel(model: self)
+
     public internal(set) var sidebar = SidebarData(counts: [:], browse: [:], collections: [])
 
     /// Setting it reloads `rows`.
@@ -566,6 +573,10 @@ public final class AppModel {
             guard newValue != storedSidebarSelection else { return }
             // The Hidden list is there to be chosen only while hidden books are shown.
             if newValue == .hidden, !showsHiddenBooks { return }
+            // The books of a figure are shown only while there are some to show.
+            let newValue = newValue == .statisticsBooks && statisticsPick == nil ? .statistics : newValue
+            guard newValue != storedSidebarSelection else { return }
+            if newValue != .statisticsBooks { statisticsPick = nil }
             storedSidebarSelection = newValue
             // A look for covers was for the list that was shown: it ends with it.
             endFindCovers()
@@ -816,7 +827,7 @@ public final class AppModel {
     @ObservationIgnored private var rowsGeneration = 0
     @ObservationIgnored var inspectorGeneration = 0
 
-    private func browseChanged() {
+    func browseChanged() {
         latestReload = spawn { await self.reloadRows() }
     }
 
@@ -833,7 +844,8 @@ public final class AppModel {
         let generation = rowsGeneration
         do {
             // WF24: the inbox has no book rows, and the library is not asked for any.
-            let read = item == .inbox
+            if item == .statisticsBooks { await worker.setStatisticsBookIds(statisticsPick?.bookIds ?? []) }
+            let read = item.showsNoBookRows
                 ? ShownBooks(rows: [], series: nil) : try await worker.shownBooks(for: item, search: search)
             await beforeApplyingRows?(search)
             // A5: a newer reload has started (or finished) since; its answer is the one wanted.
@@ -847,7 +859,7 @@ public final class AppModel {
             }
             shownSeries = read.series
             shownMissingLinks = read.missingLinks
-            if item != .inbox { highlightCounts = read.highlightCounts }
+            if !item.showsNoBookRows { highlightCounts = read.highlightCounts }
             // Before the rows: the items are worked out from the rows and what they are of.
             shown = (item, search)
             rows = storedSort.sorted(fetched, showing: item)
@@ -910,17 +922,19 @@ public final class AppModel {
                 // WF13
                 if storedSidebarSelection == .inbox, !showsInbox { storedSidebarSelection = .allBooks }
                 if storedSidebarSelection == .hidden, !showsHiddenBooks { storedSidebarSelection = .allBooks }
+                if storedSidebarSelection == .statisticsBooks, statisticsPick == nil { storedSidebarSelection = .statistics }
                 let item = storedSidebarSelection
                 let search = storedSearchText
                 // WF24
-                let read = item == .inbox
+                if item == .statisticsBooks { await worker.setStatisticsBookIds(statisticsPick?.bookIds ?? []) }
+                let read = item.showsNoBookRows
                     ? ShownBooks(rows: [], series: nil) : try await worker.shownBooks(for: item, search: search)
                 if generation == rowsGeneration {
                     // SV13: the series' list is read again with its books, from the catalogue.
                     let fetched = withMissingRows(read, search: search)
                     shownSeries = read.series
                     shownMissingLinks = read.missingLinks
-                    if item != .inbox { highlightCounts = read.highlightCounts }
+                    if !item.showsNoBookRows { highlightCounts = read.highlightCounts }
                     shown = (item, search)
                     rows = storedSort.sorted(fetched, showing: item)
                     rowsLoaded = true

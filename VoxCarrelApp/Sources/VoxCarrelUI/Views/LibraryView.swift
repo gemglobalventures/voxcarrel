@@ -9,6 +9,9 @@ struct LibraryView: View {
 
     var body: some View {
         @Bindable var model = model
+        // The Statistics page has no book to inspect.
+        let inspectorIsOpen = Binding(
+            get: { inspectorShown && model.sidebarSelection != .statistics }, set: { inspectorShown = $0 })
 
         NavigationSplitView {
             SidebarView()
@@ -23,7 +26,7 @@ struct LibraryView: View {
         } detail: {
             BooksView()
                 .frame(minWidth: 320, minHeight: 300)
-                .inspector(isPresented: $inspectorShown) {
+                .inspector(isPresented: inspectorIsOpen) {
                     InspectorView()
                         .inspectorColumnWidth(min: 240, ideal: 320, max: 420)
                 }
@@ -266,6 +269,10 @@ private struct BooksView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Divider()
             }
+            if model.sidebarSelection == .statisticsBooks, let pick = model.statisticsPick {
+                StatisticsBackBar(title: pick.title) { model.sidebarSelection = .statistics }
+                Divider()
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let bar = model.statusBar {
@@ -336,7 +343,33 @@ private struct BooksView: View {
             }
         case .inbox:
             InboxView()
+        case .statistics:
+            StatisticsView(stats: model.statistics)
         }
+    }
+}
+
+/// The bar above the books a figure of the Statistics page opened: the way back, and what the books are.
+private struct StatisticsBackBar: View {
+    let title: String
+    let back: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: back) {
+                Label("Statistics", systemImage: "chevron.left")
+            }
+            .buttonStyle(.link)
+            .accessibilityIdentifier("statistics.back")
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
+                .accessibilityIdentifier("statistics.pickTitle")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

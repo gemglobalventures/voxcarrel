@@ -1,0 +1,318 @@
+import Charts
+import SwiftUI
+import VoxCarrelAppCore
+import VoxCarrelCore
+
+/// The Statistics page: what has been read in a year or in all time, and the library in
+/// figures. Every figure and row opens its books.
+struct StatisticsView: View {
+    @Environment(AppModel.self) private var model
+    let stats: StatisticsModel
+    /// The lists that are open past their first five rows.
+    @State private var expanded: Set<String> = []
+
+    private static let monthInitials = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if stats.isLoaded {
+                    offer
+                    readingSection
+                    librarySection
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .task { await stats.reload() }
+        .accessibilityIdentifier("statistics.page")
+    }
+
+    // MARK: Crowded days
+
+    @ViewBuilder private var offer: some View {
+        if let day = stats.crowded.first {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(StatisticsText.question(count: day.readingIds.count, day: day.day))
+                HStack {
+                    Button(StatisticsText.theyWere) { stats.dismiss(day) }
+                        .accessibilityIdentifier("statistics.theyWere")
+                    Button(StatisticsText.markUnknown) { Task { await stats.markUnknown(day) } }
+                        .accessibilityIdentifier("statistics.markUnknown")
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityIdentifier("statistics.offer")
+        } else if let marked = stats.marked {
+            HStack {
+                Text(StatisticsText.marked(marked.readingIds.count))
+                Button(StatisticsText.putBack) { Task { await stats.putBack() } }
+                    .accessibilityIdentifier("statistics.putBack")
+            }
+            .accessibilityIdentifier("statistics.marked")
+        }
+    }
+
+    // MARK: What was read
+
+    @ViewBuilder private var readingSection: some View {
+        let figures = stats.reading
+        if stats.years.isEmpty && figures.books == 0 {
+            Text(StatisticsText.nothingRead)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("statistics.nothingRead")
+        } else {
+            picker
+            if figures.books > 0 {
+                tiles(figures)
+                chart(figures)
+                lists(figures)
+                highlights(figures)
+            } else {
+                Text("Nothing read in \(stats.year.map(String.init) ?? "this time").")
+                    .foregroundStyle(.secondary)
+            }
+            if stats.year == nil, figures.withNoDate > 0 {
+                Text("and \(figures.withNoDate) with no date")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("statistics.noDate")
+            }
+        }
+    }
+
+    private var picker: some View {
+        @Bindable var stats = stats
+        return Picker("Read in", selection: $stats.year) {
+            Text(StatisticsText.allTime).tag(Int?.none)
+            ForEach(stats.years, id: \.self) { Text(String($0)).tag(Int?.some($0)) }
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+        .accessibilityIdentifier("statistics.year")
+    }
+
+    private func tiles(_ figures: ReadingFigures) -> some View {
+        HStack(alignment: .top, spacing: 32) {
+            tile("\(figures.books)", figures.books == 1 ? "book" : "books", id: "books", from: nil)
+            if figures.hours.total > 0 {
+                tile(
+                    Self.number(figures.hours.total), "hours", id: "hours",
+                    from: figures.hours.fromBooks < figures.books ? figures.hours.fromBooks : nil)
+            }
+            if figures.pages.total > 0 {
+                tile(
+                    Self.number(figures.pages.total), "pages", id: "pages",
+                    from: figures.pages.fromBooks < figures.books ? figures.pages.fromBooks : nil)
+            }
+        }
+    }
+
+    private func tile(_ value: String, _ label: String, id: String, from: Int?) -> some View {
+        Button { stats.showReadings() } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value).font(.system(size: 40, weight: .semibold)).monospacedDigit()
+                Text(label).foregroundStyle(.secondary)
+                if let from {
+                    Text(StatisticsText.fromBooks(from, of: stats.reading.books))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("statistics.tile.\(id)")
+    }
+
+    private static func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0)))
+    }
+
+    // MARK: Chart
+
+    private struct Bar: Identifiable {
+        var id: String
+        var label: String
+        var count: Int
+    }
+
+    private func bars(_ figures: ReadingFigures) -> [Bar] {
+        if figures.year != nil {
+            return figures.byMonth.enumerated().map {
+                Bar(id: String(format: "%02d", $0.offset + 1), label: Self.monthInitials[$0.offset], count: $0.element)
+            }
+        }
+        return figures.byYear.map { Bar(id: String($0.year), label: String($0.year), count: $0.books) }
+    }
+
+    @ViewBuilder private func chart(_ figures: ReadingFigures) -> some View {
+        let bars = bars(figures)
+        // No chart when every value is zero: an empty axis says nothing.
+        if bars.contains(where: { $0.count > 0 }) {
+            let labels = Dictionary(uniqueKeysWithValues: bars.map { ($0.id, $0.label) })
+            Chart(bars) { bar in
+                BarMark(x: .value("Period", bar.id), y: .value("Books", bar.count))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .chartXAxis {
+                AxisMarks { value in
+                    AxisValueLabel {
+                        if let key = value.as(String.self), let label = labels[key] { Text(label) }
+                    }
+                }
+            }
+            .frame(height: 160)
+            .accessibilityIdentifier("statistics.chart")
+        }
+    }
+
+    // MARK: Lists
+
+    @ViewBuilder private func lists(_ figures: ReadingFigures) -> some View {
+        let groups: [(String, String, [Counted])] = [
+            ("genre", "Genre", figures.byGenre), ("author", "Author", figures.byAuthor),
+            ("narrator", "Narrator", figures.byNarrator), ("form", "Form", figures.byForm),
+        ]
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), alignment: .top)], alignment: .leading, spacing: 24) {
+            ForEach(groups.filter { !$0.2.isEmpty }, id: \.0) { group in
+                countedList(group.0, title: group.1, rows: group.2)
+            }
+        }
+    }
+
+    private func countedList(_ id: String, title: String, rows: [Counted]) -> some View {
+        let open = expanded.contains(id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            ForEach(open ? rows : Array(rows.prefix(5)), id: \.name) { counted in
+                countedRow(counted)
+            }
+            if rows.count > 5 {
+                Button(open ? "Show Fewer" : "Show All") {
+                    if open { expanded.remove(id) } else { expanded.insert(id) }
+                }
+                .buttonStyle(.link)
+                .accessibilityIdentifier("statistics.showAll.\(id)")
+            }
+        }
+    }
+
+    private func countedRow(_ counted: Counted) -> some View {
+        Button { stats.show(counted) } label: {
+            HStack {
+                Text(counted.name).lineLimit(1)
+                Spacer(minLength: 8)
+                Text("\(counted.books)").foregroundStyle(.secondary).monospacedDigit()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("statistics.row.\(counted.name)")
+    }
+
+    // MARK: Single books
+
+    @ViewBuilder private func highlights(_ figures: ReadingFigures) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let id = figures.longest { bookRow("Longest", id) }
+            if let id = figures.shortest { bookRow("Shortest", id) }
+            if let id = figures.highestRated.first { bookRow("Highest rated", id) }
+            if figures.fiveStar > 0 {
+                Button { stats.showFiveStars() } label: {
+                    HStack {
+                        Text("Five stars")
+                        Spacer(minLength: 8)
+                        Text("\(figures.fiveStar)").foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("statistics.fiveStars")
+            }
+        }
+    }
+
+    private func bookRow(_ label: String, _ id: Int64) -> some View {
+        Button { stats.show(book: id) } label: {
+            HStack {
+                Text(label)
+                Spacer(minLength: 8)
+                Text(stats.title(ofBook: id)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("statistics.book.\(label)")
+    }
+
+    // MARK: The library
+
+    @ViewBuilder private var librarySection: some View {
+        let library = stats.library
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your Library").font(.title2.weight(.semibold))
+            if library.books > 0 {
+                HStack(alignment: .top, spacing: 32) {
+                    plain("\(library.books)", library.books == 1 ? "book" : "books")
+                    if library.audiobooks > 0 { plain("\(library.audiobooks)", "audiobooks") }
+                    if library.ebooks > 0 { plain("\(library.ebooks)", "ebooks") }
+                    if library.comics > 0 { plain("\(library.comics)", "comics") }
+                }
+                HStack(alignment: .top, spacing: 32) {
+                    if library.series > 0 { plain("\(library.series)", "series") }
+                    if library.authors > 0 { plain("\(library.authors)", "authors") }
+                    if library.hours > 0 { plain(Self.number(library.hours), "hours") }
+                    if library.unread > 0 { plain("\(library.unread)", "unread") }
+                    if let since = library.since { plain(String(since), "since") }
+                }
+                if let id = library.longest { bookRow("Longest", id) }
+                if let author = library.mostHeldAuthor {
+                    Button { stats.show(author) } label: {
+                        HStack {
+                            Text("Most books by")
+                            Spacer(minLength: 8)
+                            Text("\(author.name), \(author.books)").foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("statistics.mostHeldAuthor")
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), alignment: .top)], alignment: .leading, spacing: 24) {
+                    if !library.byGenre.isEmpty { countedList("libraryGenre", title: "Genre", rows: library.byGenre) }
+                    if !library.byFormat.isEmpty { countedList("libraryFormat", title: "Format", rows: library.byFormat) }
+                    if !model.sidebar.tidy.isEmpty { tidyList }
+                }
+            }
+        }
+        .accessibilityIdentifier("statistics.library")
+    }
+
+    private var tidyList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Tidy").font(.headline)
+            ForEach(model.sidebar.tidy.filter { $0.count > 0 }) { line in
+                Button { model.sidebarSelection = line.item } label: {
+                    HStack {
+                        Text(line.check.title).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text("\(line.count)").foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func plain(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit()
+            Text(label).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

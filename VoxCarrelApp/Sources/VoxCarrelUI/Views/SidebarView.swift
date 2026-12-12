@@ -39,6 +39,7 @@ struct SidebarView: View {
         case .onKindle: Text("\(model.onKindleCount)")
         case .hidden: Text("\(model.hiddenBookCount)")
         case .readNotOwned, .wishList: some(model.sidebar.notOwnedCount(of: item))
+        case .statistics, .statisticsBooks: nil
         default: Text("\(model.sidebar.counts[item] ?? 0)")
         }
     }
@@ -237,7 +238,8 @@ struct SidebarView: View {
     /// The list always has one item selected: clicking empty space changes nothing.
     private var selection: Binding<SidebarItem?> {
         Binding(
-            get: { model.sidebarSelection },
+            // The books of a figure are still of the Statistics place.
+            get: { model.sidebarSelection == .statisticsBooks ? .statistics : model.sidebarSelection },
             set: { item in
                 if let item { model.sidebarSelection = item }
             })

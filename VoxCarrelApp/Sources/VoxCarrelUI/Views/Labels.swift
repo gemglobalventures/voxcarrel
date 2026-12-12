@@ -28,6 +28,7 @@ extension SidebarItem {
         case .upNext: "text.line.first.and.arrowtriangle.forward"
         case .readNotOwned: "text.badge.checkmark"
         case .wishList: "star"
+        case .statistics, .statisticsBooks: "chart.bar"
         case .missingFromSeries: "rectangle.stack.badge.minus"
         case .shelf: "line.3.horizontal.decrease.circle"
         case .tidy: "wand.and.sparkles"

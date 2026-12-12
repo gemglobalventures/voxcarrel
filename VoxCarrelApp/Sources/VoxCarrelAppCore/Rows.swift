@@ -55,6 +55,17 @@ public enum SidebarItem: Hashable, Sendable {
     /// The books wished for, which have no files. Shown only while there is one, as
     /// `readNotOwned` is.
     case wishList
+    /// What has been read and what the library holds, in figures. A place of its own: it
+    /// has no book rows, and the inspector is hidden while it is shown. Always the first
+    /// line of the Library section, and not one of `fixed`.
+    case statistics
+    /// The books one figure of the Statistics page opens (`AppModel.statisticsPick`). Never
+    /// a line of the sidebar, where Statistics stays marked while it is shown.
+    case statisticsBooks
+
+    /// Whether the middle of the window shows no book rows for this item: the Inbox's
+    /// arrivals, or the Statistics page.
+    public var showsNoBookRows: Bool { self == .inbox || self == .statistics }
 
     /// Whether this is one of the two lists of books that are not owned: what their
     /// own readings see whatever `AppModel.showsBooksWithoutFiles` says.

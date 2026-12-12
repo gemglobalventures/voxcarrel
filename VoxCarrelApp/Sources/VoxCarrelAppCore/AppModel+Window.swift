@@ -70,6 +70,8 @@ extension AppModel {
         case .upNext: "Up Next"
         case .readNotOwned: "Read, Not Owned"
         case .wishList: "Wish List"
+        case .statistics: "Statistics"
+        case .statisticsBooks: statisticsPick?.title ?? "Statistics"
         case .missingFromSeries: "Missing Books"
         case .shelf(let id): sidebar.shelves.first { $0.id == id }?.name ?? "Shelf"
         case .tidy(let check): check.title
@@ -84,6 +86,7 @@ extension AppModel {
     /// How many books are shown: "128 books".
     public var windowSubtitle: String {
         if sidebarSelection == .inbox { return inboxSubtitle }
+        if sidebarSelection == .statistics { return "" }
         // None of these lines is a book of the library: they are counted as what they are.
         if sidebarSelection == .missingFromSeries {
             return rows.count == 1 ? "1 book your series lack" : "\(rows.count) books your series lack"
@@ -209,7 +212,7 @@ extension AppModel {
     public var emptyState: EmptyState? {
         guard isLibraryOpen, rowsLoaded, rows.isEmpty, let all = sidebar.counts[.allBooks] else { return nil }
         // WF24: the Inbox has its own words for when nothing is waiting.
-        guard sidebarSelection != .inbox else { return nil }
+        guard !sidebarSelection.showsNoBookRows else { return nil }
         // R10
         if sidebarSelection == .onAudible, sidebar.counts[.onAudible] == 0 { return .noAudibleBooks }
         if sidebarSelection == .hidden, sidebar.hiddenCount == 0 { return .noHiddenBooks }
@@ -228,6 +231,7 @@ extension AppModel {
         guard isLibraryOpen, rowsLoaded else { return .notLoaded }
         // WF24
         if sidebarSelection == .inbox { return .inbox }
+        if sidebarSelection == .statistics { return .statistics }
         return emptyState.map(BooksContent.empty) ?? .books
     }
 
@@ -269,6 +273,8 @@ public enum BooksContent: Equatable, Sendable {
     case books
     /// The Inbox is what the sidebar shows: the arrivals (`AppModel.inboxRows`), no books.
     case inbox
+    /// The Statistics page: figures, no books.
+    case statistics
 }
 
 /// Why the grid or the list has nothing in it.

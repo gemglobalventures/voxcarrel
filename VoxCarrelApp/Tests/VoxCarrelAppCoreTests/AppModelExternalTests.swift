@@ -91,7 +91,7 @@ private let glassASIN = "B0GLASSTID"
         // Everything is on to begin with, in the sidebar's order; the lists that have
         // nothing (no watch folder, no Kindle book, no hidden book shown) are not there.
         let all = h.model.libraryEntries
-        #expect(all.first == .allBooks && all.contains(.upNext) && all.contains(.notDownloaded))
+        #expect(all.first == .statistics && all[1] == .allBooks && all.contains(.upNext) && all.contains(.notDownloaded))
         #expect(all.firstIndex(of: .onAudible)! + 1 == all.firstIndex(of: .notDownloaded)!)
         #expect(!all.contains(.inbox) && !all.contains(.hidden))
         #expect(SidebarItem.choices.allSatisfy { h.model.isInSidebar($0) })
@@ -121,7 +121,7 @@ private let glassASIN = "B0GLASSTID"
         h.model.setInSidebar(.allBooks, false)
         h.model.setInSidebar(.inbox, false)
         #expect(h.model.isInSidebar(.allBooks) && h.model.isInSidebar(.inbox))
-        #expect(h.model.libraryEntries.first == .allBooks)
+        #expect(h.model.libraryEntries.prefix(2) == [.statistics, .allBooks])
 
         let again = h.relaunched()
         await again.start()

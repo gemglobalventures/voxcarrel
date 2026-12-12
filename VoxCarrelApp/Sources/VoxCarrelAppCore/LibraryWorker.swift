@@ -205,7 +205,7 @@ public actor LibraryWorker {
     /// The two lists of books that are not owned see them whatever the switch says; every
     /// other list sees them only while the owner has asked to (`showsBooksWithoutFiles`).
     private func seeing<T>(_ item: SidebarItem, _ read: () throws -> T) rethrows -> T {
-        let withNotOwned = item.listsBooksWithoutFiles || showsBooksWithoutFiles
+        let withNotOwned = item.listsBooksWithoutFiles || item == .statisticsBooks || showsBooksWithoutFiles
         return try BookScope.readingOnce {
             try BookScope.$withNotOwned.withValue(withNotOwned) { try item == .hidden ? read() : BookScope.visible(read) }
         }
@@ -225,6 +225,37 @@ public actor LibraryWorker {
     /// The two scopes travel together here.
     private func shown<T>(_ read: () throws -> T) rethrows -> T {
         try BookScope.visible { try BookScope.$withNotOwned.withValue(showsBooksWithoutFiles, operation: read) }
+    }
+
+    /// The books the Statistics page's figure opened, for `.statisticsBooks` to list.
+    private var statisticsBookIds: [Int64] = []
+
+    public func setStatisticsBookIds(_ ids: [Int64]) {
+        statisticsBookIds = ids
+    }
+
+    /// Everything the Statistics page works its figures out of, read in one go. Readings
+    /// and books are those of the library's own scope: read-not-owned books are in, hidden
+    /// ones are out. The figures themselves leave out what they do not count.
+    public func statisticsRead() throws -> StatisticsRead {
+        try BookScope.readingOnce {
+            try BookScope.visible {
+                var read = StatisticsRead()
+                read.readings = try store.allReadings()
+                for book in try store.books() { if let id = book.id { read.books[id] = book } }
+                read.audioBookIds = try store.bookIds(having: .audio)
+                read.comicBookIds = try store.comicBookIds()
+                for file in try store.allFiles() where file.role != .extra {
+                    if let id = file.bookId { read.formats[id, default: []].insert(file.format.rawValue) }
+                }
+                return read
+            }
+        }
+    }
+
+    /// Marks readings as having no known date, or puts their dates back.
+    public func setDateUnknown(_ unknown: Bool, forReadings ids: [Int64], restoring dates: [Int64: Date]) throws {
+        try store.setDateUnknown(unknown, forReadings: ids, restoring: dates)
     }
 
     /// The most rows a list has for its books to be asked about one by one.
@@ -884,7 +915,9 @@ public actor LibraryWorker {
         // What one check of the library's tidiness finds.
         case .tidy(let check): try books(withIds: try service.tidyFindings(including: tidyChecksActedOn)[check] ?? [])
         // The inbox lists arrivals, which are not yet books.
-        case .inbox: []
+        case .inbox, .statistics: []
+        // The books a figure of the Statistics page opened: read-not-owned ones too.
+        case .statisticsBooks: try books(withIds: statisticsBookIds)
         // Asked for by name: these are the books every other list leaves out.
         case .hidden: try store.hiddenBooks()
         }

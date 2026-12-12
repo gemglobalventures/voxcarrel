@@ -64,7 +64,7 @@ extension AppModel {
     /// to show and that the owner has not turned off.
     public var libraryEntries: [SidebarItem] {
         let order: [SidebarItem] = [
-            .inbox, .allBooks, .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible,
+            .statistics, .inbox, .allBooks, .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible,
             .notDownloaded, .onKindle, .unread, .inProgress, .finished, .needsAttention, .readNotOwned, .wishList,
             .hidden,
         ]
