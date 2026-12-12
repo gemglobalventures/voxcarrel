@@ -38,6 +38,9 @@ struct ReadingHistorySheet: View {
                 Text(ReadingHistoryText.brought)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("readingHistory.message")
+                if !session.coverBooks.isEmpty {
+                    FindCoversBar(session: session.findCovers) { Task { await session.findCoversOfAddedBooks() } }
+                }
             }
 
             HStack(spacing: 8) {
@@ -110,5 +113,40 @@ struct ReadingHistorySheet: View {
         }
         .disabled(lines.isEmpty)
         .accessibilityIdentifier("readingHistory.\(id)")
+    }
+}
+
+/// The button that looks covers up, with what it sends beside it; while it runs, how far
+/// it has got and Stop; afterwards, what it found. Nothing is asked until the button is clicked.
+struct FindCoversBar: View {
+    let session: FindCoversSession?
+    let start: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let session, session.phase != .ready {
+                HStack(spacing: 8) {
+                    if session.phase == .running { ProgressView().controlSize(.small) }
+                    Text(session.text ?? "")
+                        .accessibilityIdentifier("findCovers.progress")
+                    if session.phase == .running {
+                        Spacer(minLength: 8)
+                        Button(FindCoversText.stopTitle) { session.stop() }
+                            .disabled(!session.canStop)
+                            .accessibilityIdentifier("findCovers.stop")
+                    }
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Button(FindCoversText.buttonTitle, action: start)
+                        .accessibilityIdentifier("findCovers.start")
+                    Text(FindCoversText.beside)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("findCovers.beside")
+                }
+            }
+        }
     }
 }

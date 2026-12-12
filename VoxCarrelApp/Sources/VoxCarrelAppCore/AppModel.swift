@@ -566,6 +566,8 @@ public final class AppModel {
             // The Hidden list is there to be chosen only while hidden books are shown.
             if newValue == .hidden, !showsHiddenBooks { return }
             storedSidebarSelection = newValue
+            // What was found for one list is not said above another.
+            if findCovers?.phase != .running { findCovers = nil }
             // GS19: chosen by the owner, not by going back from a series.
             if !isGoingBack { forgetSeriesReturn() }
             // GH-b: nor is it where a change to the genres left it.
@@ -1831,6 +1833,8 @@ public final class AppModel {
     public internal(set) var hardcoverSync: HardcoverSyncSession?
     /// The sheet that brings in a Goodreads or StoryGraph export, while it is up.
     public internal(set) var readingHistory: ReadingHistorySession?
+    /// The look for covers of the list shown (Read, Not Owned or Wish List), once begun.
+    public internal(set) var findCovers: FindCoversSession?
     /// The books the owner has ticked to be kept in step, as the catalogue has them.
     public internal(set) var hardcoverTracked: Set<Int64> = []
 

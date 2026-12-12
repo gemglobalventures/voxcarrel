@@ -58,7 +58,7 @@ public enum SidebarItem: Hashable, Sendable {
 
     /// Whether this is one of the two lists of books that are not owned: what their
     /// own readings see whatever `AppModel.showsBooksWithoutFiles` says.
-    var listsBooksWithoutFiles: Bool { self == .readNotOwned || self == .wishList }
+    public var listsBooksWithoutFiles: Bool { self == .readNotOwned || self == .wishList }
 
     /// The eight items every library has, in sidebar order.
     public static let fixed: [SidebarItem] = [

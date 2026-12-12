@@ -115,6 +115,50 @@ public actor LibraryWorker {
         try await lookup.withLock { $0 }.cover(for: candidate)
     }
 
+    /// The only sources a cover is looked for at, whatever else is turned on: the two a
+    /// lookup asks by default. Find Covers says so beside its button.
+    static let coverSources: Set<LookupSource> = [.openLibrary, .audible]
+
+    /// The cover of the book a lookup by its title, author and ISBN finds: the first result
+    /// that is not plainly another edition, has the book's title and has a picture that can
+    /// be had. Nil when there is none. Nothing is written to the library.
+    public nonisolated func foundCover(for row: BookRow) async -> CoverImage? {
+        let title = row.book.title.trimmed
+        let query = LookupQuery(
+            title: title, author: row.book.authors.lazy.compactMap(\.trimmedOrNil).first ?? "",
+            isbn: row.book.isbn?.trimmedOrNil)
+        guard !query.isEmpty else { return nil }
+        let found = await lookUp(
+            query, preferAudio: false, language: nil, sources: Self.coverSources,
+            book: LookupBookContext(metadata: row.book.metadata))
+        let wanted = Self.titleKey(title)
+        var tried = 0
+        for candidate in found.candidates where candidate.coverURL != nil {
+            guard !Task.isCancelled, tried < 3 else { return nil }
+            if found.verdicts[candidate.id]?.isDifferent == true { continue }
+            // A result whose title is no part of the book's, or the reverse, is another book.
+            let theirs = Self.titleKey(candidate.metadata.title)
+            guard !wanted.isEmpty, theirs.hasPrefix(wanted) || wanted.hasPrefix(theirs), !theirs.isEmpty else { continue }
+            tried += 1
+            if let cover = try? await lookupCover(for: candidate) { return cover }
+        }
+        return nil
+    }
+
+    private nonisolated static func titleKey(_ title: String) -> String {
+        String(title.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
+    /// The rows of these books, in the order given; an id that is no book's is left out.
+    /// Every book is read, whether or not it is owned.
+    public func rows(forBookIds ids: [Int64]) throws -> [BookRow] {
+        let highlights = try store.highlightCounts()
+        return try ids.compactMap { id in
+            guard let book = try store.book(id: id) else { return nil }
+            return row(for: book, id: id, files: try store.files(bookId: id), highlights: highlights[id] ?? 0)
+        }
+    }
+
     /// The smaller picture of the candidate's cover, for its row in the results.
     public nonisolated func lookupThumbnail(for candidate: LookupCandidate) async throws -> CoverImage {
         try await lookup.withLock { $0 }.thumbnail(for: candidate)

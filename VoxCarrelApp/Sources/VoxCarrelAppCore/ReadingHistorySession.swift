@@ -41,6 +41,11 @@ public final class ReadingHistorySession {
     public private(set) var notice: String?
     /// Which service the file came from; nil when it is from neither.
     public let source: ReadingHistoryFile.Source?
+    /// After bringing in: the books it just added that have no cover. Nothing is looked up
+    /// for them until the button is clicked.
+    public private(set) var coverBooks: [Int64] = []
+    /// The look for their covers, once the button has been clicked.
+    public private(set) var findCovers: FindCoversSession?
 
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private let worker: LibraryWorker
@@ -99,11 +104,40 @@ public final class ReadingHistorySession {
             return
         }
         stage = problem.map(Stage.failed) ?? .done(report)
+        if problem == nil { coverBooks = await booksJustAdded(in: report) }
+    }
+
+    /// The books of the two lists whose title and authors a line of the report that brought
+    /// a book in gives, and that have no cover.
+    private func booksJustAdded(in report: ReadingHistoryReport) async -> [Int64] {
+        let added = Set((report.newRead + report.newWished).map { Self.key($0.title, $0.authors) })
+        guard !added.isEmpty else { return [] }
+        var found: [Int64] = []
+        for list in [SidebarItem.readNotOwned, .wishList] {
+            for row in (try? await worker.rows(for: list, search: "")) ?? [] where row.coverURL == nil {
+                if added.contains(Self.key(row.book.title, row.book.authors)) { found.append(row.id) }
+            }
+        }
+        return found
+    }
+
+    private static func key(_ title: String, _ authors: [String]) -> String {
+        ([title] + authors).joined(separator: "\u{1F}")
+    }
+
+    /// Looks for the covers of the books just added. Only the click on the button calls this.
+    public func findCoversOfAddedBooks() async {
+        guard findCovers == nil, !coverBooks.isEmpty, let model, model.readingHistory === self,
+              let session = model.makeFindCovers(for: coverBooks)
+        else { return }
+        findCovers = session
+        await session.start()
     }
 
     /// Closes the sheet. Not while the import is under way.
     public func cancel() {
         guard let model, model.readingHistory === self, stage != .working else { return }
+        findCovers?.stop()
         model.readingHistory = nil
     }
 }
