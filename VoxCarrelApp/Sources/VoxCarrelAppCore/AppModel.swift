@@ -955,6 +955,9 @@ public final class AppModel {
             show(error)
         }
         await refreshInspector(keepEdits: keepEdits)
+        // The Statistics page, while it is shown, follows the library: an import, an undo
+        // or a change of a reading counts at once.
+        if showsStatistics { await statistics.reload() }
         // Books that have just come in are counted too, once the library has been checked.
         if libraryWasChecked { countWordsBehind() }
     }

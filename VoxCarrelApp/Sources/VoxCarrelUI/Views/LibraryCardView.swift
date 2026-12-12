@@ -6,6 +6,8 @@ import VoxCarrelAppCore
 /// always the light paper, whatever the appearance of the Mac.
 struct LibraryCardView: View {
     let picture: CGImage?
+    /// What the card says, read out in place of the picture.
+    let description: String
 
     var body: some View {
         Group {
@@ -20,6 +22,6 @@ struct LibraryCardView: View {
         }
         .overlay(Rectangle().strokeBorder(.primary.opacity(0.15), lineWidth: 0.5))
         .accessibilityElement()
-        .accessibilityLabel("The library card, as it will be saved")
+        .accessibilityLabel(description)
     }
 }

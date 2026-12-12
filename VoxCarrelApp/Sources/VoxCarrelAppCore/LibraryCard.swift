@@ -76,16 +76,20 @@ public struct LibraryCardContent: Equatable, Sendable {
     static let coverCount = 5
     static let rowCount = 9
 
-    /// The card for one year. A reading with no known date is on no year's card, and a
+    /// The card for one year. Only the readings the figures count are on it
+    /// (`ReadingFigures.counted`): a reading with no known date is on no year's card, and a
     /// wished book is on none at all; a book read and not owned can be a row and a cover.
+    ///
+    /// Its covers are the five highest rated books of the year, and when fewer than five
+    /// are rated, the latest read of the others after them.
     public static func year(
         _ year: Int, figures: ReadingFigures, readings: [Reading], books: [Int64: Book],
         choices: Choices = .init(), calendar: Calendar = .current
     ) -> LibraryCardContent {
-        let counted = readings
+        let counted = ReadingFigures.counted(readings, books: books, calendar: calendar)
             .compactMap { reading -> (reading: Reading, finished: Date, book: Book)? in
                 guard let finished = reading.finished, let book = books[reading.bookId],
-                    book.notOwned != .wished, calendar.component(.year, from: finished) == year
+                    calendar.component(.year, from: finished) == year
                 else { return nil }
                 return (reading, finished, book)
             }
@@ -93,13 +97,10 @@ public struct LibraryCardContent: Equatable, Sendable {
 
         var covers = choices.covers.map { Array($0.prefix(coverCount)) }
         if covers == nil {
-            var ids = Array(figures.highestRated.prefix(coverCount))
-            if ids.isEmpty {
-                var listed: Set<Int64> = []
-                ids = counted.reversed().map(\.reading.bookId).filter { listed.insert($0).inserted }
-                ids = Array(ids.prefix(coverCount))
-            }
-            covers = ids
+            var listed: Set<Int64> = []
+            let ids = (figures.highestRated + counted.reversed().map(\.reading.bookId))
+                .filter { listed.insert($0).inserted }
+            covers = Array(ids.prefix(coverCount))
         }
 
         var rows: [Row] = []
@@ -180,6 +181,11 @@ public struct LibraryCardContent: Equatable, Sendable {
         return LibraryCardContent(
             kind: .library, title: "LIBRARY CARD · MY LIBRARY", coverBookIds: covers, rows: rows, more: nil,
             box: box, bars: Array(bars), stamp: figures.since.map { "EST. \($0)" })
+    }
+
+    /// What the card says, for a screen reader: its title, its stamp and the lines of its box.
+    public var spoken: String {
+        ([title] + [stamp].compactMap { $0 } + box.map { "\($0.label) \($0.value)" }).joined(separator: ". ")
     }
 
     /// Whether the year has too few readings to make much of a card: fewer than five.

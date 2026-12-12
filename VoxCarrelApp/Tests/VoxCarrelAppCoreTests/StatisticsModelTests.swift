@@ -222,6 +222,10 @@ import VoxCarrelFixtures
         let wishedId = try #require(try h.store().insert(wished, files: []).id)
         try h.store().addReading(toBook: hiddenId, on: noon(2033, 1, 1), basis: .byHand)
         try h.store().addReading(toBook: wishedId, on: noon(2034, 1, 1), basis: .byHand)
+        // A reading makes a wished book read, not owned; as an older version may leave it, wished still.
+        var stillWished = try #require(try h.store().book(id: wishedId))
+        stillWished.externalCopies = wished.externalCopies
+        try h.store().update(stillWished)
         let stats = await stats(h)
         #expect(!stats.years.contains(2033) && !stats.years.contains(2034))
     }
@@ -268,5 +272,48 @@ import VoxCarrelFixtures
         h.model.pending = .browse
         h.model.cancelPending()
         #expect(h.model.sidebarSelection == .statistics)
+    }
+
+    @Test func thePageIsReadAgainWhenTheLibraryOpensAgainWhileItIsShown() async throws {
+        let h = try await Harness.demo()
+        try read(h, sixTitles(h), on: noon(2031, 3, 3))
+        h.model.sidebarSelection = .statistics
+        await h.model.latestReload?.value
+        let before = await stats(h).reading
+        // As a backup put back opens the library again, on the page that was shown.
+        await h.model.openLibrary()
+        await h.model.latestReload?.value
+        #expect(h.model.sidebarSelection == .statistics)
+        #expect(h.model.statistics.isLoaded)
+        #expect(h.model.statistics.reading == before)
+    }
+
+    @Test func putBackReturnsToTheYearThatWasShown() async throws {
+        let h = try await Harness.demo()
+        let titles = h.model.rows.map(\.book.title)
+        try read(h, Array(titles[0..<6]), on: noon(2031, 3, 3), basis: .recovered)
+        try read(h, [titles[6]], on: noon(2030, 5, 5))
+        let stats = await stats(h)
+        #expect(stats.year == 2031)
+        await stats.markUnknown(try #require(stats.crowded.first))
+        #expect(stats.year != 2031)
+        await stats.putBack()
+        #expect(stats.year == 2031)
+    }
+
+    @Test func audiobooksEbooksAndComicsAreTheSidebarsCounts() async throws {
+        let h = try await Harness.demo()
+        let stats = await stats(h)
+        #expect(stats.library.audiobooks == h.model.sidebar.counts[.audiobooks])
+        #expect(stats.library.ebooks == h.model.sidebar.counts[.ebooks])
+        #expect(stats.library.comics == h.model.sidebar.comicCount)
+    }
+
+    @Test func theWordsOfThePage() {
+        #expect(StatisticsText.nothingReadIn(2026) == "Nothing read in 2026.")
+        #expect(StatisticsText.withNoDate(12) == "and 12 with no date")
+        let day = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 12))!
+        #expect(StatisticsText.dayText(day, locale: Locale(identifier: "en_US")) == "December 2, 2026")
+        #expect(StatisticsText.dayText(day, locale: Locale(identifier: "en_GB")) == "2 December 2026")
     }
 }

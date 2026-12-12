@@ -18,10 +18,12 @@ import VoxCarrelCore
 
     private func book(
         _ id: Int64, _ title: String = "Book", author: String = "Ann Author", rating: Int = 0,
-        hours: Double? = nil, pages: Int? = nil, notOwned: Holding? = nil
+        hours: Double? = nil, pages: Int? = nil, notOwned: Holding? = nil, status: ReadStatus = .finished
     ) -> Book {
         var book = Book(metadata: BookMetadata(title: title, authors: [author]), folderPath: nil, needsAttention: false)
         book.id = id
+        // A book that has readings is finished: the readings of an unread one do not count.
+        book.readStatus = status
         book.rating = rating
         book.durationSeconds = hours.map { $0 * 3600 }
         book.pageCount = pages
@@ -151,7 +153,7 @@ import VoxCarrelCore
     private func libraryFixture() -> (LibraryFigures, [Int64: Book]) {
         var books: [Int64: Book] = [:]
         for n in 1...8 as ClosedRange<Int64> {
-            var b = book(n, "Book \(n)", author: "John Buchan", hours: Double(n))
+            var b = book(n, "Book \(n)", author: "John Buchan", hours: Double(n), status: .unread)
             b.genres = [n % 2 == 0 ? "Mystery" : "Historical"]
             b.series = n <= 2 ? "Hannay" : nil
             books[n] = b
@@ -159,7 +161,7 @@ import VoxCarrelCore
         books[8]!.durationSeconds = 25 * 3600
         let figures = LibraryFigures.make(
             books: Array(books.values), formats: books.keys.reduce(into: [:]) { $0[$1] = ["m4b"] },
-            calendar: calendar)
+            audioBookIds: Set(books.keys), ebookBookIds: [], comicBookIds: [], calendar: calendar)
         return (figures, books)
     }
 
@@ -184,7 +186,8 @@ import VoxCarrelCore
         more[20] = book(20, "Borrowed", hours: 90, notOwned: .readNotOwned)
         more[21] = book(21, "Wished", hours: 99, notOwned: .wished)
         let figuresWith = LibraryFigures.make(
-            books: Array(more.values), formats: more.keys.reduce(into: [:]) { $0[$1] = ["m4b"] }, calendar: calendar)
+            books: Array(more.values), formats: more.keys.reduce(into: [:]) { $0[$1] = ["m4b"] },
+            audioBookIds: Set(more.keys), ebookBookIds: [], comicBookIds: [], calendar: calendar)
         let plain = LibraryCardContent.library(figures: figures, books: books, shuffle: 3)
         let with = LibraryCardContent.library(figures: figuresWith, books: more, shuffle: 3)
         #expect(plain.rows == with.rows)
@@ -236,7 +239,7 @@ import VoxCarrelCore
         for id in books.keys where id % 2 == 0 { books[id]!.genres = ["  Mystery \n"] }
         let figures = LibraryFigures.make(
             books: Array(books.values), formats: books.keys.reduce(into: [:]) { $0[$1] = ["m4b"] },
-            calendar: calendar)
+            audioBookIds: Set(books.keys), ebookBookIds: [], comicBookIds: [], calendar: calendar)
         let card = LibraryCardContent.library(figures: figures, books: books)
         #expect(card.bars.map(\.label).contains("MYS"))
         #expect(!card.bars.contains { $0.label.contains(" ") })
@@ -245,5 +248,39 @@ import VoxCarrelCore
     @Test func aThinYear() {
         #expect(LibraryCardContent.yearIsThin(year(count: 4).1))
         #expect(!LibraryCardContent.yearIsThin(year(count: 5).1))
+    }
+
+    @Test func withFewRatedTheRestOfTheCoversAreTheMostRecent() {
+        let (card, _) = year(count: 40, rated: { $0 == 3 ? 5 : $0 == 10 ? 4 : 0 })
+        #expect(card.coverBookIds == [3, 10, 40, 39, 38])
+    }
+
+    @Test func aBookMarkedUnreadOrReadTwiceInADayIsOnTheCardOnce() {
+        var books: [Int64: Book] = [1: book(1, "Once"), 2: book(2, "Unread", status: .unread)]
+        books[3] = book(3, "Twice")
+        let readings = [
+            reading(1, 1, day(2026, 3, 1)), reading(2, 2, day(2026, 3, 2)),
+            reading(3, 3, day(2026, 3, 3)), reading(4, 3, day(2026, 3, 3).addingTimeInterval(60)),
+        ]
+        let figures = ReadingFigures.make(
+            year: 2026, readings: readings, books: books, audioBookIds: [], comicBookIds: [], calendar: calendar)
+        let card = LibraryCardContent.year(2026, figures: figures, readings: readings, books: books, calendar: calendar)
+        #expect(card.rows.map(\.middle) == ["Once", "Twice"])
+        #expect(card.stamp == "2 READ")
+    }
+
+    @Test func whatTheCardSaysIsReadOut() {
+        let (card, _) = year(count: 6, rated: { $0 == 1 ? 5 : 0 }, hours: 10)
+        #expect(card.spoken == "LIBRARY CARD · 2026. 6 READ. BOOKS 6. HOURS 60. FIVE STARS 1")
+    }
+
+    @Test func theLibraryCardCountsFormsAsTheSidebarDoes() {
+        let books: [Int64: Book] = [1: book(1, "Both"), 2: book(2, "Ebook"), 3: book(3, "Comic")]
+        let figures = LibraryFigures.make(
+            books: Array(books.values), formats: [1: ["m4b", "epub"], 2: ["epub"], 3: ["cbz"]],
+            audioBookIds: [1], ebookBookIds: [1, 2, 3], comicBookIds: [3], calendar: calendar)
+        let card = LibraryCardContent.library(figures: figures, books: books)
+        #expect(card.rows.prefix(3).map(\.left) == ["AUDIOBOOKS", "EBOOKS", "COMICS"])
+        #expect(card.rows.prefix(3).map(\.middle) == ["1", "2", "1"])
     }
 }

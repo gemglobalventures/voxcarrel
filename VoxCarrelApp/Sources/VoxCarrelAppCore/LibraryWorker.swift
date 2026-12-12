@@ -243,7 +243,9 @@ public actor LibraryWorker {
                 var read = StatisticsRead()
                 read.readings = try store.allReadings()
                 for book in try store.books() { if let id = book.id { read.books[id] = book } }
+                // As the sidebar counts its lists of audiobooks, ebooks and comics.
                 read.audioBookIds = try store.bookIds(having: .audio)
+                read.ebookBookIds = try store.bookIds(having: .ebook)
                 read.comicBookIds = try store.comicBookIds()
                 for file in try store.allFiles() where file.role != .extra {
                     if let id = file.bookId { read.formats[id, default: []].insert(file.format.rawValue) }

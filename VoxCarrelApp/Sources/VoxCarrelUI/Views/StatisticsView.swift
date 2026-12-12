@@ -27,6 +27,7 @@ struct StatisticsView: View {
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .hardTopEdge()
         .task { await stats.reload() }
         .accessibilityIdentifier("statistics.page")
     }
@@ -85,11 +86,11 @@ struct StatisticsView: View {
                 lists(figures)
                 highlights(figures)
             } else {
-                Text("Nothing read in \(stats.year.map(String.init) ?? "this time").")
+                Text(StatisticsText.nothingReadIn(stats.year))
                     .foregroundStyle(.secondary)
             }
             if stats.year == nil, figures.withNoDate > 0 {
-                Text("and \(figures.withNoDate) with no date")
+                Text(StatisticsText.withNoDate(figures.withNoDate))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("statistics.noDate")
             }
@@ -152,16 +153,25 @@ struct StatisticsView: View {
     private struct Bar: Identifiable {
         var id: String
         var label: String
+        /// What a screen reader says for the bar: the month's name, or the year.
+        var spoken: String
         var count: Int
     }
 
+    /// The room each bar has, at most: a chart of a few bars keeps them narrow, from the left.
+    private static let barSlot: CGFloat = 56
+
     private func bars(_ figures: ReadingFigures) -> [Bar] {
         if figures.year != nil {
+            let names = Calendar.current.standaloneMonthSymbols
             return figures.byMonth.enumerated().map {
-                Bar(id: String(format: "%02d", $0.offset + 1), label: Self.monthInitials[$0.offset], count: $0.element)
+                Bar(
+                    id: String(format: "%02d", $0.offset + 1), label: Self.monthInitials[$0.offset],
+                    spoken: names.indices.contains($0.offset) ? names[$0.offset] : Self.monthInitials[$0.offset],
+                    count: $0.element)
             }
         }
-        return figures.byYear.map { Bar(id: String($0.year), label: String($0.year), count: $0.books) }
+        return figures.byYear.map { Bar(id: String($0.year), label: String($0.year), spoken: String($0.year), count: $0.books) }
     }
 
     @ViewBuilder private func chart(_ figures: ReadingFigures) -> some View {
@@ -170,8 +180,10 @@ struct StatisticsView: View {
         if bars.contains(where: { $0.count > 0 }) {
             let labels = Dictionary(uniqueKeysWithValues: bars.map { ($0.id, $0.label) })
             Chart(bars) { bar in
-                BarMark(x: .value("Period", bar.id), y: .value("Books", bar.count))
+                BarMark(x: .value("Period", bar.id), y: .value("Books", bar.count), width: .ratio(0.7))
                     .foregroundStyle(Color.accentColor)
+                    .accessibilityLabel(bar.spoken)
+                    .accessibilityValue(bar.count == 1 ? "1 book" : "\(bar.count) books")
             }
             .chartXAxis {
                 AxisMarks { value in
@@ -181,6 +193,8 @@ struct StatisticsView: View {
                 }
             }
             .frame(height: 160)
+            // A bar is never wider than about 40 points: a chart of one year's bar is not a slab.
+            .frame(maxWidth: CGFloat(bars.count) * Self.barSlot + 40, alignment: .leading)
             .accessibilityIdentifier("statistics.chart")
         }
     }
@@ -270,7 +284,7 @@ struct StatisticsView: View {
         let library = stats.library
         VStack(alignment: .leading, spacing: 12) {
             if library.books > 0 {
-                Text("Your Library").font(.title2.weight(.semibold))
+                Text(StatisticsText.yourLibrary).font(.title2.weight(.semibold))
                 HStack(alignment: .top, spacing: 32) {
                     listed("\(library.books)", library.books == 1 ? "book" : "books", .allBooks)
                     if library.audiobooks > 0 { listed("\(library.audiobooks)", "audiobooks", .audiobooks) }
@@ -337,5 +351,17 @@ struct StatisticsView: View {
             Text(label).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension View {
+    /// Where the system lets a scrolled page show through under the title bar, it is cut
+    /// off at the bar's edge instead.
+    @ViewBuilder func hardTopEdge() -> some View {
+        if #available(macOS 26, *) {
+            scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            self
+        }
     }
 }

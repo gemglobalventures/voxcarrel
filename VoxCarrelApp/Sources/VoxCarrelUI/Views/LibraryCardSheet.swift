@@ -13,7 +13,7 @@ struct LibraryCardSheet: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 20) {
-            LibraryCardView(picture: session.preview)
+            LibraryCardView(picture: session.preview, description: session.content.spoken)
                 .frame(width: 560)
             controls
                 .frame(width: 280)

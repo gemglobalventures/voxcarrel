@@ -26,9 +26,16 @@ public enum LibraryCardText {
         }
     }
 
-    /// "2026 has 3 dated books, so the library card is shown first."
+    /// "2026 has 3 dated books, so the library card is shown first.": said when the card
+    /// opened on the library because the newest year was thin.
     public static func thinYear(_ year: Int, books: Int) -> String {
         "\(year) has \(books) dated \(books == 1 ? "book" : "books"), so the library card is shown first."
+    }
+
+    /// "Only 3 books have a date in 2026. The library card may make a fuller picture.": said
+    /// beside a thin year's card while it is shown.
+    public static func thinYearShown(_ year: Int, books: Int) -> String {
+        "Only \(books) \(books == 1 ? "book has" : "books have") a date in \(year). The library card may make a fuller picture."
     }
 }
 
@@ -71,7 +78,7 @@ public final class LibraryCardSession {
         switch kind {
         case .year(let year):
             let figures = figures(forYear: year)
-            return LibraryCardContent.yearIsThin(figures) ? LibraryCardText.thinYear(year, books: figures.books) : nil
+            return LibraryCardContent.yearIsThin(figures) ? LibraryCardText.thinYearShown(year, books: figures.books) : nil
         case .library:
             return startedOnLibraryBecauseThin
         }
@@ -154,19 +161,20 @@ public final class LibraryCardSession {
         switch kind {
         case .year(let year):
             ids = Set(
-                source.readings.compactMap { reading -> Int64? in
-                    guard let finished = reading.finished, calendar.component(.year, from: finished) == year,
-                        source.books[reading.bookId].map({ $0.notOwned != .wished }) ?? false
+                ReadingFigures.counted(source.readings, books: source.books, calendar: calendar).compactMap { reading in
+                    guard let finished = reading.finished, calendar.component(.year, from: finished) == year
                     else { return nil }
                     return reading.bookId
                 })
         case .library:
             ids = Set(source.books.filter { $0.value.notOwned == nil }.keys)
         }
+        // Each title is lower-cased once, not at every comparison: a library may have thousands.
         return ids.compactMap { id in
-            source.books[id].map { Candidate(id: id, title: $0.title, author: $0.authors.first ?? "") }
+            source.books[id].map { (key: $0.title.localizedLowercase, Candidate(id: id, title: $0.title, author: $0.authors.first ?? "")) }
         }
-        .sorted { ($0.title.localizedLowercase, $0.id) < ($1.title.localizedLowercase, $1.id) }
+        .sorted { ($0.key, $0.1.id) < ($1.key, $1.1.id) }
+        .map(\.1)
     }
 
     // MARK: Changing the card

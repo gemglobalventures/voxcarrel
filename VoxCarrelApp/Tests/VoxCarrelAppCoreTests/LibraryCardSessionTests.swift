@@ -67,7 +67,7 @@ import VoxCarrelFixtures
         let session = try await open(h, showing: .year(2026))
         #expect(session.kind == .year(2026))
         // The year card stays; the note offers the library card.
-        #expect(session.thinYearNote == "2026 has 3 dated books, so the library card is shown first.")
+        #expect(session.thinYearNote == "Only 3 books have a date in 2026. The library card may make a fuller picture.")
         session.kind = .library
         #expect(session.thinYearNote == nil)
     }
@@ -75,12 +75,13 @@ import VoxCarrelFixtures
     @Test func pickingAThinYearShowsTheNote() async throws {
         let h = try await library(reading: 3)
         let session = try await open(h)
-        #expect(session.thinYearNote != nil)
+        // Opened on the library because the year is thin: that is what the note says.
+        #expect(session.thinYearNote == "2026 has 3 dated books, so the library card is shown first.")
         session.kind = .year(2026)
         session.kind = .library
         #expect(session.thinYearNote == nil)
         session.kind = .year(2026)
-        #expect(session.thinYearNote == "2026 has 3 dated books, so the library card is shown first.")
+        #expect(session.thinYearNote == "Only 3 books have a date in 2026. The library card may make a fuller picture.")
     }
 
     @Test func thereIsNothingToShowInAnEmptyLibrary() async throws {
@@ -398,5 +399,10 @@ import VoxCarrelFixtures
         let rep = try bitmap(unrated)
         // Where the stars would stand, on the first row.
         #expect(darkest(rep, x: 640..<760, y: 415..<445) > 0.7)
+    }
+
+    @Test func aThinYearCardShownSaysSoInItsOwnWords() {
+        #expect(LibraryCardText.thinYearShown(2026, books: 1) == "Only 1 book has a date in 2026. The library card may make a fuller picture.")
+        #expect(LibraryCardText.thinYearShown(2026, books: 4) == "Only 4 books have a date in 2026. The library card may make a fuller picture.")
     }
 }

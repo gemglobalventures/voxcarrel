@@ -7,7 +7,10 @@ public struct StatisticsRead: Sendable {
     public var readings: [Reading] = []
     /// The books of the library that are not hidden, owned or not, by id.
     public var books: [Int64: Book] = [:]
+    /// The books the sidebar lists as audiobooks, as ebooks and as comics: by their files
+    /// and their copies, so that a figure is the list it opens.
     public var audioBookIds: Set<Int64> = []
+    public var ebookBookIds: Set<Int64> = []
     public var comicBookIds: Set<Int64> = []
     /// The names of the formats of each book's files.
     public var formats: [Int64: Set<String>] = [:]
@@ -35,6 +38,18 @@ public enum StatisticsText {
     public static let theyWere = "They Were"
     public static let markUnknown = "Mark Their Dates Unknown"
     public static let putBack = "Put Back"
+    /// Heads the figures of what the library holds.
+    public static let yourLibrary = "Your Library"
+
+    /// "Nothing read in 2026.", or for all time "Nothing read in this time."
+    public static func nothingReadIn(_ year: Int?) -> String {
+        "Nothing read in \(year.map(String.init) ?? "this time")."
+    }
+
+    /// "and 12 with no date", under the all-time figures.
+    public static func withNoDate(_ count: Int) -> String {
+        "and \(count) with no date"
+    }
 
     public static func question(count: Int, day: Date) -> String {
         "\(count) books are marked finished on \(dayText(day)). Were they all read that day?"
@@ -56,8 +71,9 @@ public enum StatisticsText {
         year.map { "Read on the page in \(String($0))" } ?? "Read on the page"
     }
 
-    public static func dayText(_ day: Date) -> String {
-        day.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB")))
+    /// A day as the Mac's language and region write it: "2 December 2026", "December 2, 2026".
+    public static func dayText(_ day: Date, locale: Locale = .current) -> String {
+        day.formatted(.dateTime.day().month(.wide).year().locale(locale))
     }
 
     /// "from 12 of 40 books", under a figure that rests on only some of the readings.
@@ -74,11 +90,12 @@ public final class StatisticsModel {
     public private(set) var years: [Int] = []
     /// The year shown; nil for all time. Starts at the newest year with readings.
     public var year: Int? {
-        didSet { if year != oldValue { work() } }
+        didSet { if year != oldValue { workReading() } }
     }
     public private(set) var reading = ReadingFigures.make(
         year: nil, readings: [], books: [:], audioBookIds: [], comicBookIds: [])
-    public private(set) var library = LibraryFigures.make(books: [], formats: [:])
+    public private(set) var library = LibraryFigures.make(
+        books: [], formats: [:], audioBookIds: [], ebookBookIds: [], comicBookIds: [])
     /// Days with many books marked finished, each offered once: a day dismissed or acted
     /// on is not offered again.
     public private(set) var crowded: [CrowdedDay] = []
@@ -90,6 +107,8 @@ public final class StatisticsModel {
     public struct Marked: Equatable {
         public var readingIds: [Int64]
         public var dates: [Int64: Date]
+        /// The year the page showed before: Put Back goes back to it.
+        public var year: Int?
     }
 
     @ObservationIgnored private weak var model: AppModel?
@@ -162,11 +181,20 @@ public final class StatisticsModel {
         return true
     }
 
+    /// Works everything out again from the read: for when the read is new.
     private func work() {
+        library = LibraryFigures.make(
+            books: Array(read.books.values), formats: read.formats, audioBookIds: read.audioBookIds,
+            ebookBookIds: read.ebookBookIds, comicBookIds: read.comicBookIds, calendar: calendar)
+        workReading()
+    }
+
+    /// Works out what was read in the year shown: for when only the year has changed, since
+    /// what the library holds does not depend on it.
+    private func workReading() {
         reading = ReadingFigures.make(
             year: year, readings: read.readings, books: read.books, audioBookIds: read.audioBookIds,
             comicBookIds: read.comicBookIds, calendar: calendar)
-        library = LibraryFigures.make(books: Array(read.books.values), formats: read.formats, calendar: calendar)
         let done = doneDays
         crowded = CrowdedDays.find(in: countedReadings, calendar: calendar)
             .filter { !done.contains(dayKey($0.day)) }
@@ -176,9 +204,9 @@ public final class StatisticsModel {
     /// same read.
     var source: StatisticsRead { read }
 
-    /// The readings of books the library has, leaving out wished ones.
+    /// The readings that count (`ReadingFigures.counted`).
     private var countedReadings: [Reading] {
-        read.readings.filter { reading in read.books[reading.bookId].map { $0.notOwned != .wished } ?? false }
+        ReadingFigures.counted(read.readings, books: read.books, calendar: calendar)
     }
 
     // MARK: Opening books
@@ -213,27 +241,12 @@ public final class StatisticsModel {
 
     /// The books behind the hours: the readings counted as listening.
     public func showListened() {
-        show(booksBehind(hours: true), titled: StatisticsText.listenedTo(year))
+        show(reading.hoursBookIds, titled: StatisticsText.listenedTo(year))
     }
 
     /// The books behind the pages: the readings counted as pages.
     public func showReadOnThePage() {
-        show(booksBehind(hours: false), titled: StatisticsText.readOnThePage(year))
-    }
-
-    /// A reading counts as hours when its book has an audio form and a length (and is not
-    /// a comic), as pages when it has a page count and is not counted in hours: as
-    /// `ReadingFigures.make` counts them.
-    private func booksBehind(hours: Bool) -> [Int64] {
-        let byId = Dictionary(uniqueKeysWithValues: read.readings.map { ($0.id, $0.bookId) })
-        var seen: Set<Int64> = []
-        return reading.readingIds.compactMap { byId[$0] }.filter { id in
-            guard let book = read.books[id] else { return false }
-            let isAudio = read.audioBookIds.contains(id) || book.externalCopies.contains { $0.form == .audio }
-            let isHours = isAudio && !(read.comicBookIds.contains(id) && !isAudio) && book.durationSeconds != nil
-            let counts = hours ? isHours : (!isHours && book.pageCount != nil)
-            return counts && seen.insert(id).inserted
-        }
+        show(reading.pagesBookIds, titled: StatisticsText.readOnThePage(year))
     }
 
     /// Opens one of the sidebar's own lists, for a figure of the library that is that list.
@@ -272,16 +285,16 @@ public final class StatisticsModel {
         for reading in read.readings where day.readingIds.contains(reading.id) {
             if let finished = reading.finished { dates[reading.id] = finished }
         }
+        let shown = year
         do {
             try await worker.setDateUnknown(true, forReadings: day.readingIds, restoring: [:])
         } catch {
             model.show(error)
             return
         }
-        marked = Marked(readingIds: day.readingIds, dates: dates)
+        marked = Marked(readingIds: day.readingIds, dates: dates, year: shown)
         settle(day)
-        await model.reloadAll()
-        await reload()
+        await reloadWithLibrary()
     }
 
     /// Puts back what the last `markUnknown` changed, with the dates it kept.
@@ -294,12 +307,26 @@ public final class StatisticsModel {
             return
         }
         self.marked = nil
+        await reloadWithLibrary()
+        // Back to the year that was shown before the dates were marked, when it has readings again.
+        if marked.year.map(years.contains) ?? true { year = marked.year }
+    }
+
+    /// Reads the library again for its lists and for this page: once, when the page is shown.
+    private func reloadWithLibrary() async {
+        guard let model else { return }
         await model.reloadAll()
-        await reload()
+        if !model.showsStatistics { await reload() }
     }
 }
 
 extension AppModel {
+    /// Whether the Statistics page, or a list of books one of its figures opened, is shown:
+    /// then `reloadAll` reads its figures again too.
+    var showsStatistics: Bool {
+        sidebarSelection == .statistics || sidebarSelection == .statisticsBooks
+    }
+
     /// Shows the books of one figure of the Statistics page in the book list, with a way
     /// back to the page.
     func showStatisticsBooks(_ pick: StatisticsPick) {

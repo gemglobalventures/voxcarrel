@@ -16,10 +16,12 @@ import Testing
 
     private func book(
         _ id: Int64, title: String = "Book", authors: [String] = ["Ann Author"], rating: Int = 0,
-        hours: Double? = nil, pages: Int? = nil, genres: [String] = []
+        hours: Double? = nil, pages: Int? = nil, genres: [String] = [], status: ReadStatus = .finished
     ) -> Book {
         var book = Book(metadata: BookMetadata(title: title, authors: authors))
         book.id = id
+        // A book that has readings is finished: the readings of an unread one do not count.
+        book.readStatus = status
         book.rating = rating
         book.durationSeconds = hours.map { $0 * 3600 }
         book.pageCount = pages
@@ -232,23 +234,26 @@ import Testing
         read.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .readNotOwned)]
         let own = book(1)
         #expect(make(year: 2026, [reading(1, book: 2, day(2026, 1, 5))], [wished]).books == 0)
-        let library = LibraryFigures.make(books: [own, wished, read], formats: [:], calendar: calendar)
+        let library = LibraryFigures.make(
+            books: [own, wished, read], formats: [:], audioBookIds: [2], ebookBookIds: [3], comicBookIds: [],
+            calendar: calendar)
         #expect(library.books == 1)
     }
 
     @Test func libraryFiguresCountOwnedBooks() {
-        var a = book(1, authors: ["Ann"], hours: 10, genres: ["Mystery"])
+        var a = book(1, authors: ["Ann"], hours: 10, genres: ["Mystery"], status: .unread)
         a.series = "Saga"
         a.dateAdded = day(2020, 5, 1)
         var b = book(2, authors: ["Ann", "Bo"], genres: ["Mystery"])
         b.series = "Saga"
         b.readStatus = .finished
         b.dateAdded = day(2022, 5, 1)
-        var c = book(3, authors: ["Cy"], hours: 2, genres: ["Fantasy"])
+        var c = book(3, authors: ["Cy"], hours: 2, genres: ["Fantasy"], status: .unread)
         c.dateAdded = day(2023, 5, 1)
         let figures = LibraryFigures.make(
             books: [a, b, c],
-            formats: [1: ["m4b"], 2: ["epub", "pdf"], 3: ["cbz"]], calendar: calendar)
+            formats: [1: ["m4b"], 2: ["epub", "pdf"], 3: ["cbz"]], audioBookIds: [1], ebookBookIds: [2, 3],
+            comicBookIds: [3], calendar: calendar)
         #expect(figures.books == 3)
         #expect(figures.audiobooks == 1)
         #expect(figures.ebooks == 1)
@@ -263,6 +268,85 @@ import Testing
         #expect(figures.mostHeldAuthor?.books == 2)
         #expect(figures.longest == 1)
         #expect(figures.since == 2020)
+    }
+
+    @Test func theReadingsOfABookMarkedUnreadDoNotCount() {
+        let books = [book(1), book(2, status: .unread), book(3, status: .inProgress)]
+        let readings = (1...3).map { reading(Int64($0), book: Int64($0), day(2026, $0, 1)) }
+        let figures = make(year: 2026, readings, books)
+        #expect(figures.readingIds == [1, 3])
+        #expect(make(year: nil, readings, books).books == 2)
+        #expect(ReadingFigures.countsReadings(of: books[0]))
+        #expect(!ReadingFigures.countsReadings(of: books[1]))
+    }
+
+    @Test func aBookCountsOnceOnOneDay() {
+        let readings = [
+            reading(1, book: 1, day(2026, 1, 5)), reading(2, book: 1, day(2026, 1, 5).addingTimeInterval(60)),
+            reading(3, book: 2, day(2026, 1, 5)), reading(4, book: 1, day(2026, 1, 6)),
+            reading(5, book: 1, nil), reading(6, book: 1, nil),
+        ]
+        let books = [book(1), book(2)]
+        #expect(make(year: 2026, readings, books).readingIds == [1, 3, 4])
+        let all = make(year: nil, readings, books)
+        #expect(all.readingIds == [1, 3, 4, 5, 6])
+        #expect(all.withNoDate == 2)
+    }
+
+    @Test func theBooksBehindHoursAndPages() {
+        let books = [book(1, hours: 5), book(2, pages: 300), book(3), book(4, hours: 2, pages: 90)]
+        let readings = [
+            reading(1, book: 1, day(2026, 1, 1)), reading(2, book: 2, day(2026, 2, 1)),
+            reading(3, book: 3, day(2026, 3, 1)), reading(4, book: 4, day(2026, 4, 1)),
+            reading(5, book: 1, day(2026, 5, 1)),
+        ]
+        let figures = make(year: 2026, readings, books, audio: [1, 4])
+        #expect(figures.hoursBookIds == [1, 4])
+        #expect(figures.pagesBookIds == [2])
+        #expect(figures.hours.fromBooks == 3)
+    }
+
+    @Test func anAudiobookWithNoLengthIsNotCountedInPages() {
+        let figures = make(year: 2026, [reading(1, book: 1, day(2026, 1, 5))], [book(1, pages: 320)], audio: [1])
+        #expect(figures.hours.total == 0)
+        #expect(figures.pages.total == 0)
+        #expect(figures.pagesBookIds.isEmpty)
+        #expect(figures.books == 1)
+    }
+
+    @Test func aBookReadAndNotOwnedThatIsNotAudioIsPrintOrEbook() {
+        var paper = book(1)
+        paper.externalCopies = [ExternalCopy(kind: .other, form: .ebook, placeName: "Goodreads", holding: .readNotOwned)]
+        var heard = book(2)
+        heard.externalCopies = [ExternalCopy(kind: .other, form: .audio, placeName: "Goodreads", holding: .readNotOwned)]
+        let readings = [reading(1, book: 1, day(2026, 1, 5)), reading(2, book: 2, day(2026, 2, 5)), reading(3, book: 3, day(2026, 3, 5))]
+        let figures = make(year: 2026, readings, [paper, heard, book(3)])
+        #expect(figures.byForm.map(\.name) == ["Audiobook", "Ebook", "Print or Ebook"])
+    }
+
+    @Test func aBlankSeriesIsNoSeries() {
+        var a = book(1)
+        a.series = "  "
+        var b = book(2)
+        b.series = " Saga "
+        var c = book(3)
+        c.series = "Saga"
+        let figures = LibraryFigures.make(
+            books: [a, b, c], formats: [:], audioBookIds: [], ebookBookIds: [], comicBookIds: [], calendar: calendar)
+        #expect(figures.series == 1)
+    }
+
+    @Test func audiobooksEbooksAndComicsAreCountedAsTheSidebarCountsThem() {
+        let both = book(1), audible = book(2), comic = book(3), ebook = book(4)
+        var wished = book(5)
+        wished.externalCopies = [ExternalCopy(kind: .other, form: .audio, placeName: "Goodreads", holding: .wished)]
+        let figures = LibraryFigures.make(
+            books: [both, audible, comic, ebook, wished], formats: [1: ["m4b", "epub"], 3: ["cbz"], 4: ["epub"]],
+            audioBookIds: [1, 2, 5], ebookBookIds: [1, 3, 4], comicBookIds: [3], calendar: calendar)
+        #expect(figures.books == 4)
+        #expect(figures.audiobooks == 2)
+        #expect(figures.ebooks == 2)
+        #expect(figures.comics == 1)
     }
 
     @Test func crowdedDaysFindsTheBulkMarkedOnes() {
