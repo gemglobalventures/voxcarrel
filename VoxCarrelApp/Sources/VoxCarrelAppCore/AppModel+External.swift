@@ -363,7 +363,19 @@ extension AppModel {
         // The book being edited is already there to be seen, and over a question that
         // is waiting nothing more is asked.
         if hasUnsavedChanges, selection == [id] || storedPrompt != nil { return }
-        await show(book: id, elseIn: book.isHidden ? .hidden : .allBooks)
+        await show(book: id, elseIn: Self.listShowing(book, withoutFiles: showsBooksWithoutFiles))
+    }
+
+    /// The list of the sidebar a book is surely in: Hidden for a hidden book; for a book
+    /// read and not owned, or wished for, its own list unless All Books shows such books;
+    /// else All Books.
+    static func listShowing(_ book: Book, withoutFiles: Bool) -> SidebarItem {
+        if book.isHidden { return .hidden }
+        switch withoutFiles ? nil : book.notOwned {
+        case .readNotOwned?: return .readNotOwned
+        case .wished?: return .wishList
+        case nil: return .allBooks
+        }
     }
 
     /// Takes up the held book link, now that the library's books can be shown. It is

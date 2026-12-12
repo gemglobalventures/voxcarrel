@@ -24,10 +24,10 @@ import VoxCarrelCore
         #expect(h.model.readingsOfSelected.map(\.text) == [text(noon(2026, 3, 1))])
     }
 
-    @Test func theDayIsWordedInFull() {
+    @Test func theDayIsWordedShort() {
         let utc = TimeZone(identifier: "UTC")!
         let date = Date(timeIntervalSince1970: 1_772_366_400)  // 1 March 2026, 12:00 UTC
-        #expect(ReadingLine.dayText(date, locale: Locale(identifier: "en_GB"), timeZone: utc) == "1 March 2026")
+        #expect(ReadingLine.dayText(date, locale: Locale(identifier: "en_GB"), timeZone: utc) == "1 Mar 2026")
     }
 
     @Test func addingOneWithNoDate() async throws {

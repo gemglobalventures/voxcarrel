@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import VoxCarrelCore
+@testable import VoxCarrelCore
 
 @testable import VoxCarrelAppCore
 
@@ -133,5 +133,50 @@ import VoxCarrelCore
         let worker = try #require(h.model.worker)
         #expect(try await worker.rows(for: .readNotOwned, search: "").isEmpty)
         #expect(try await worker.rows(for: .wishList, search: "").isEmpty)
+    }
+
+    @Test func aProblemIsSaidInWordsAPersonReads() async throws {
+        let h = try await Harness.empty()
+        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
+        let session = try #require(h.model.readingHistory)
+        // As if a merge of books had been cut short: every change is refused until it is put right.
+        let intent = LibraryService(store: try h.store()).mergeIntentURL
+        try FileManager.default.createDirectory(at: intent.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: intent)
+        await session.confirm()
+        guard case .failed(let text) = session.stage else { Issue.record("stage is \(session.stage)"); return }
+        #expect(text == UserMessage.text(for: LibraryError.mergeInterrupted))
+        #expect(!text.contains("VoxCarrelCore"))
+    }
+
+    @Test func afterBringingInBooksWithoutFilesItSaysWhereTheyAre() async throws {
+        let h = try await Harness.empty()
+        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
+        let session = try #require(h.model.readingHistory)
+        await session.confirm()
+        guard case .done(let report) = session.stage else { Issue.record("stage is \(session.stage)"); return }
+        #expect(ReadingHistoryText.done(report).hasSuffix(ReadingHistoryText.whereTheyAre))
+        #expect(ReadingHistoryText.done(ReadingHistoryReport()) == ReadingHistoryText.brought)
+        session.cancel()
+        h.model.sidebarSelection = .allBooks
+        await h.model.latestReload?.value
+        #expect(h.model.emptyState == .onlyWithoutFiles)
+        #expect(EmptyState.onlyWithoutFiles.message.contains("View ▸ Show Books Without Files"))
+        h.model.showsBooksWithoutFiles = true
+        for _ in 0..<200 where h.model.emptyState != nil { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(h.model.emptyState == nil)
+    }
+
+    @Test func theStatisticsPageFollowsAnImportAndItsUndo() async throws {
+        let h = try await Harness.empty()
+        h.model.sidebarSelection = .statistics
+        await h.model.latestReload?.value
+        await h.model.statistics.reload()
+        #expect(h.model.statistics.reading.books == 0)
+        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
+        await h.model.readingHistory?.confirm()
+        #expect(h.model.statistics.reading.books > 0)
+        await h.model.undo()
+        #expect(h.model.statistics.reading.books == 0)
     }
 }

@@ -77,39 +77,65 @@ private struct ReadingRow: View {
     @State private var draft = ReadingDraft()
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(line.text)
-                .foregroundStyle(line.date == nil ? .secondary : .primary)
-            Spacer(minLength: 4)
-            Button(line.date == nil ? "Set Date…" : "Change Date…") {
-                draft = ReadingDraft(day: line.date ?? Date())
-                setting = true
+        // The date and its buttons on one line where the inspector is wide enough, else the
+        // buttons under the date: the date itself is never broken over two lines.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                date
+                Spacer(minLength: 4)
+                buttons
             }
-            .buttonStyle(.link)
-            .accessibilityIdentifier("inspector.reading.setDate")
-            .popover(isPresented: $setting) {
-                ReadingPopover(draft: $draft, confirm: "Set", allowsUnknown: false) {
-                    setting = false
-                } done: {
-                    setting = false
-                    let day = draft.day
-                    Task { await model.changeReading(id: line.id, to: day) }
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                date
+                HStack(spacing: 8) { buttons }
             }
-            if line.date != nil {
-                Button("Date Unknown") {
-                    Task { await model.changeReading(id: line.id, to: nil) }
-                }
-                .buttonStyle(.link)
-                .accessibilityIdentifier("inspector.reading.unknown")
+            VStack(alignment: .leading, spacing: 2) {
+                date
+                buttons
             }
-            Button("Remove") {
-                Task { await model.removeReading(id: line.id) }
-            }
-            .buttonStyle(.link)
-            .accessibilityIdentifier("inspector.reading.remove")
         }
         .font(.callout)
+        .popover(isPresented: $setting) {
+            ReadingPopover(draft: $draft, confirm: "Set", allowsUnknown: false) {
+                setting = false
+            } done: {
+                setting = false
+                let day = draft.day
+                Task { await model.changeReading(id: line.id, to: day) }
+            }
+        }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(line.text)
+    }
+
+    private var date: some View {
+        Text(line.text)
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(line.date == nil ? .secondary : .primary)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(line.date == nil ? "Set Date…" : "Change Date…") {
+            draft = ReadingDraft(day: line.date ?? Date())
+            setting = true
+        }
+        .buttonStyle(.link)
+        .fixedSize()
+        .accessibilityIdentifier(line.date == nil ? "inspector.reading.setDate" : "inspector.reading.changeDate")
+        if line.date != nil {
+            Button("Date Unknown") {
+                Task { await model.changeReading(id: line.id, to: nil) }
+            }
+            .buttonStyle(.link)
+            .fixedSize()
+            .accessibilityIdentifier("inspector.reading.unknown")
+        }
+        Button("Remove") {
+            Task { await model.removeReading(id: line.id) }
+        }
+        .buttonStyle(.link)
+        .fixedSize()
+        .accessibilityIdentifier("inspector.reading.remove")
     }
 }

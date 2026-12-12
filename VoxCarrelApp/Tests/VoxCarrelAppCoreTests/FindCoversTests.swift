@@ -145,7 +145,11 @@ import VoxCarrelCore
         // No author known: the same title only, not a subtitle form.
         #expect(accepts("Dune", [], of: "Dune", by: []))
         #expect(!accepts("Dune: Deluxe Edition", [], of: "Dune", by: []))
+        // A result that names no author is not the work of a book that has one.
+        #expect(!accepts("Dune", [], of: "Dune", by: ["Frank Herbert"]))
+        #expect(!accepts("Dune", ["  "], of: "Dune", by: ["Frank Herbert"]))
         // The ISBN that was sent is enough, in either of its forms.
+        #expect(accepts("Dune", [], isbn: "9780441013593", of: "Dune", by: ["Frank Herbert"], sent: "9780441013593"))
         #expect(accepts("Another Name", ["Nobody"], isbn: "9780441013593", of: "Dune", by: ["Frank Herbert"], sent: "0441013597"))
     }
 
@@ -178,5 +182,9 @@ import VoxCarrelCore
         #expect(LibraryWorker.coverSources == [.openLibrary, .audible])
         #expect(FindCoversText.running(done: 12, of: 40, found: 9) == "Looking for covers: 12 of 40, 9 found")
         #expect(FindCoversText.finished(found: 9, of: 40) == "9 covers found. 31 books keep their drawn cover.")
+    }
+
+    @Test func theButtonStartsAtOnceAndHasNoEllipsis() {
+        #expect(FindCoversText.buttonTitle == "Find Covers")
     }
 }

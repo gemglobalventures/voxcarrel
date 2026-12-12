@@ -34,8 +34,8 @@ struct ReadingHistorySheet: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("readingHistory.notice")
                 }
-            case .done:
-                Text(ReadingHistoryText.brought)
+            case .done(let report):
+                Text(ReadingHistoryText.done(report))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("readingHistory.message")
                 if !session.coverBooks.isEmpty {

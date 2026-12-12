@@ -16,6 +16,15 @@ public enum ReadingHistoryText {
     public static let leftOutTitle = "Left out"
     public static let nothingToDo = "Everything in this file is already here."
     public static let brought = "Brought in. Edit ▸ Undo takes all of it back."
+    /// Said after bringing in books without files: where they went.
+    public static let whereTheyAre =
+        "Your books without files are under Read, Not Owned and Wish List. View ▸ Show Books Without Files lists them in All Books too."
+
+    /// What is said once it has been brought in; where the books without files went, when
+    /// some came in.
+    public static func done(_ report: ReadingHistoryReport) -> String {
+        report.newRead.isEmpty && report.newWished.isEmpty ? brought : brought + " " + whereTheyAre
+    }
     public static let cancelTitle = "Cancel"
     public static let bringInTitle = "Bring In"
     public static let doneTitle = "Done"
@@ -75,7 +84,7 @@ public final class ReadingHistorySession {
             stage = .failed(ReadingHistoryText.notAHistory)
         } catch {
             guard model?.readingHistory === self else { return }
-            stage = .failed(error.localizedDescription)
+            stage = .failed(UserMessage.text(for: error))
         }
     }
 
@@ -93,7 +102,7 @@ public final class ReadingHistorySession {
             do {
                 report = try await worker.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: true)
             } catch {
-                problem = error.localizedDescription
+                problem = UserMessage.text(for: error)
             }
         }
         guard model.readingHistory === self else { return }

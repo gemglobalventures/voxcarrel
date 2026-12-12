@@ -4,7 +4,7 @@ import VoxCarrelCore
 
 /// Every sentence said about finding covers.
 public enum FindCoversText {
-    public static let buttonTitle = "Find Covers…"
+    public static let buttonTitle = "Find Covers"
     public static let stopTitle = "Stop"
     /// Said beside the button: what is sent, and to whom. The two sources are those a
     /// lookup asks by default (`LibraryWorker.coverSources`).

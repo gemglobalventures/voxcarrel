@@ -86,6 +86,7 @@ extension EmptyState {
         case .nothingUpNext: SidebarItem.upNext.symbol
         case .noHiddenBooks: SidebarItem.hidden.symbol
         case .noHighlights: SidebarItem.highlights.symbol
+        case .onlyWithoutFiles: SidebarItem.readNotOwned.symbol
         }
     }
 
@@ -97,6 +98,7 @@ extension EmptyState {
         case .nothingUpNext: "books.empty.upNext"
         case .noHiddenBooks: "books.empty.hidden"
         case .noHighlights: "books.empty.highlights"
+        case .onlyWithoutFiles: "books.empty.withoutFiles"
         }
     }
 }

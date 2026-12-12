@@ -254,7 +254,7 @@ extension BulkDraft {
 public struct ReadingLine: Equatable, Identifiable, Sendable {
     /// The id of the reading.
     public var id: Int64
-    /// "12 January 2026", or "Date unknown".
+    /// "12 Jan 2026" (as the Mac writes a short date), or "Date unknown".
     public var text: String
     /// The day, when it is known: what the line's date picker starts at.
     public var date: Date?
@@ -268,7 +268,7 @@ public struct ReadingLine: Equatable, Identifiable, Sendable {
     public static let unknownText = "Date unknown"
 
     public static func dayText(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-        date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: locale, timeZone: timeZone))
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: timeZone))
     }
 }
 
