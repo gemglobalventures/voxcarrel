@@ -77,8 +77,7 @@ struct StatisticsView: View {
         if stats.years.isEmpty && figures.books == 0 {
             // The person picker stays, so that another person's figures can still be reached.
             if stats.showsPeople { personPicker }
-            // Only the owner is told to bring in a history.
-            Text(stats.who == .owner ? StatisticsText.nothingRead : StatisticsText.nothingReadIn(stats.year))
+            Text(stats.nothingReadText)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("statistics.nothingRead")
         } else {

@@ -45,6 +45,11 @@ public enum StatisticsText {
     /// The last choice of the person picker: the readings of all.
     public static let everyone = "Everyone"
 
+    /// "Nothing read by Maya yet."
+    public static func nothingReadBy(_ name: String) -> String {
+        "Nothing read by \(name) yet."
+    }
+
     /// "Nothing read in 2026.", or for all time "Nothing read in this time."
     public static func nothingReadIn(_ year: Int?) -> String {
         "Nothing read in \(year.map(String.init) ?? "this time")."
@@ -131,6 +136,8 @@ public final class StatisticsModel {
         public var dates: [Int64: Date]
         /// The year the page showed before: Put Back goes back to it.
         public var year: Int?
+        /// Whose readings they are: Put Back is offered while their figures are shown.
+        public var who: ReadingsOf
     }
 
     @ObservationIgnored private weak var model: AppModel?
@@ -156,11 +163,32 @@ public final class StatisticsModel {
         self.model = model
     }
 
-    public var canPutBack: Bool { marked != nil }
+    /// What the last Mark Their Dates Unknown did, while the figures of the person it was
+    /// done for are shown.
+    private var shownMarked: Marked? {
+        marked?.who == who ? marked : nil
+    }
 
-    /// "68 dates marked unknown.", for as long as there is something to put back.
+    public var canPutBack: Bool { shownMarked != nil }
+
+    /// "68 dates marked unknown.", for as long as there is something to put back and the
+    /// figures of the person it was done for are shown.
     public var markedMessage: String? {
-        marked.map { StatisticsText.marked($0.readingIds.count) }
+        shownMarked.map { StatisticsText.marked($0.readingIds.count) }
+    }
+
+    /// What the page says when the person picked has read nothing: only the owner is told
+    /// to bring in a history, and another person is named.
+    public var nothingReadText: String {
+        switch who {
+        case .owner: return StatisticsText.nothingRead
+        case .everyone: return StatisticsText.nothingReadIn(year)
+        case .patron:
+            guard let name = patrons.first(where: { !$0.isOwner && $0.readingsOf == who })?.name else {
+                return StatisticsText.nothingReadIn(year)
+            }
+            return StatisticsText.nothingReadBy(name)
+        }
     }
 
     /// Forgets everything of the library that was shown: for when another is opened.
@@ -359,14 +387,14 @@ public final class StatisticsModel {
             model.show(error)
             return
         }
-        marked = Marked(readingIds: day.readingIds, dates: dates, year: shown)
+        marked = Marked(readingIds: day.readingIds, dates: dates, year: shown, who: who)
         settle(day)
         await reloadWithLibrary()
     }
 
     /// Puts back what the last `markUnknown` changed, with the dates it kept.
     public func putBack() async {
-        guard let model, let worker = model.worker, let marked else { return }
+        guard let model, let worker = model.worker, let marked = shownMarked else { return }
         do {
             try await worker.setDateUnknown(false, forReadings: marked.readingIds, restoring: marked.dates)
         } catch {

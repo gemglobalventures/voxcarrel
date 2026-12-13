@@ -119,6 +119,12 @@ import VoxCarrelFixtures
         let readings = try h.store().allReadings()
         #expect(readings.first { $0.id == owners[0] }?.finished == day)
         #expect(readings.filter { $0.patronId == amy }.allSatisfy { $0.finished == nil })
+        // What was marked, and the way to put it back, are shown with Amy's figures only.
+        #expect(stats.markedMessage != nil && stats.canPutBack)
+        stats.who = .owner
+        #expect(stats.markedMessage == nil && !stats.canPutBack)
+        stats.who = .patron(amy)
+        #expect(stats.markedMessage != nil && stats.canPutBack)
     }
 
     @Test func aPersonWithNoReadingsLeavesTheWayBackToTheOwner() async throws {
@@ -129,6 +135,7 @@ import VoxCarrelFixtures
         stats.who = .patron(nobody)
         #expect(stats.reading.books == 0 && stats.years.isEmpty)
         #expect(stats.showsPeople)
+        #expect(stats.nothingReadText.contains("Ben"))
         stats.who = .owner
         #expect(stats.year == 2031)
         #expect(stats.reading.books == 1)
