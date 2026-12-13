@@ -131,7 +131,7 @@ private let seriesName = "Tidewater Chronicles"
         h.model.asksWikidataForSeries = false
         #expect(h.model.seriesHeader?.canCheckWikidata == false)
         await h.model.checkSeries()
-        #expect(h.model.alert == "Audible does not list a series for these books.")
+        #expect(h.model.alert == "Audible does not list this series.")
         await h.model.checkSeriesOnWikidata()
         #expect(h.lookup.catalogue.wikidataRequests.isEmpty)
         h.model.alert = nil
@@ -147,7 +147,7 @@ private let seriesName = "Tidewater Chronicles"
 
         let none = try await shown(known: false)
         await none.model.checkSeries()
-        #expect(none.model.alert == "Neither Audible nor Wikidata lists a series for these books.")
+        #expect(none.model.alert == "Audible does not list this series. Wikidata does not list this series.")
         #expect(none.model.seriesHeader?.isLinked == false)
     }
 }

@@ -25,6 +25,12 @@ struct SeriesHeaderStrip: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("series.source")
                 }
+                if let fallback = header.fallbackNote {
+                    Text(fallback)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("series.fallback")
+                }
                 ForEach(header.notes, id: \.self) { note in
                     Text(note)
                         .font(.callout)

@@ -52,7 +52,7 @@ public enum SeriesCheck {
     /// - Throws: `CancellationError`; nothing else.
     public static func run(
         _ sources: [any SeriesListSource], query: SeriesQuery, origin: SeriesLinkOrigin,
-        matches: (SeriesList) -> Bool
+        matches: @Sendable (SeriesList) -> Bool
     ) async throws -> SeriesCheckOutcome {
         var passed: [SeriesPass] = []
         for (index, source) in sources.enumerated() {
@@ -95,7 +95,14 @@ public enum SeriesCheck {
         return (.fallback, passed.first { $0.reason == .needsLinking } ?? first)
     }
 
-    static func reason(for error: any Error) -> SeriesPassReason {
+    /// Whether a list holds a book of the library's: one of its entries is matched by
+    /// one of these books, as the series' books are matched with a stored list.
+    public static func holds(_ list: SeriesList, anyOf books: [LibrarySeriesBook]) -> Bool {
+        !SeriesMatch.match(SeriesMatch.entries(from: list.editions, preferring: []), with: books).owned.isEmpty
+    }
+
+    /// Why a source that threw this is passed over.
+    public static func reason(for error: any Error) -> SeriesPassReason {
         switch error {
         case LookupError.notReachable, HardcoverError.notReachable: .notReached
         case LookupError.refused, HardcoverError.refused: .refused

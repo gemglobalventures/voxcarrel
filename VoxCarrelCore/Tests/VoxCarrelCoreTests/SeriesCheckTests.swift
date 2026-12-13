@@ -58,7 +58,7 @@ import Testing
             checkedAt: Date(timeIntervalSinceReferenceDate: 1), source: source, origin: origin, fellFrom: fellFrom)
     }
 
-    private func run(_ sources: [Stub], origin: SeriesLinkOrigin = .first, matches: @escaping (SeriesList) -> Bool = { _ in true })
+    private func run(_ sources: [Stub], origin: SeriesLinkOrigin = .first, matches: @escaping @Sendable (SeriesList) -> Bool = { _ in true })
         async throws -> SeriesCheckOutcome
     {
         try await SeriesCheck.run(sources, query: query, origin: origin, matches: matches)
@@ -204,6 +204,13 @@ import Testing
         audible.whenAsked = { task.cancel() }
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(wikidata.asked == 0)
+    }
+
+    @Test func aListHoldsABookOfTheLibrarysWhenOneOfItsEntriesIsThatBook() {
+        let books = [LibrarySeriesBook(id: 1, title: "Salt Road", number: "1", asins: [])]
+        #expect(SeriesCheck.holds(Self.list(.wikidata), anyOf: books))
+        #expect(!SeriesCheck.holds(Self.list(.wikidata, ["Another Book Altogether"]), anyOf: books))
+        #expect(!SeriesCheck.holds(Self.list(.wikidata), anyOf: []))
     }
 
     // MARK: The words

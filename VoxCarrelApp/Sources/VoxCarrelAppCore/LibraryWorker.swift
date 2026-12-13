@@ -1414,6 +1414,18 @@ public actor LibraryWorker {
         }
     }
 
+    /// The library's books of a series, as a list's entries are matched with them.
+    /// Hidden books are left out, as they are of what is asked about.
+    public func librarySeriesBooks(named name: String) throws -> [LibrarySeriesBook] {
+        try BookScope.visible { try service.librarySeriesBooks(named: name) }
+    }
+
+    public func saveSeriesList(
+        _ list: SeriesList, forSeries name: String, now: Date, origin: SeriesLinkOrigin, fellFrom: SeriesPass?
+    ) throws {
+        try service.saveSeriesList(list, forSeries: name, now: now, origin: origin, fellFrom: fellFrom)
+    }
+
     public func saveSeriesList(_ series: WikidataSeries, forSeries name: String, now: Date) throws {
         try service.saveSeriesList(series, forSeries: name, now: now)
     }

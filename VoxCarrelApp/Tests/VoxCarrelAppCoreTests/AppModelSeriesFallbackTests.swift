@@ -1,0 +1,187 @@
+import Foundation
+import Testing
+import VoxCarrelCore
+import VoxCarrelFixtures
+
+@testable import VoxCarrelAppCore
+
+private let seriesName = "Tidewater Chronicles"
+
+/// Check Series when a source does not answer or has no list: the next is asked, and
+/// a check again keeps to the list's own source. The demo library has three books of
+/// "Tidewater Chronicles", numbered 1 to 3. Nothing reaches the network.
+@MainActor
+@Suite struct AppModelSeriesFallbackTests {
+    private static let search = #"{"search":[{"id":"Q200","label":"Tidewater Chronicles","description":"series of novels"}]}"#
+
+    private static func row(_ series: String, _ book: String, _ label: String, _ ordinal: String?) -> String {
+        let place = ordinal.map { ",\"ordinal\":{\"value\":\"\($0)\"}" } ?? ""
+        return "{\"s\":{\"value\":\"http://www.wikidata.org/entity/\(series)\"},\"book\":{\"value\":\"http://www.wikidata.org/entity/\(book)\"},"
+            + "\"bookLabel\":{\"value\":\"\(label)\"},\"authorLabel\":{\"value\":\"Ines Calloway\"}\(place)}"
+    }
+
+    private static func answer(_ rows: [String]) -> String { "{\"results\":{\"bindings\":[" + rows.joined(separator: ",") + "]}}" }
+
+    private static let books = answer([
+        row("Q200", "Q201", "Salt Road", "1"), row("Q200", "Q202", "The Drowned Bell", "2"),
+        row("Q200", "Q203", "Harbour of Glass", "3"), row("Q200", "Q204", "The Glass Tide", "4"),
+    ])
+
+    private static let onAudible = FakeCatalogue.Series(id: "B0TIDEWATR", title: seriesName, members: [
+        .init(asin: "B0SALTROAD", title: "Salt Road", number: "1"),
+        .init(asin: "B0DROWNBEL", title: "The Drowned Bell", number: "2"),
+        .init(asin: "B0HARBOURG", title: "Harbour of Glass", number: "3"),
+        .init(asin: "B0GLASSTID", title: "The Glass Tide", number: "4"),
+        .init(asin: "B0LANTERNR", title: "Lantern Reef", number: "5"),
+    ])
+
+    /// A demo library showing its series. Audible lists `audible`; Wikidata, which may
+    /// be asked unless `wikidata` is false, answers with `books`.
+    private func shown(
+        audible: [FakeCatalogue.Series] = [], wikidata: Bool = true, search: String = search, books: String = books
+    ) async throws -> Harness {
+        let h = try await Harness.demo(start: false)
+        h.model.audibleStore = .us
+        h.model.otherAudibleStores = []
+        h.lookup.catalogue.set(audible)
+        h.lookup.catalogue.setWikidata(search: search, books: books)
+        await h.model.start()
+        h.model.asksWikidataForSeries = wikidata
+        h.model.sidebarSelection = .browse(.series, seriesName)
+        await h.model.settle()
+        return h
+    }
+
+    private func stored(_ h: Harness) -> SeriesLink? { h.model.shownSeries?.completeness?.link }
+
+    private let audibleDown = SeriesPass(source: .audible, reason: .notReached)
+
+    @Test func whenAudibleDoesNotAnswerWikidataIsAskedAndTheHeaderSaysSo() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == nil && h.model.busyLabel == nil)
+        let link = try #require(stored(h))
+        #expect(link.source == .wikidata && link.origin == .fallback && link.fellFrom == audibleDown)
+        let header = try #require(h.model.seriesHeader)
+        #expect(header.summary == "3 of 4 on Wikidata's list")
+        #expect(header.fallbackNote == "Audible did not answer. This list is Wikidata's.")
+    }
+
+    @Test func aListFromTheFirstSourceHasNoSuchNote() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        await h.model.checkSeries()
+        let link = try #require(stored(h))
+        #expect(link.source == .audible && link.origin == .first && link.fellFrom == nil)
+        #expect(h.model.seriesHeader?.fallbackNote == nil)
+        #expect(h.lookup.catalogue.wikidataRequests.isEmpty)
+    }
+
+    @Test func whenNoSourceAnswersNothingIsKeptAndEachIsNamed() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        h.lookup.catalogue.fail(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == "Audible did not answer. Wikidata did not answer.")
+        #expect(stored(h) == nil && h.model.busyLabel == nil)
+    }
+
+    @Test func aCheckAgainOfTheFirstSourcesListAsksNoOtherWhenItFails() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        await h.model.checkSeries()
+        let before = try #require(h.model.shownSeries?.completeness)
+
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == "Audible did not answer. The list you had is unchanged.")
+        #expect(h.model.shownSeries?.completeness == before)
+        #expect(h.lookup.catalogue.wikidataRequests.isEmpty)
+    }
+
+    @Test func aFallbackGoesBackToTheFirstSourceWhenItAnswersAgain() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        #expect(stored(h)?.source == .wikidata)
+
+        h.lookup.catalogue.failAudible(nil)
+        await h.model.checkSeries()
+        #expect(h.model.alert == nil)
+        let link = try #require(stored(h))
+        #expect(link.source == .audible && link.origin == .first && link.fellFrom == nil)
+        #expect(h.model.seriesHeader?.fallbackNote == nil)
+        #expect(h.model.seriesHeader?.summary == "3 of 5 on Audible's list")
+    }
+
+    @Test func aFallbackStaysWhileTheFirstSourceStillDoesNotAnswer() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        await h.model.checkSeries()
+        #expect(h.model.alert == nil)
+        let link = try #require(stored(h))
+        #expect(link.source == .wikidata && link.origin == .fallback && link.fellFrom == audibleDown)
+    }
+
+    @Test func withWikidataOffNothingIsSentToIt() async throws {
+        let h = try await shown(audible: [Self.onAudible], wikidata: false)
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == "Audible did not answer.")
+        #expect(h.lookup.catalogue.wikidataRequests.isEmpty && stored(h) == nil)
+    }
+
+    @Test func aSecondSourcesSeriesOfTheSameNameThatHoldsNoneOfTheBooksIsNotKept() async throws {
+        let other = Self.answer([Self.row("Q200", "Q901", "Low Water", "1"), Self.row("Q200", "Q902", "Spring Tide", "2")])
+        let h = try await shown(audible: [Self.onAudible], books: other)
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == "Audible did not answer. Wikidata does not list this series.")
+        #expect(stored(h) == nil)
+    }
+
+    @Test func aSeriesChosenFromTheSecondSourceIsKeptAsAFallback() async throws {
+        let two = #"{"search":[{"id":"Q200","label":"Tidewater Chronicles"},{"id":"Q300","label":"Tidewater Chronicles"}]}"#
+        let both = Self.answer([
+            Self.row("Q200", "Q201", "Salt Road", "1"), Self.row("Q200", "Q202", "The Drowned Bell", "2"),
+            Self.row("Q300", "Q301", "Low Water", "1"), Self.row("Q300", "Q302", "Spring Tide", "2"),
+        ])
+        let h = try await shown(search: two, books: both)
+        await h.model.checkSeries()
+        let choices = try #require(h.model.seriesChoices)
+        #expect(choices.map(\.id) == ["wikidata:Q200", "wikidata:Q300"])
+        #expect(stored(h) == nil)
+
+        await h.model.chooseSeries("wikidata:Q200")
+        let link = try #require(stored(h))
+        #expect(link.source == .wikidata && link.sourceSeriesId == "Q200" && link.origin == .fallback)
+        #expect(link.fellFrom == SeriesPass(source: .audible, reason: .noSeries))
+        #expect(h.model.seriesHeader?.fallbackNote == "Audible does not list this series. This list is Wikidata's.")
+    }
+
+    @Test func aListAskedOfWikidataByHandIsTheOwnersChoiceAndIsCheckedAgainThere() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        await h.model.checkSeriesOnWikidata()
+        let link = try #require(stored(h))
+        #expect(link.source == .wikidata && link.origin == .chosen && link.fellFrom == nil)
+        #expect(h.model.seriesHeader?.fallbackNote == nil)
+
+        // Checked again, it is Wikidata that is asked, and Audible is sent nothing.
+        func ofAudible() -> Int { h.lookup.catalogue.requests.count - h.lookup.catalogue.wikidataRequests.count }
+        let asked = ofAudible()
+        await h.model.checkSeries()
+        #expect(stored(h)?.source == .wikidata && stored(h)?.origin == .chosen)
+        #expect(ofAudible() == asked)
+    }
+
+    @Test func aListWhoseOwnSourceIsOffIsNotCheckedAgainstAnother() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        await h.model.checkSeriesOnWikidata()
+        let before = try #require(h.model.shownSeries?.completeness)
+        h.model.asksWikidataForSeries = false
+        let sent = h.lookup.catalogue.requests.count
+        await h.model.checkSeries()
+        #expect(h.model.alert == "This list is Wikidata's. Turn on Wikidata under Series in Settings to check it again.")
+        #expect(h.model.shownSeries?.completeness == before && h.lookup.catalogue.requests.count == sent)
+        #expect(h.model.busyLabel == nil)
+    }
+}

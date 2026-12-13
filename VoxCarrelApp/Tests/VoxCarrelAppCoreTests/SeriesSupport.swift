@@ -63,6 +63,19 @@ final class FakeCatalogue: @unchecked Sendable {
         lock.withLock { failure = error }
     }
 
+    private var audibleFailure: LookupError?
+    private var wikidataFailure: LookupError?
+
+    /// Every request made of Audible fails this way, and none made of Wikidata; nil for none to.
+    func failAudible(_ error: LookupError?) {
+        lock.withLock { audibleFailure = error }
+    }
+
+    /// Every request made of Wikidata fails this way, and none made of Audible; nil for none to.
+    func failWikidata(_ error: LookupError?) {
+        lock.withLock { wikidataFailure = error }
+    }
+
     /// No request is answered until `gate` is released.
     func hold(at gate: Gate) {
         lock.withLock { self.gate = gate }
@@ -75,7 +88,9 @@ final class FakeCatalogue: @unchecked Sendable {
         }
         await gate?.wait()
         if let failure { throw failure }
-        if url.host?.hasSuffix("wikidata.org") == true {
+        let ofWikidata = url.host?.hasSuffix("wikidata.org") == true
+        if let failure = lock.withLock({ ofWikidata ? wikidataFailure : audibleFailure }) { throw failure }
+        if ofWikidata {
             let known = lock.withLock { wikidata }
             guard let known else { return (Data("{\"search\":[]}".utf8), 200) }
             return (Data((url.host == "www.wikidata.org" ? known.search : known.books).utf8), 200)
