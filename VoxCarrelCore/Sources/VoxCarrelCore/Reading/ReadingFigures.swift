@@ -59,6 +59,20 @@ public struct YearCount: Equatable, Sendable {
     }
 }
 
+/// Whose readings figures are made from.
+public enum ReadingsOf: Hashable, Sendable {
+    case owner, patron(Int64), everyone
+
+    /// Whether `reading` is one of the readings this choice covers; `.owner` holds those with no person.
+    public func holds(_ reading: Reading) -> Bool {
+        switch self {
+        case .owner: reading.patronId == nil
+        case .patron(let id): reading.patronId == id
+        case .everyone: true
+        }
+    }
+}
+
 /// What was read, for one year or for all time. Worked out from the readings and the
 /// books alone, so every page that shows it shows the same sums.
 public struct ReadingFigures: Equatable, Sendable {
@@ -109,21 +123,28 @@ public struct ReadingFigures: Equatable, Sendable {
     /// The readings that count, in the order given: those of books in `books` whose
     /// readings count (`countsReadings(of:)`), and of those at most one a book on one day,
     /// the first. A reading whose date is not known has no day, and each one counts.
+    ///
+    /// Only the readings `who` holds are kept. Whether a book is marked unread is the
+    /// owner's word, so it hides the owner's readings only; and the one a book on one day
+    /// is within one person.
     public static func counted(
-        _ readings: [Reading], books: [Int64: Book], calendar: Calendar = .current
+        _ readings: [Reading], books: [Int64: Book], of who: ReadingsOf = .owner, calendar: Calendar = .current
     ) -> [Reading] {
         var days: Set<String> = []
         return readings.filter { reading in
-            guard let book = books[reading.bookId], countsReadings(of: book) else { return false }
+            guard who.holds(reading), let book = books[reading.bookId] else { return false }
+            if reading.patronId == nil, !countsReadings(of: book) { return false }
             guard let finished = reading.finished else { return true }
             let parts = calendar.dateComponents([.year, .month, .day], from: finished)
-            return days.insert("\(reading.bookId) \(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)").inserted
+            let person = reading.patronId.map(String.init) ?? "owner"
+            return days.insert(
+                "\(person) \(reading.bookId) \(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)").inserted
         }
     }
 
     /// The figures for `year`, or for all time when it is nil.
     ///
-    /// Only the readings `counted(_:books:calendar:)` keeps are counted: not those of a
+    /// Only the readings `counted(_:books:of:calendar:)` keeps are counted: not those of a
     /// book that is not in `books` or is marked unread, nor a second one of
     /// a book on one day. A reading with no known date counts in all time only. `Book` does not say which
     /// files it has, so `audioBookIds` names the books with an audio file; a book whose
@@ -132,6 +153,7 @@ public struct ReadingFigures: Equatable, Sendable {
     public static func make(
         year: Int?, readings: [Reading], books: [Int64: Book], audioBookIds: Set<Int64>,
         comicBookIds: Set<Int64>,
+        of who: ReadingsOf = .owner,
         calendar: Calendar = .current
     ) -> ReadingFigures {
         var figures = ReadingFigures(year: year)
@@ -157,7 +179,7 @@ public struct ReadingFigures: Equatable, Sendable {
             groups[name, default: Counted.Tally()].add(id)
         }
 
-        for reading in counted(readings, books: books, calendar: calendar) {
+        for reading in counted(readings, books: books, of: who, calendar: calendar) {
             guard let book = books[reading.bookId] else { continue }
             var month: Int?
             if let finished = reading.finished {
@@ -194,8 +216,9 @@ public struct ReadingFigures: Equatable, Sendable {
             for narrator in distinct(book.narrators) { add(narrator, id, to: &narrators) }
             let form = isAudio ? audiobookForm : isComic ? comicForm : ebookForm
             add(form, id, to: &forms)
-            if book.rating == 5 { figures.fiveStar += 1 }
-            if book.rating > 0 { rated.append((book.rating, reading.finished, reading.id, id)) }
+            // Ratings are the owner's, so only the owner's readings carry them.
+            if reading.patronId == nil, book.rating == 5 { figures.fiveStar += 1 }
+            if reading.patronId == nil, book.rating > 0 { rated.append((book.rating, reading.finished, reading.id, id)) }
             seen.insert(id)
         }
 
