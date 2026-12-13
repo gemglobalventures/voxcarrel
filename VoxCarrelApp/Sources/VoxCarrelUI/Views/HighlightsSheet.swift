@@ -51,6 +51,16 @@ struct HighlightBody: View {
     }
 }
 
+private extension OthersMarks {
+    /// What the list knows this person's part by.
+    var listKey: String { "person.\(id)" }
+}
+
+private extension HighlightRow {
+    /// What the list knows another person's mark by.
+    var markKey: String { "mark.\(id)" }
+}
+
 /// Lets text be selected, or leaves it as it is.
 private struct Selectable: ViewModifier {
     let isOn: Bool
@@ -182,14 +192,16 @@ struct HighlightsSheet: View {
                             Divider()
                         }
                         // Each other person's marks, shown and nothing more: they are changed only on their devices.
-                        ForEach(session.others) { part in
+                        // Keyed apart from the highlights above and from each other: a mark whose number is
+                        // also its person's was drawn as an empty row.
+                        ForEach(session.others, id: \.listKey) { part in
                             Text(part.title)
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.top, 14)
                                 .padding(.bottom, 2)
                                 .accessibilityAddTraits(.isHeader)
                                 .accessibilityIdentifier("highlights.sheet.others.\(part.id)")
-                            ForEach(part.rows) { row in
+                            ForEach(part.rows, id: \.markKey) { row in
                                 HighlightBody(row: row, isInSheet: true)
                                     .padding(.vertical, 8)
                                     .accessibilityIdentifier("highlights.sheet.others.\(part.id).row.\(row.id)")
