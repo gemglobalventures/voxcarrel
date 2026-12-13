@@ -591,6 +591,12 @@ public actor LibraryWorker {
         return try service.highlights(forBook: bookId)
     }
 
+    /// The marks other people made of a book on their devices, by person and then in the order of the book.
+    public func marksOfOthers(forBook bookId: Int64) throws -> [PatronMark] {
+        guard isBookId(bookId) else { return [] }
+        return try service.marksOfOthers(ofBook: bookId)
+    }
+
     /// Adds a highlight of the owner's own to a book: a passage, a note, or both.
     public func addHighlight(text: String, note: String?, toBook bookId: Int64) throws {
         guard isBookId(bookId) else { throw LibraryError.bookNotFound(bookId) }

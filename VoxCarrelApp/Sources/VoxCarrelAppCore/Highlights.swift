@@ -96,6 +96,20 @@ public struct HighlightRow: Identifiable, Equatable, Sendable {
         isEmptyMark = text.isEmpty && note == nil
     }
 
+    /// Another person's mark, said as a highlight is.
+    public init(_ mark: PatronMark, calendar: Calendar = .current, locale: Locale = .current) {
+        id = mark.id ?? 0
+        text = mark.text.trimmed
+        note = mark.note?.trimmedOrNil
+        placeText = HighlightText.place(location: mark.location, end: mark.endLocation, kind: mark.locationKind)
+        dateText = mark.madeAt.map { HighlightText.date($0, calendar: calendar, locale: locale) }
+        source = mark.source
+        sourceText = mark.source.title
+        link = nil
+        isOwn = false
+        isEmptyMark = text.isEmpty && note == nil
+    }
+
     /// Where and when, on one line: "Location 1,204 · 4 May 2016". Nil when neither is known.
     public var captionText: String? {
         let parts = [placeText, dateText].compactMap { $0 }
@@ -130,6 +144,17 @@ public struct HighlightRow: Identifiable, Equatable, Sendable {
         let said = text + "\n" + (note ?? "")
         return words.allSatisfy { said.localizedCaseInsensitiveContains($0) }
     }
+}
+
+/// One other person's marks of a book, shown under the book's own highlights and not changed here.
+public struct OthersMarks: Equatable, Identifiable, Sendable {
+    /// The person's id.
+    public var id: Int64
+    public var name: String
+    public var rows: [HighlightRow]
+
+    /// "Maya's marks".
+    public var title: String { "\(name)'s marks" }
 }
 
 /// What the inspector says of the one inspected book's highlights.
@@ -244,6 +269,9 @@ public final class HighlightsSession {
     /// Narrows `rows` to the highlights whose passage or note holds its words.
     public var filterText = ""
 
+    /// Each other person's marks of the book, under their name: shown only, never changed, removed or exported here.
+    public private(set) var others: [OthersMarks] = []
+
     /// The highlights shown: all of them, or those the filter leaves.
     public var rows: [HighlightRow] {
         let words = filterText.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -269,6 +297,18 @@ public final class HighlightsSession {
     private func reload() async {
         guard let read = try? await worker.highlights(forBook: bookId) else { return }
         all = read.map { HighlightRow($0) }
+        let marks = (try? await worker.marksOfOthers(forBook: bookId)) ?? []
+        let names = model.patronNames
+        var parts: [OthersMarks] = []
+        for mark in marks {
+            guard let name = names[mark.patronId] else { continue }
+            if parts.last?.id == mark.patronId {
+                parts[parts.count - 1].rows.append(HighlightRow(mark))
+            } else {
+                parts.append(OthersMarks(id: mark.patronId, name: name, rows: [HighlightRow(mark)]))
+            }
+        }
+        others = parts
     }
 
     /// One change to the book's highlights, as an operation of the model's: everything
