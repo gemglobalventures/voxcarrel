@@ -118,6 +118,24 @@ import VoxCarrelFixtures
         #expect(back.finished == nil && back.basis == .recovered && back.patronId == amy)
     }
 
+    /// The owner finishes the book after an import for someone else: undoing the import
+    /// takes back only that person's readings, and the owner's status and date stay.
+    @Test func undoLeavesTheOwnersStatusAsItIsNow() throws {
+        let f = try F()
+        let id = try add(f)
+        let amy = try amy(f)
+        try bringIn(f, [dune()], for: amy)
+        try f.service.setReadStatus(.finished, for: [id], on: day(2026, 6, 1))
+        let finished = try #require(try f.store.book(id: id))
+        #expect(finished.readStatus == .finished)
+        #expect(try f.service.undoLast() == "Bring in reading history")
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.readStatus == .finished)
+        #expect(book.dateFinished == finished.dateFinished)
+        #expect(book.dateStarted == finished.dateStarted)
+        #expect(try !f.store.readings(forBook: id).contains { $0.patronId == amy })
+    }
+
     @Test func aDryRunForSomeoneWritesNothing() throws {
         let f = try F()
         let id = try add(f)

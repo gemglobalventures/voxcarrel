@@ -134,7 +134,8 @@ extension LibraryService {
         guard apply, !report.changesNothing else { return report }
 
         var operation = PendingOperation()
-        operation.restoresReading = true
+        // The status and dates are the owner's: an import for someone else never set them.
+        operation.restoresReading = patronId == nil
         for plan in plans where plan.changed {
             guard let id = plan.book.id else { continue }
             let files = try store.files(bookId: id)
