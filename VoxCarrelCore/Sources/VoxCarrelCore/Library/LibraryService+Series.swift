@@ -239,14 +239,7 @@ extension LibraryService {
     /// it, and is matched to the library's books by its title, there being no Audible
     /// ID to go by. A book Wikidata gives no number comes after those it numbers.
     public func saveSeriesList(_ series: WikidataSeries, forSeries name: String, now: Date) throws {
-        let editions = series.books.enumerated().map { index, book in
-            SeriesEdition(
-                id: book.id, title: book.title, number: book.number,
-                sort: book.number.flatMap(SeriesNumber.value) ?? Double(1_000_000 + index), authors: book.authors,
-                narrators: [], minutes: nil, isAbridged: nil, releaseDate: nil)
-        }
-        let list = SeriesList(source: .wikidata, id: series.id, title: series.title, store: nil, editions: editions, folds: true)
-        try saveSeriesList(list, forSeries: name, now: now, origin: .first, fellFrom: nil)
+        try saveSeriesList(SeriesList(series), forSeries: name, now: now, origin: .first, fellFrom: nil)
     }
 
     /// How much of a series the library has, by the list stored for it and the
