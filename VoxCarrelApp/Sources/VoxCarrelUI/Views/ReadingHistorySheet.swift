@@ -51,6 +51,7 @@ struct ReadingHistorySheet: View {
                         .accessibilityIdentifier("readingHistory.cancel")
                     Button(ReadingHistoryText.bringInTitle) { Task { await session.confirm() } }
                         .keyboardShortcut(.defaultAction)
+                        .disabled(!session.canBringIn)
                         .accessibilityIdentifier("readingHistory.bringIn")
                 } else if session.stage == .reading {
                     Button(ReadingHistoryText.cancelTitle) { session.cancel() }

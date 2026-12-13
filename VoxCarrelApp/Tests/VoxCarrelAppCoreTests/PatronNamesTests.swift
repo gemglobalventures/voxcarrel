@@ -118,6 +118,23 @@ import VoxCarrelCore
         #expect(!after.matched.isEmpty)
     }
 
+    /// Bring In does nothing while the review is being worked out again for the person just
+    /// picked, and the review that then arrives is the one shown.
+    @Test func bringInWaitsWhileTheReviewIsReworked() async throws {
+        let h = try await Harness.empty()
+        let (session, maya) = try await openedForMaya(h)
+        let before = try h.store().allReadings()
+        let choosing = Task { await session.choose(patron: maya) }
+        while session.patronId != maya { await Task.yield() }
+        await session.confirm()
+        #expect(try h.store().allReadings() == before)
+        await choosing.value
+        guard case .review(let report) = session.stage else { Issue.record("stage is \(session.stage)"); return }
+        #expect(!report.matched.isEmpty)
+        await session.confirm()
+        #expect(try h.store().allReadings().contains { $0.patronId == maya })
+    }
+
     @Test func confirmBringsItInForThePersonChosen() async throws {
         let h = try await Harness.empty()
         let (session, maya) = try await openedForMaya(h)

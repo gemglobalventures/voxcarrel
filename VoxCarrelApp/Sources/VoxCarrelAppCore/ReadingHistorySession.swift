@@ -64,6 +64,15 @@ public final class ReadingHistorySession {
     public let source: ReadingHistoryFile.Source?
     /// Whose readings these are; nil for the owner.
     public private(set) var patronId: Int64?
+    /// True while the review is being worked out again for the person just picked: the
+    /// review shown is still the last person's, so it cannot be brought in.
+    public private(set) var isReworking = false
+
+    /// Whether Bring In can be pressed: a review is shown, and it is the person's picked.
+    public var canBringIn: Bool {
+        guard case .review = stage else { return false }
+        return !isReworking
+    }
 
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private let worker: LibraryWorker
@@ -105,21 +114,25 @@ public final class ReadingHistorySession {
         let was = patronId
         patronId = id
         notice = nil
+        isReworking = true
         do {
             let report = try await worker.bringInReadingHistory(
                 items, from: readFrom, unreadable: unreadable, apply: false, for: id)
-            guard model.readingHistory === self, patronId == id else { return }
+            guard model.readingHistory === self, patronId == id, case .review = stage else { return }
             stage = .review(report)
+            isReworking = false
         } catch {
-            guard model.readingHistory === self, patronId == id else { return }
+            guard model.readingHistory === self, patronId == id, case .review = stage else { return }
             patronId = was
             notice = UserMessage.text(for: error)
+            isReworking = false
         }
     }
 
     /// Brings it in, as one operation.
     public func confirm() async {
-        guard case .review(let shown) = stage, let model, model.readingHistory === self, let source else { return }
+        guard case .review(let shown) = stage, !isReworking, let model, model.readingHistory === self, let source
+        else { return }
         stage = .working
         notice = nil
         let items = items, unreadable = unreadable, patronId = patronId
