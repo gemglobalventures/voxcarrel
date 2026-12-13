@@ -127,6 +127,31 @@ import VoxCarrelFixtures
         #expect(stats.markedMessage != nil && stats.canPutBack)
     }
 
+    /// Picking another person while Amy's dates are being marked leaves what was marked
+    /// with Amy: Put Back is offered with her figures only and gives her readings their day.
+    @Test func switchingWhileMarkingKeepsTheMarkWithThePersonMarked() async throws {
+        let h = try await Harness.demo()
+        let amy = try h.store().addPatron(named: "Amy").id
+        let day = noon(2026, 3, 3)
+        let amys = try read(h, Array(titles(h).prefix(6)), on: day, by: amy, basis: .recovered)
+        let stats = await stats(h)
+        stats.who = .patron(amy)
+        let crowded = try #require(stats.crowded.first)
+        let marking = Task { await stats.markUnknown(crowded) }
+        await Task.yield()
+        stats.who = .owner
+        await marking.value
+        #expect(try h.store().allReadings().filter { $0.patronId == amy }.allSatisfy { $0.finished == nil })
+        #expect(!stats.canPutBack)
+        stats.who = .patron(amy)
+        #expect(stats.canPutBack)
+        await stats.putBack()
+        let readings = try h.store().allReadings()
+        #expect(amys.allSatisfy { id in readings.first { $0.id == id }?.finished == day })
+        // The day was dealt with for Amy, so it is not offered to her again.
+        #expect(stats.crowded.isEmpty)
+    }
+
     @Test func aPersonWithNoReadingsLeavesTheWayBackToTheOwner() async throws {
         let h = try await Harness.demo()
         _ = try amyAndTheOwner(h)

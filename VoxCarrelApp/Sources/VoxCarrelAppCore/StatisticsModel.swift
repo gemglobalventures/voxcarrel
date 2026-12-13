@@ -152,7 +152,7 @@ public final class StatisticsModel {
 
     /// A day as year-month-day text, so that it does not depend on a time of day. Another
     /// person's day is kept apart from the owner's: "p12/2026-3-3".
-    private func dayKey(_ day: Date) -> String {
+    private func dayKey(_ day: Date, of who: ReadingsOf) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: day)
         let text = "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
         if case .patron(let id) = who { return "p\(id)/\(text)" }
@@ -292,7 +292,7 @@ public final class StatisticsModel {
         }
         let done = doneDays
         crowded = CrowdedDays.find(in: countedReadings, calendar: calendar)
-            .filter { !done.contains(dayKey($0.day)) }
+            .filter { !done.contains(dayKey($0.day, of: who)) }
     }
 
     /// What the figures were worked out from, for the library card to be made from the
@@ -360,16 +360,16 @@ public final class StatisticsModel {
         return Set(model?.defaults.stringArray(forKey: key) ?? [])
     }
 
-    private func settle(_ day: CrowdedDay) {
+    private func settle(_ day: CrowdedDay, of who: ReadingsOf) {
         guard let model, let key = doneKey else { return }
         var done = doneDays
-        done.insert(dayKey(day.day))
+        done.insert(dayKey(day.day, of: who))
         model.defaults.set(done.sorted(), forKey: key)
     }
 
     /// "They Were": the day is left as it is and not offered again.
     public func dismiss(_ day: CrowdedDay) {
-        settle(day)
+        settle(day, of: who)
         work()
     }
 
@@ -380,7 +380,8 @@ public final class StatisticsModel {
         for reading in read.readings where day.readingIds.contains(reading.id) {
             if let finished = reading.finished { dates[reading.id] = finished }
         }
-        let shown = year
+        // The person and year shown now: another may be picked while the dates are marked.
+        let shown = year, who = who
         do {
             try await worker.setDateUnknown(true, forReadings: day.readingIds, restoring: [:])
         } catch {
@@ -388,7 +389,7 @@ public final class StatisticsModel {
             return
         }
         marked = Marked(readingIds: day.readingIds, dates: dates, year: shown, who: who)
-        settle(day)
+        settle(day, of: who)
         await reloadWithLibrary()
     }
 
