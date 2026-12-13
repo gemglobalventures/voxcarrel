@@ -283,16 +283,32 @@ public final class HighlightsSession {
     public let title: String
     /// Every highlight of the book, in the order of the book.
     private var all: [HighlightRow]
-    /// Narrows `rows` to the highlights whose passage or note holds its words.
+    /// Narrows `rows` and `others` to the highlights and marks whose passage or note holds its words.
     public var filterText = ""
 
-    /// Each other person's marks of the book, under their name: shown only, never changed, removed or exported here.
-    public private(set) var others: [OthersMarks] = []
+    /// Each other person's marks of the book, under their name, whatever the filter.
+    private var allOthers: [OthersMarks] = []
+
+    private var filterWords: [String] {
+        filterText.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
 
     /// The highlights shown: all of them, or those the filter leaves.
     public var rows: [HighlightRow] {
-        let words = filterText.split(whereSeparator: \.isWhitespace).map(String.init)
+        let words = filterWords
         return words.isEmpty ? all : all.filter { $0.holds(words) }
+    }
+
+    /// Each other person's marks of the book that the filter leaves, under their name: shown
+    /// only, never changed, removed or exported here. A person none of whose marks is left is not.
+    public var others: [OthersMarks] {
+        let words = filterWords
+        guard !words.isEmpty else { return allOthers }
+        return allOthers.compactMap { part in
+            var part = part
+            part.rows = part.rows.filter { $0.holds(words) }
+            return part.rows.isEmpty ? nil : part
+        }
     }
 
     /// "12 highlights": all the book has, whatever the filter.
@@ -325,7 +341,7 @@ public final class HighlightsSession {
                 parts.append(OthersMarks(id: mark.patronId, name: name, rows: [HighlightRow(mark)]))
             }
         }
-        others = parts
+        allOthers = parts
     }
 
     /// One change to the book's highlights, as an operation of the model's: everything

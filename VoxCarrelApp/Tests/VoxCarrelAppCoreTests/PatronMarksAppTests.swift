@@ -33,6 +33,31 @@ import VoxCarrelFixtures
         #expect(session.others.first?.rows.map(\.text) == ["A heron stood still."])
     }
 
+    /// The sheet's filter narrows other people's marks as it narrows the book's own highlights.
+    @Test func theFilterNarrowsTheirMarksToo() async throws {
+        let h = try await Harness.demo()
+        try await h.highlight(title, [S.incoming("a", "The river runs slow.", location: 20)])
+        let maya = try await mayaMarks(h)
+        let service = LibraryService(store: try h.store())
+        try service.keepMarks(
+            [S.incoming("m1", "A heron stood still.", location: 12, kind: .time),
+             S.incoming("m2", "The river bends.", location: 30, kind: .time)],
+            from: .gleeman, ofBook: try h.id(title), for: maya)
+        try await h.select(title)
+        let session = try await h.highlightsSheet()
+        session.filterText = "heron"
+        #expect(session.rows.isEmpty)
+        #expect(session.others.map(\.id) == [maya])
+        #expect(session.others.first?.rows.count == 1)
+        session.filterText = "river"
+        #expect(session.rows.count == 1)
+        #expect(session.others.first?.rows.count == 1)
+        session.filterText = "lighthouse"
+        #expect(session.others.isEmpty)
+        session.filterText = ""
+        #expect(session.others.first?.rows.count == 2)
+    }
+
     /// A book the owner has not highlighted still leads to the marks someone else made of it.
     @Test func theInspectorLeadsToTheirMarksWhenTheOwnerHasNone() async throws {
         let h = try await Harness.demo()
