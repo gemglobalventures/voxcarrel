@@ -18,7 +18,7 @@ extension SidebarItem {
     /// and Hidden, which are there by settings of their own.
     public static let choices: [SidebarItem] = [
         .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible, .notDownloaded,
-        .onKindle, .unread, .inProgress, .finished, .needsAttention,
+        .onKindle, .unread, .inProgress, .finished, .needsAttention, .statistics,
     ]
 
     /// The name a turned-off list is remembered by; nil for one that cannot be turned off.
@@ -43,7 +43,8 @@ extension AppModel {
         guard let key = item.choiceKey, isInSidebar(item) != shown else { return }
         if shown { sidebarOff.remove(key) } else { sidebarOff.insert(key) }
         defaults.set(sidebarOff.sorted(), forKey: Self.sidebarOffKey)
-        if !shown, sidebarSelection == item { sidebarSelection = .allBooks }
+        let lookedAt = sidebarSelection == item || (item == .statistics && sidebarSelection == .statisticsBooks)
+        if !shown, lookedAt { sidebarSelection = .allBooks }
     }
 
     /// Whether a list has something to show now, whatever the owner has chosen.
@@ -63,8 +64,8 @@ extension AppModel {
     /// to show and that the owner has not turned off.
     public var libraryEntries: [SidebarItem] {
         let order: [SidebarItem] = [
-            .statistics, .inbox, .allBooks, .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible,
-            .notDownloaded, .onKindle, .unread, .inProgress, .finished, .needsAttention, .hidden,
+            .inbox, .allBooks, .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible,
+            .notDownloaded, .onKindle, .unread, .inProgress, .finished, .needsAttention, .hidden, .statistics,
         ]
         return order.filter { hasSomething($0) && isInSidebar($0) }
     }
