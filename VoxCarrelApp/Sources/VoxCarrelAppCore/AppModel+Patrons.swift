@@ -23,8 +23,16 @@ public enum PatronsText {
 }
 
 extension AppModel {
-    public func addPatron(named name: String) async {
-        await perform("Updating…") { try await $0.addPatron(named: name) }
+    /// True when the person was added; false when the name was refused (the alert says why)
+    /// or nothing could be done now.
+    @discardableResult
+    public func addPatron(named name: String) async -> Bool {
+        var added = false
+        await perform("Updating…") {
+            try await $0.addPatron(named: name)
+            added = true
+        }
+        return added
     }
 
     public func renamePatron(id: Int64, to name: String) async {

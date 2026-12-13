@@ -84,7 +84,9 @@ struct PatronsSettings: View {
     private func add() {
         let name = newName
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        newName = ""
-        Task { await model.addPatron(named: name) }
+        // What was typed stays until the person is added, so a refused name can be mended.
+        Task {
+            if await model.addPatron(named: name), newName == name { newName = "" }
+        }
     }
 }

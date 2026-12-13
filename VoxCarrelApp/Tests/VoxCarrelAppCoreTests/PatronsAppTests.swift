@@ -18,11 +18,12 @@ import VoxCarrelFixtures
         #expect(stats.showsPeople)
     }
 
+    /// Adding says whether it was done, so Settings keeps what was typed when it was not.
     @Test func aNameAlreadyTakenIsRefusedAndSaid() async throws {
         let h = try await Harness.demo()
-        await h.model.addPatron(named: "Maya")
+        #expect(await h.model.addPatron(named: "Maya"))
         #expect(h.model.alert == nil)
-        await h.model.addPatron(named: "maya")
+        #expect(await !h.model.addPatron(named: "maya"))
         #expect(h.model.patrons.count == 2)
         #expect(h.model.alert != nil)
     }
