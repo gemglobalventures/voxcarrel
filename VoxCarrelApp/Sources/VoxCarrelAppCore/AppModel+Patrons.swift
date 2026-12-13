@@ -34,9 +34,4 @@ extension AppModel {
     public func removePatron(id: Int64) async {
         await perform("Updating…") { try await $0.removePatron(id: id) }
     }
-
-    /// What the confirmation to remove this person says, whatever they are offered.
-    public func removalWarning(for patron: Patron) -> String {
-        PatronsText.removalWarning(patron.name)
-    }
 }

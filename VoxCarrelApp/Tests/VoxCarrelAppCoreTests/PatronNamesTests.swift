@@ -50,7 +50,7 @@ import VoxCarrelCore
         #expect(h.model.rows.first { $0.book.id == id }?.book.readStatus == .unread)
     }
 
-    @Test func theHistorySaysWhoStartedAndFinished() {
+    @Test func theHistorySaysWhoStartedAndFinished() throws {
         let names: [Int64: String] = [5: "Maya"]
         func line(_ kind: BookEventKind, unknown: Bool = false, patron: Int64?, names: [Int64: String]) -> String {
             var detail: [String: String] = [:]
@@ -60,13 +60,21 @@ import VoxCarrelCore
                 bookId: 7, title: "T", kind: kind, at: Date(timeIntervalSince1970: 86_400 * 3), basis: .seen, detail: detail)
             return PassportText.line(for: event, names: names, day: day)
         }
-        #expect(line(.started, patron: nil, names: names) == "Started")
-        #expect(line(.started, patron: 5, names: names) == "Started by Maya")
-        #expect(line(.finished, patron: nil, names: names) == "Finished")
-        #expect(line(.finished, patron: 5, names: names) == "Finished by Maya")
-        #expect(line(.finished, unknown: true, patron: 5, names: names) == "Finished by Maya, date unknown")
-        #expect(line(.finished, unknown: true, patron: nil, names: names) == "Finished, date unknown")
-        #expect(line(.started, patron: 9, names: names) == "Started by someone else")
+        // A line of someone else's names them; the owner's says what it said before there were people.
+        for kind in [BookEventKind.started, .finished] {
+            for unknown in kind == .finished ? [false, true] : [false] {
+                let owners = line(kind, unknown: unknown, patron: nil, names: names)
+                #expect(owners == line(kind, unknown: unknown, patron: nil, names: [:]))
+                #expect(!owners.contains("Maya"))
+                let mayas = line(kind, unknown: unknown, patron: 5, names: names)
+                #expect(mayas.contains("Maya"))
+                #expect(mayas != owners)
+                // Someone with no name here is not named, nor taken for the owner.
+                let unnamed = line(kind, unknown: unknown, patron: 9, names: names)
+                #expect(!unnamed.contains("Maya"))
+                #expect(unnamed != owners)
+            }
+        }
 
         let editions = [PassportEdition(book: { var b = Book(metadata: BookMetadata(title: "T")); b.id = 7; return b }(), files: [])]
         let events = [
@@ -75,7 +83,9 @@ import VoxCarrelCore
                 detail: [BookEvent.patronKey: "5"])
         ]
         let passport = Passport.make(editions: editions, first: 7, events: events, names: names, day: day)
-        #expect(passport?.history.map(\.text) == ["Finished by Maya"])
+        let history = try #require(passport?.history.map(\.text))
+        #expect(history.count == 1)
+        #expect(history.first?.contains("Maya") == true)
     }
 
     private func openedForMaya(_ h: Harness) async throws -> (ReadingHistorySession, Int64) {

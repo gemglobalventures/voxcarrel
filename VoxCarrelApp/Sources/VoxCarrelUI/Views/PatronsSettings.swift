@@ -77,7 +77,7 @@ struct PatronsSettings: View {
             }
             Button(PatronsText.cancel, role: .cancel) { removing = nil }
         } message: {
-            if let patron = removing { Text(model.removalWarning(for: patron)) }
+            if let patron = removing { Text(PatronsText.removalWarning(patron.name)) }
         }
     }
 

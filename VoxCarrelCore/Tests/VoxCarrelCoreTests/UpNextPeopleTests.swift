@@ -28,7 +28,7 @@ import Testing
         let f = try F()
         let one = try add(f, "A One", series: "Saga", number: "1", status: .finished)
         let two = try add(f, "A Two", series: "Saga", number: "2", status: .finished)
-        _ = try add(f, "A Three", series: "Saga", number: "3")
+        let three = try add(f, "A Three", series: "Saga", number: "3")
         let b = try add(f, "B")
         let amy = try f.store.addPatron(named: "Amy").id
         try f.store.recordLine(.finished, ofBook: one, for: amy, at: now)
@@ -38,7 +38,10 @@ import Testing
         #expect(list.inProgress.map(\.id) == [b])
         #expect(ids(list.nextInSeries) == [two])
         #expect(list.queued.isEmpty)
-        #expect(try f.service.upNext(for: nil) == f.service.upNext())
+        // The owner's own list goes by the book's status: they finished both, and are reading nothing.
+        let owners = try f.service.upNext(for: nil)
+        #expect(owners.inProgress.isEmpty)
+        #expect(ids(owners.nextInSeries) == [three])
     }
 
     @Test func theOwnersQueueIsNotAnyoneElses() throws {

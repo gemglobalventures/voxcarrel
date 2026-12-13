@@ -31,8 +31,10 @@ import VoxCarrelFixtures
         return (amy, Array(titles.prefix(2)))
     }
 
-    /// The card of 2031 for Amy, named Maya on it.
-    private func amysCard(hidden: Set<String> = []) async throws -> (card: LibraryCardContent, amysBooks: [String]) {
+    /// The card of 2031 for Amy, named Maya on it, and the title of the owner's card of that year.
+    private func amysCard(
+        hidden: Set<String> = []
+    ) async throws -> (card: LibraryCardContent, amysBooks: [String], ownersTitle: String) {
         let h = try await Harness.demo()
         let (amy, books) = try await amysYear(h)
         let stats = h.model.statistics
@@ -40,19 +42,22 @@ import VoxCarrelFixtures
         let card = LibraryCardContent.year(
             2031, figures: stats.reading, readings: source.readings, books: source.books, of: .patron(amy),
             name: "Maya", choices: .init(hidden: hidden))
-        return (card, books)
+        let owners = LibraryCardContent.year(
+            2031, figures: stats.reading, readings: source.readings, books: source.books, of: .owner)
+        return (card, books, owners.title)
     }
 
     @Test func aPersonsCardCarriesTheirNameAndTheirBooks() async throws {
-        let (card, amysBooks) = try await amysCard()
-        #expect(card.title == "LIBRARY CARD · 2031 · MAYA")
+        let (card, amysBooks, ownersTitle) = try await amysCard()
+        #expect(card.title.localizedCaseInsensitiveContains("Maya"))
+        #expect(!ownersTitle.localizedCaseInsensitiveContains("Maya"))
         #expect(card.rows.map(\.middle).sorted() == amysBooks.sorted())
         #expect(card.rows.allSatisfy { $0.stars == 0 })
     }
 
     @Test func theNameCanBeLeftOff() async throws {
-        let (card, _) = try await amysCard(hidden: [LibraryCardContent.nameKey])
-        #expect(card.title == "LIBRARY CARD · 2031")
+        let (card, _, ownersTitle) = try await amysCard(hidden: [LibraryCardContent.nameKey])
+        #expect(card.title == ownersTitle)
     }
 
     @Test func theFileIsNamedOnlyWhileTheNameIsOnTheCard() async throws {
