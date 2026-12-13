@@ -43,7 +43,7 @@ struct SeriesHeaderStrip: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     checkButton
-                    wikidataButton
+                    sourceMenu
                     numbersButton
                     hiddenToggle
                     Spacer(minLength: 0)
@@ -52,7 +52,7 @@ struct SeriesHeaderStrip: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         checkButton
-                        wikidataButton
+                        sourceMenu
                         hiddenToggle
                         Spacer(minLength: 0)
                     }
@@ -95,14 +95,26 @@ struct SeriesHeaderStrip: View {
         .accessibilityIdentifier("series.check")
     }
 
-    @ViewBuilder private var wikidataButton: some View {
-        if header.canCheckWikidata {
-            Button(SeriesHeader.wikidataCheckTitle) {
-                Task { await model.checkSeriesOnWikidata() }
+    /// The sources the series can be checked against, when there is more than one.
+    @ViewBuilder private var sourceMenu: some View {
+        if !header.sourceChoices.isEmpty {
+            Menu(SeriesHeader.sourceChoicesTitle) {
+                ForEach(header.sourceChoices) { choice in
+                    Button {
+                        Task { await model.checkSeries(on: choice.id) }
+                    } label: {
+                        if choice.isCurrent {
+                            Label(choice.title, systemImage: "checkmark")
+                        } else {
+                            Text(choice.title)
+                        }
+                    }
+                    .accessibilityIdentifier("series.checkOn.\(choice.id.rawValue)")
+                }
             }
             .fixedSize()
-            .help("Ask Wikidata, the open data project, for its list of this series, in place of Audible's")
-            .accessibilityIdentifier("series.checkWikidata")
+            .help("Ask one source for its list of this series, in place of the list it has")
+            .accessibilityIdentifier("series.checkOn")
         }
     }
 

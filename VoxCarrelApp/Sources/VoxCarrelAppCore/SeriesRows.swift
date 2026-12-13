@@ -31,12 +31,13 @@ public struct SeriesHeader: Equatable, Sendable {
 
     /// What the button that takes the list's numbers says: "Use Audible's Numbers".
     public var numbersTitle = "Use Audible's Numbers"
-    /// Whether Wikidata can be asked in place of Audible: both may be asked, so there
-    /// is a choice to offer.
-    public var canCheckWikidata = false
+    /// The sources the series can be checked against by hand, in the order they are
+    /// asked; empty when fewer than two may be asked, since there is then no choice.
+    public var sourceChoices: [SeriesSourceChoice] = []
     /// For a list kept because an earlier source was passed over: whose it is and why.
     public var fallbackNote: String?
-    public static let wikidataCheckTitle = "Check on Wikidata"
+    /// What the menu of `sourceChoices` is called.
+    public static let sourceChoicesTitle = "Check On"
 
     /// What the button that asks Audible says: a series that has a list is checked again.
     public var checkTitle: String {
@@ -98,6 +99,21 @@ public struct MissingActions: Equatable, Sendable {
     public var hideTitle: String
     /// Whether the book is hidden now.
     public var isHidden: Bool
+}
+
+/// A source a series can be checked against by hand.
+public struct SeriesSourceChoice: Identifiable, Equatable, Sendable {
+    public var id: SeriesSource
+    /// "Check on Audible", "Check on Hardcover", "Check on Wikidata"
+    public var title: String
+    /// Whether the series' list is this source's.
+    public var isCurrent: Bool
+
+    public init(id: SeriesSource, isCurrent: Bool) {
+        self.id = id
+        title = "Check on \(id.title)"
+        self.isCurrent = isCurrent
+    }
 }
 
 /// A book of a library series, as Check Series asks Audible about it.

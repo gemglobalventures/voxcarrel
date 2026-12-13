@@ -43,8 +43,12 @@ extension AppModel {
             hasEdits: !editedBookIds.isDisjoint(with: shown.bookIds), showsHidden: showsHiddenMissing)
         // FL12: using Audible's numbers is a save, which the library refuses for now.
         if layoutChangeIsUnresolved { header.canUseAudibleNumbers = false }
-        // With Audible off, Check Series itself asks Wikidata: there is no choice to offer.
-        header.canCheckWikidata = isQuietForSeries && audibleIsOn && asksWikidataForSeries
+        // With one source that may be asked, Check Series asks it: there is no choice to offer.
+        let allowed = seriesSourcesAllowed
+        if isQuietForSeries, allowed.count > 1 {
+            let current = shown.completeness?.link.source
+            header.sourceChoices = allowed.map { SeriesSourceChoice(id: $0, isCurrent: $0 == current) }
+        }
         return header
     }
 
@@ -107,11 +111,14 @@ extension AppModel {
         await checkSeries(chosenByHand: nil)
     }
 
-    /// Asks Wikidata for its list of the series shown and keeps it in place of any the
-    /// series had, Audible's included. Does nothing unless `seriesHeader.canCheckWikidata`.
-    public func checkSeriesOnWikidata() async {
-        guard seriesHeader?.canCheckWikidata == true else { return }
-        await checkSeries(chosenByHand: .wikidata)
+    /// Asks one source, and no other, for its list of the series shown, and keeps it in
+    /// place of any the series had. The list is then the owner's choice: it is kept
+    /// whatever of the library's books it holds, and checked again against this source.
+    /// When the source has no list, what is stored stays as it was. Does nothing unless
+    /// the source is one of `seriesHeader.sourceChoices`.
+    public func checkSeries(on source: SeriesSource) async {
+        guard seriesHeader?.sourceChoices.contains(where: { $0.id == source }) == true else { return }
+        await checkSeries(chosenByHand: source)
     }
 
     private func checkSeries(chosenByHand: SeriesSource?) async {

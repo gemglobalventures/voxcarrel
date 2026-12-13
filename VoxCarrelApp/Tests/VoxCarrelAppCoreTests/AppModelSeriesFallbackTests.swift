@@ -160,7 +160,7 @@ private let seriesName = "Tidewater Chronicles"
 
     @Test func aListAskedOfWikidataByHandIsTheOwnersChoiceAndIsCheckedAgainThere() async throws {
         let h = try await shown(audible: [Self.onAudible])
-        await h.model.checkSeriesOnWikidata()
+        await h.model.checkSeries(on: .wikidata)
         let link = try #require(stored(h))
         #expect(link.source == .wikidata && link.origin == .chosen && link.fellFrom == nil)
         #expect(h.model.seriesHeader?.fallbackNote == nil)
@@ -175,7 +175,7 @@ private let seriesName = "Tidewater Chronicles"
 
     @Test func aListWhoseOwnSourceIsOffIsNotCheckedAgainstAnother() async throws {
         let h = try await shown(audible: [Self.onAudible])
-        await h.model.checkSeriesOnWikidata()
+        await h.model.checkSeries(on: .wikidata)
         let before = try #require(h.model.shownSeries?.completeness)
         h.model.asksWikidataForSeries = false
         let sent = h.lookup.catalogue.requests.count
@@ -183,5 +183,76 @@ private let seriesName = "Tidewater Chronicles"
         #expect(h.model.alert == "This list is Wikidata's. Turn on Wikidata under Series in Settings to check it again.")
         #expect(h.model.shownSeries?.completeness == before && h.lookup.catalogue.requests.count == sent)
         #expect(h.model.busyLabel == nil)
+    }
+
+    // MARK: Choosing a source by hand
+
+    @Test func theSourcesThatMayBeAskedAreOfferedInOrderAndTheListsOwnIsMarked() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        var choices = try #require(h.model.seriesHeader?.sourceChoices)
+        #expect(choices.map(\.id) == [.audible, .wikidata])
+        #expect(choices.map(\.title) == ["Check on Audible", "Check on Wikidata"])
+        #expect(choices.map(\.isCurrent) == [false, false])
+
+        await h.model.checkSeries()
+        choices = try #require(h.model.seriesHeader?.sourceChoices)
+        #expect(choices.map(\.isCurrent) == [true, false])
+
+        // With one source there is no choice to offer.
+        h.model.asksWikidataForSeries = false
+        #expect(h.model.seriesHeader?.sourceChoices.isEmpty == true)
+        h.model.asksWikidataForSeries = true
+        h.model.setLookupSource(.audible, on: false)
+        await h.model.settle()
+        #expect(h.model.seriesHeader?.sourceChoices.isEmpty == true)
+    }
+
+    @Test func aSourceThatIsNotOfferedIsNotAsked() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        let sent = h.lookup.catalogue.requests.count
+        await h.model.checkSeries(on: .hardcover)
+        h.model.asksWikidataForSeries = false
+        await h.model.checkSeries(on: .wikidata)
+        #expect(h.lookup.catalogue.requests.count == sent && h.model.alert == nil && stored(h) == nil)
+    }
+
+    @Test func askingASourceByHandThatHasNoListLeavesTheListAsItWas() async throws {
+        let h = try await shown(audible: [Self.onAudible], search: #"{"search":[]}"#)
+        await h.model.checkSeries()
+        let before = try #require(h.model.shownSeries?.completeness)
+        await h.model.checkSeries(on: .wikidata)
+        #expect(h.model.alert == "Wikidata does not list this series. The list you had is unchanged.")
+        #expect(h.model.shownSeries?.completeness == before)
+    }
+
+    @Test func aChosenListIsCheckedAgainOnlyAgainstItsOwnSource() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        await h.model.checkSeries(on: .wikidata)
+        let before = try #require(h.model.shownSeries?.completeness)
+        func ofAudible() -> Int { h.lookup.catalogue.requests.count - h.lookup.catalogue.wikidataRequests.count }
+        let asked = ofAudible()
+
+        h.lookup.catalogue.failWikidata(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == "Wikidata did not answer. The list you had is unchanged.")
+        #expect(h.model.shownSeries?.completeness == before && ofAudible() == asked)
+    }
+
+    @Test func aListAskedForByHandIsKeptThoughItHoldsNoneOfTheBooks() async throws {
+        let other = Self.answer([Self.row("Q200", "Q901", "Low Water", "1"), Self.row("Q200", "Q902", "Spring Tide", "2")])
+        let h = try await shown(audible: [Self.onAudible], books: other)
+        await h.model.checkSeries(on: .wikidata)
+        #expect(h.model.alert == nil)
+        #expect(stored(h)?.source == .wikidata && stored(h)?.origin == .chosen)
+        #expect(h.model.seriesHeader?.summary == "0 of 2 on Wikidata's list")
+    }
+
+    @Test func aListChosenByHandCanBeChangedBackByHand() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        await h.model.checkSeries(on: .wikidata)
+        #expect(h.model.seriesHeader?.sourceChoices.map(\.isCurrent) == [false, true])
+        await h.model.checkSeries(on: .audible)
+        #expect(stored(h)?.source == .audible && stored(h)?.origin == .chosen)
+        #expect(h.model.seriesHeader?.summary == "3 of 5 on Audible's list")
     }
 }

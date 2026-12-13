@@ -52,7 +52,7 @@ private let seriesName = "Tidewater Chronicles"
     // and said to be Wikidata's.
     @Test func whenAudibleHasNoListWikidataIsAsked() async throws {
         let h = try await shown()
-        #expect(h.model.seriesHeader?.canCheck == true && h.model.seriesHeader?.canCheckWikidata == true)
+        #expect(h.model.seriesHeader?.canCheck == true && h.model.seriesHeader?.sourceChoices.map(\.id) == [.audible, .wikidata])
         await h.model.checkSeries()
         #expect(h.model.alert == nil && h.model.busyLabel == nil)
         let header = try #require(h.model.seriesHeader)
@@ -120,7 +120,7 @@ private let seriesName = "Tidewater Chronicles"
         await h.model.checkSeries()
         #expect(h.model.seriesHeader?.summary == "3 of 4 on Audible's list")
         #expect(h.lookup.catalogue.wikidataRequests.isEmpty)
-        await h.model.checkSeriesOnWikidata()
+        await h.model.checkSeries(on: .wikidata)
         #expect(h.model.alert == nil && h.model.seriesHeader?.summary == "3 of 5 on Wikidata's list")
     }
 
@@ -129,17 +129,17 @@ private let seriesName = "Tidewater Chronicles"
     @Test func theSwitchesAreKept() async throws {
         let h = try await shown()
         h.model.asksWikidataForSeries = false
-        #expect(h.model.seriesHeader?.canCheckWikidata == false)
+        #expect(h.model.seriesHeader?.sourceChoices.isEmpty == true)
         await h.model.checkSeries()
         #expect(h.model.alert == "Audible does not list this series.")
-        await h.model.checkSeriesOnWikidata()
+        await h.model.checkSeries(on: .wikidata)
         #expect(h.lookup.catalogue.wikidataRequests.isEmpty)
         h.model.alert = nil
 
         h.model.asksWikidataForSeries = true
         h.model.setLookupSource(.audible, on: false)
         await h.model.settle()
-        #expect(h.model.seriesHeader?.canCheck == true && h.model.seriesHeader?.canCheckWikidata == false)
+        #expect(h.model.seriesHeader?.canCheck == true && h.model.seriesHeader?.sourceChoices.isEmpty == true)
         let asked = h.lookup.catalogue.requests.count
         await h.model.checkSeries()
         #expect(h.model.seriesHeader?.summary == "3 of 5 on Wikidata's list")
