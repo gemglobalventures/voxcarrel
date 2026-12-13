@@ -87,6 +87,25 @@ import VoxCarrelFixtures
         #expect(stats.crowded.isEmpty)
     }
 
+    /// "They Were" on Amy's crowded day leaves the owner's crowded day of that date offered, and the other way round.
+    @Test(arguments: [true, false])
+    func dismissingOnePersonsDayLeavesTheOthers(_ amysFirst: Bool) async throws {
+        let h = try await Harness.demo()
+        let amy = try h.store().addPatron(named: "Amy").id
+        let day = noon(2026, 3, 3)
+        let shelf = Array(titles(h).prefix(6))
+        try read(h, shelf, on: day, by: amy, basis: .recovered)
+        try read(h, shelf, on: day, basis: .recovered)
+        let stats = await stats(h)
+        let first: ReadingsOf = amysFirst ? .patron(amy) : .owner
+        let second: ReadingsOf = amysFirst ? .owner : .patron(amy)
+        stats.who = first
+        stats.dismiss(try #require(stats.crowded.first))
+        #expect(stats.crowded.isEmpty)
+        stats.who = second
+        #expect(stats.crowded.count == 1)
+    }
+
     @Test func markingAmysDayUnknownLeavesTheOwnersDates() async throws {
         let h = try await Harness.demo()
         let amy = try h.store().addPatron(named: "Amy").id

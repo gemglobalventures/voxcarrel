@@ -48,6 +48,23 @@ import Testing
         #expect(try f.service.marks(ofBook: id, for: amy).first?.note == nil)
     }
 
+    /// A mark the device now gives for another book moves there, and only that person's.
+    @Test func aMarkMovedToAnotherBookLeavesTheFirst() throws {
+        let f = try F()
+        let first = try book(f)
+        let second = try #require(
+            try f.store.insert(Book(metadata: BookMetadata(title: "Children of Dune", authors: ["Frank Herbert"])), files: []).id)
+        let amy = try f.store.addPatron(named: "Amy").id
+        let ben = try f.store.addPatron(named: "Ben").id
+        try f.service.keepMarks(marks(["a1"]), from: .gleeman, ofBook: first, for: amy)
+        try f.service.keepMarks(marks(["a1"]), from: .gleeman, ofBook: first, for: ben)
+        let report = try f.service.keepMarks(marks(["a1"]), from: .gleeman, ofBook: second, for: amy)
+        #expect(report.added == 1)
+        #expect(try f.service.marks(ofBook: first, for: amy).isEmpty)
+        #expect(try f.service.marks(ofBook: second, for: amy).map(\.sourceId) == ["a1"])
+        #expect(try f.service.marks(ofBook: first, for: ben).map(\.sourceId) == ["a1"])
+    }
+
     @Test func marksGoWithTheirBook() throws {
         let f = try F()
         let id = try book(f)

@@ -50,6 +50,9 @@ import Testing
         let books = [book(1, status: .unread)]
         #expect(make(.patron(7), [reading(1, book: 1, day(1), by: 7)], books).books == 1)
         #expect(make(.owner, [reading(1, book: 1, day(1)), reading(2, book: 1, day(2), by: 7)], books).books == 0)
+        // Under everyone, the owner's reading of a book they marked unread is still left out, and the other's counts.
+        let everyone = make(.everyone, [reading(1, book: 1, day(1)), reading(2, book: 1, day(2), by: 7)], books)
+        #expect(everyone.books == 1)
     }
 
     @Test func twoPeopleOnOneDayAreTwoReadingsUnderEveryone() {

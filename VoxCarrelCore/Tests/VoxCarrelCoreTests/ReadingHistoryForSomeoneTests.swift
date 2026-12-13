@@ -136,6 +136,32 @@ import VoxCarrelFixtures
         #expect(try !f.store.readings(forBook: id).contains { $0.patronId == amy })
     }
 
+    /// A crowded day is one person's: three readings of the owner's and three of Amy's on one
+    /// day make no crowded day for either, so an export for one of them takes the place of none
+    /// of their readings that day, whichever of them it is for.
+    @Test(arguments: [true, false])
+    func readingsOfTwoPeopleOnOneDayAreNotACrowdedDay(_ forAmy: Bool) throws {
+        let f = try F()
+        let amy = try amy(f)
+        let crowded = day(2026, 12, 2)
+        for n in 1...6 {
+            var book = Book(metadata: F.meta("Book \(n)", "Ann Author"), folderPath: nil, needsAttention: false)
+            book.externalCopies = [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)]
+            let id = try #require(try f.store.insert(book, files: []).id)
+            try f.store.addReading(toBook: id, on: crowded, basis: .recovered, for: n <= 3 ? nil : amy)
+        }
+        let before = try f.store.allReadings()
+        let items = (1...6).map {
+            ReadingHistoryItem(title: "Book \($0)", authors: ["Ann Author"], shelf: .read, readOn: [day(2020 + $0, 3, $0)])
+        }
+        try bringIn(f, items, for: forAmy ? amy : nil)
+        let after = try f.store.allReadings()
+        for reading in before {
+            #expect(after.first { $0.id == reading.id } == reading)
+        }
+        #expect(after.count == before.count + 6)
+    }
+
     @Test func aDryRunForSomeoneWritesNothing() throws {
         let f = try F()
         let id = try add(f)
