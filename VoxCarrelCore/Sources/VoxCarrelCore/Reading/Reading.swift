@@ -13,13 +13,18 @@ public struct Reading: Equatable, Identifiable, Sendable {
     public var basis: BookEvent.Basis
     /// Where an imported date came from ("Goodreads", "StoryGraph").
     public var list: String?
+    /// Who read it; nil for the owner.
+    public var patronId: Int64?
 
-    public init(id: Int64, bookId: Int64, finished: Date?, basis: BookEvent.Basis, list: String? = nil) {
+    public init(
+        id: Int64, bookId: Int64, finished: Date?, basis: BookEvent.Basis, list: String? = nil, patronId: Int64? = nil
+    ) {
         self.id = id
         self.bookId = bookId
         self.finished = finished
         self.basis = basis
         self.list = list
+        self.patronId = patronId
     }
 }
 
@@ -29,8 +34,12 @@ extension BookEvent {
     public static let dateUnknownKey = "dateUnknown"
     /// The detail key naming the list an imported date came from.
     public static let listKey = "list"
+    /// The detail key naming the person a line is about, by id as decimal text; absent for the owner.
+    public static let patronKey = "patron"
 
     public var dateIsUnknown: Bool { detail[Self.dateUnknownKey] == "1" }
+    /// The person the line is about; nil for the owner, and for text that is no number.
+    public var patronId: Int64? { detail[Self.patronKey].flatMap { Int64($0) } }
 }
 
 extension Reading {
@@ -38,7 +47,7 @@ extension Reading {
         guard event.kind == .finished, let id = event.id else { return nil }
         self.init(
             id: id, bookId: bookId, finished: event.dateIsUnknown ? nil : event.at, basis: event.basis,
-            list: event.detail[BookEvent.listKey])
+            list: event.detail[BookEvent.listKey], patronId: event.patronId)
     }
 
     /// Oldest first; those with no known date after the rest, in the order they were written.
@@ -76,16 +85,18 @@ extension LibraryStore {
         }
     }
 
-    /// Adds a reading to a book. A nil date is a reading whose date is not known.
+    /// Adds a reading to a book. A nil date is a reading whose date is not known. A reading
+    /// for someone other than the owner (`patronId`) leaves the book as it is.
     @discardableResult
     public func addReading(
-        toBook bookId: Int64, on date: Date?, basis: BookEvent.Basis, list: String? = nil
+        toBook bookId: Int64, on date: Date?, basis: BookEvent.Basis, list: String? = nil, for patronId: Int64? = nil
     ) throws -> Reading {
         try dbQueue.write { db in
             guard let book = try Book.fetchOne(db, key: bookId) else { throw LibraryError.bookNotFound(bookId) }
             var detail: [String: String] = [:]
             if date == nil { detail[BookEvent.dateUnknownKey] = "1" }
             if let list { detail[BookEvent.listKey] = list }
+            if let patronId { detail[BookEvent.patronKey] = String(patronId) }
             try Self.record(
                 [
                     BookEvent(
@@ -93,9 +104,9 @@ extension LibraryStore {
                         at: date ?? Date(), basis: basis, detail: detail)
                 ], in: db)
             let id = db.lastInsertedRowID
-            try Self.settle(bookId: bookId, in: db)
+            if patronId == nil { try Self.settle(bookId: bookId, in: db) }
             return Reading(
-                id: id, bookId: bookId, finished: date, basis: basis, list: list)
+                id: id, bookId: bookId, finished: date, basis: basis, list: list, patronId: patronId)
         }
     }
 
@@ -113,7 +124,7 @@ extension LibraryStore {
                 event.detail[BookEvent.dateUnknownKey] = nil
             }
             try Self.rewrite(event, in: db)
-            try Self.settle(bookId: try Self.owners(in: db)(event.bookId), in: db)
+            if event.patronId == nil { try Self.settle(bookId: try Self.owners(in: db)(event.bookId), in: db) }
         }
     }
 
@@ -122,7 +133,7 @@ extension LibraryStore {
         try dbQueue.write { db in
             guard let event = try Self.finishedLine(id, in: db) else { return }
             try db.execute(sql: "DELETE FROM bookEvent WHERE id = ?", arguments: [id])
-            try Self.settle(bookId: try Self.owners(in: db)(event.bookId), in: db)
+            if event.patronId == nil { try Self.settle(bookId: try Self.owners(in: db)(event.bookId), in: db) }
         }
     }
 
@@ -146,10 +157,65 @@ extension LibraryStore {
                     event.at = date
                 }
                 try Self.rewrite(event, in: db)
-                books.insert(owner(event.bookId))
+                if event.patronId == nil { books.insert(owner(event.bookId)) }
             }
             for bookId in books.sorted() { try Self.settle(bookId: bookId, in: db) }
         }
+    }
+
+    /// How far someone other than the owner has got with a book, from their own lines of its history.
+    public func readState(ofBook bookId: Int64, for patronId: Int64) throws -> ReadStatus {
+        try dbQueue.read { db in try Self.readState(ofBook: bookId, for: patronId, in: db) }
+    }
+
+    /// The same for every book they have a line for; a book not in it is unread.
+    public func readStates(for patronId: Int64) throws -> [Int64: ReadStatus] {
+        try dbQueue.read { db in
+            let owner = try Self.owners(in: db)
+            let lines = try Row.fetchAll(
+                db, sql: "SELECT * FROM bookEvent WHERE kind IN (?, ?)",
+                arguments: [BookEventKind.started.rawValue, BookEventKind.finished.rawValue]
+            ).map(Self.event(from:)).filter { $0.patronId == patronId }
+            return Dictionary(grouping: lines) { owner($0.bookId) }.mapValues(Self.readState(from:))
+        }
+    }
+
+    /// Writes a started or finished line for someone other than the owner, basis `.seen`:
+    /// started only while the book is unread for them, finished unless it is finished for
+    /// them already. The book is left as it is. True when a line was written.
+    @discardableResult
+    public func recordLine(_ kind: BookEventKind, ofBook bookId: Int64, for patronId: Int64, at date: Date) throws -> Bool {
+        try dbQueue.write { db in
+            let state = try Self.readState(ofBook: bookId, for: patronId, in: db)
+            switch kind {
+            case .started where state == .unread, .finished where state != .finished: break
+            default: return false
+            }
+            guard let book = try Book.fetchOne(db, key: bookId) else { throw LibraryError.bookNotFound(bookId) }
+            try Self.record(
+                [
+                    BookEvent(
+                        bookId: bookId, title: book.title, authors: book.authors, kind: kind, at: date, basis: .seen,
+                        detail: [BookEvent.patronKey: String(patronId)])
+                ], in: db)
+            return true
+        }
+    }
+
+    private static func readState(ofBook bookId: Int64, for patronId: Int64, in db: Database) throws -> ReadStatus {
+        readState(from: try events(forBook: bookId, in: db).filter { $0.patronId == patronId })
+    }
+
+    /// One person's state from their lines of one book: unread with no started or finished
+    /// line, in progress when the latest started line is later than every finished line of
+    /// known date, finished otherwise. A finished line of unknown date is earlier than any start.
+    private static func readState(from lines: [BookEvent]) -> ReadStatus {
+        let started = lines.filter { $0.kind == .started }.map(\.at).max()
+        let finished = lines.filter { $0.kind == .finished }
+        guard started != nil || !finished.isEmpty else { return .unread }
+        guard let started else { return .finished }
+        let known = finished.filter { !$0.dateIsUnknown }.map(\.at)
+        return known.allSatisfy { started > $0 } ? .inProgress : .finished
     }
 
     /// Which book holds the lines written under an id now: the id itself, or the book an
@@ -195,12 +261,13 @@ extension LibraryStore {
         try dbQueue.read { db in try Self.finishedLine(id, in: db) }
     }
 
-    /// Makes the book agree with its readings, without a history line of its own: its date
-    /// is the latest known reading, and an unread book that has a reading is finished. Where
+    /// Makes the book agree with the owner's readings, without a history line of its own: its
+    /// date is the latest known reading, and an unread book that has a reading is finished. Where
     /// the reader is with a book being read again is theirs: it stays in progress. A book
     /// that has none is left as it is, but for the date.
     private static func settle(bookId: Int64, in db: Database) throws {
         let readings = Reading.ordered(try events(forBook: bookId, in: db), owner: { _ in bookId })
+            .filter { $0.patronId == nil }
         let latest = readings.compactMap(\.finished).max()
         try Book.filter(key: bookId).updateAll(db, Column("dateFinished").set(to: latest))
         guard !readings.isEmpty, var book = try Book.fetchOne(db, key: bookId) else { return }
