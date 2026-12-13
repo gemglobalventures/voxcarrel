@@ -202,8 +202,22 @@ private let seriesName = "Tidewater Chronicles"
         h.model.asksWikidataForSeries = false
         #expect(h.model.seriesHeader?.sourceChoices.isEmpty == true)
         h.model.asksWikidataForSeries = true
+        // The list is Audible's, which may no longer be asked: the one that may is offered.
         h.model.setLookupSource(.audible, on: false)
         await h.model.settle()
+        #expect(h.model.seriesHeader?.sourceChoices.map(\.id) == [.wikidata])
+    }
+
+    // A list whose own source has been turned off can still be moved to the one that is on.
+    @Test func aListWhoseOwnSourceIsOffCanBeMovedToAnotherByHand() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        await h.model.checkSeries(on: .wikidata)
+        h.model.asksWikidataForSeries = false
+        let choices = try #require(h.model.seriesHeader?.sourceChoices)
+        #expect(choices.map(\.id) == [.audible] && choices.map(\.isCurrent) == [false])
+        await h.model.checkSeries(on: .audible)
+        #expect(h.model.alert == nil && stored(h)?.source == .audible && stored(h)?.origin == .chosen)
+        // The list is now the one source's own: there is no choice left to offer.
         #expect(h.model.seriesHeader?.sourceChoices.isEmpty == true)
     }
 

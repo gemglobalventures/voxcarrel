@@ -115,4 +115,26 @@ import VoxCarrelFixtures
         #expect(state.missing.map(\.entry.preferred.id) == ["code-of-honor"] && state.missing.first?.entry.isbns == ["9780525541721"])
         _ = id
     }
+
+    // WL5: of two books of Wikidata's list that share a number, hiding one does not
+    // hide the other when the series is checked again.
+    @Test func WL5_hidingOneOfTwoBooksWithOneNumberLeavesTheOtherShown() throws {
+        let f = try F()
+        _ = try imported(f, "Salt Road", number: "1")
+        let series = WikidataSeries(id: "Q200", title: "Tidewater Chronicles", about: nil, books: [
+            WikidataSeriesBook(id: "Q201", title: "Salt Road", number: "1", authors: ["Ines Calloway"]),
+            WikidataSeriesBook(id: "Q202", title: "The Drowned Bell", number: "2", authors: ["Ines Calloway"]),
+            WikidataSeriesBook(id: "Q203", title: "Harbour of Glass", number: "2", authors: ["Ines Calloway"]),
+        ])
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        try f.service.saveSeriesList(series, forSeries: "Tidewater", now: now)
+        var state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))
+        let bell = try #require(state.missing.first { $0.entry.preferred.id == "Q202" })
+        try f.service.setMissingEntry(id: bell.id, hidden: true)
+
+        try f.service.saveSeriesList(series, forSeries: "Tidewater", now: now)
+        state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))
+        #expect(state.missing.filter(\.isHidden).map(\.entry.preferred.id) == ["Q202"])
+        #expect(state.missing.filter { !$0.isHidden }.map(\.entry.preferred.id) == ["Q203"])
+    }
 }

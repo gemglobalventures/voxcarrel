@@ -43,10 +43,11 @@ extension AppModel {
             hasEdits: !editedBookIds.isDisjoint(with: shown.bookIds), showsHidden: showsHiddenMissing)
         // FL12: using Audible's numbers is a save, which the library refuses for now.
         if layoutChangeIsUnresolved { header.canUseAudibleNumbers = false }
-        // With one source that may be asked, Check Series asks it: there is no choice to offer.
+        // With one source that may be asked, Check Series asks it: there is no choice to
+        // offer, unless the list is another source's, which may no longer be asked.
         let allowed = seriesSourcesAllowed
-        if isQuietForSeries, allowed.count > 1 {
-            let current = shown.completeness?.link.source
+        let current = shown.completeness?.link.source
+        if isQuietForSeries, allowed.count > 1 || (current != nil && !allowed.isEmpty && allowed != [current]) {
             header.sourceChoices = allowed.map { SeriesSourceChoice(id: $0, isCurrent: $0 == current) }
         }
         return header

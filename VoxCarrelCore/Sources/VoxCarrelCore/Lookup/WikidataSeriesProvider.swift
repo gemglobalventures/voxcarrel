@@ -61,8 +61,10 @@ public struct WikidataSeriesProvider: Sendable {
     static let mostIds = 50
     /// The most things a search for those that make a statement is asked for.
     static let mostFound = 500
-    /// The most books that are looked into for one question.
+    /// The most books of one series that are looked into.
     static let mostBooks = 600
+    /// The most books that are looked into for one question, whatever goes by the name.
+    static let mostBooksInAll = 1_500
 
     private let http: any HTTPFetching
 
@@ -172,7 +174,9 @@ public struct WikidataSeriesProvider: Sendable {
             let lot = rest.prefix(Self.mostIds)
             rest = rest.dropFirst(Self.mostIds)
             let object = try await ask([
+                // A name kept once for every language, as people's names are, comes as the English one.
                 "action": "wbgetentities", "ids": lot.joined(separator: "|"), "props": props, "languages": "en",
+                "languagefallback": "1",
             ], maxBytes: 12_000_000)
             guard let entities = object["entities"] as? [String: Any] else { throw LookupError.unreadable }
             for (id, entity) in entities {
@@ -188,16 +192,26 @@ public struct WikidataSeriesProvider: Sendable {
         guard !things.isEmpty else { return [] }
         let ids = things.map(\.id)
         let records = try await records(of: ids, props: "claims|labels|descriptions")
+        // One search finds the books that say they are in any of these. When it comes
+        // back full, something of the same name has crowded the rest out (a television
+        // series has hundreds of episodes): each thing is then asked about by itself.
         let saying = try await self.things(saying: ids.map { "P179=\($0)" })
-        var seen = Set<String>()
-        let bookIds = (things.flatMap { records[$0.id]?.parts.map(\.id) ?? [] } + saying)
-            .filter { seen.insert($0).inserted }.prefix(Self.mostBooks)
+        var lists = things.map { records[$0.id]?.parts.map(\.id) ?? [] }
+        if saying.count >= Self.mostFound, ids.count > 1 {
+            for (index, id) in ids.enumerated() {
+                try Task.checkCancellation()
+                lists[index] += try await self.things(saying: ["P179=\(id)"])
+            }
+        } else {
+            lists.append(saying)
+        }
+        let bookIds = Self.together(lists.map { Array($0.prefix(Self.mostBooks)) }, atMost: Self.mostBooksInAll)
         guard !bookIds.isEmpty else { return [] }
-        let books = try await self.records(of: Array(bookIds), props: "claims|labels")
-        seen = []
+        let books = try await self.records(of: bookIds, props: "claims|labels")
+        var seen = Set<String>()
         let authorIds = bookIds.flatMap { books[$0]?.authors ?? [] }.filter { seen.insert($0).inserted }
         let authors = try await self.records(of: authorIds, props: "labels").compactMapValues(\.label)
-        return Self.series(things: things, records: records, bookIds: Array(bookIds), books: books, authors: authors)
+        return Self.series(things: things, records: records, bookIds: bookIds, books: books, authors: authors)
     }
 
     // MARK: Reading the answer
@@ -210,6 +224,19 @@ public struct WikidataSeriesProvider: Sendable {
 
     public static func isId(_ text: String) -> Bool {
         text.count > 1 && text.count < 14 && text.first == "Q" && text.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    /// Several lists of ids as one, each id once, taking from each list in turn so that
+    /// a long one does not keep a short one out when there are more than `limit`.
+    static func together(_ lists: [[String]], atMost limit: Int) -> [String] {
+        var seen = Set<String>()
+        var all: [String] = []
+        for place in 0..<(lists.map(\.count).max() ?? 0) {
+            for list in lists where place < list.count && all.count < limit && seen.insert(list[place]).inserted {
+                all.append(list[place])
+            }
+        }
+        return all
     }
 
     /// One thing of an answer, read as far as a series needs it.
@@ -283,8 +310,8 @@ public struct WikidataSeriesProvider: Sendable {
                     id: id, title: title, number: places[id] ?? nil, authors: book.authors.compactMap { authors[$0] },
                     firstDate: book.dates.min())
             }
-            // Something written has an author: a season of television has none.
-            guard list.count >= 2, list.contains(where: { !$0.authors.isEmpty }) else { return nil }
+            // Something written has an author, named or not: a season of television has none.
+            guard list.count >= 2, list.contains(where: { books[$0.id]?.authors.isEmpty == false }) else { return nil }
             let record = records[thing.id]
             return WikidataSeries(
                 id: thing.id, title: thing.label == thing.id ? record?.label ?? thing.id : thing.label,

@@ -229,7 +229,9 @@ extension LibraryService {
         try store.replaceSeriesList(link: link, entries: entries.map(SeriesEntryRecord.init)) { was, before, now in
             let sameSeries = was.store == link.store && was.source == link.source
                 && SeriesMatch.tidyASIN(was.audibleSeriesId) == SeriesMatch.tidyASIN(link.audibleSeriesId)
-            if sameSeries, SeriesMatch.sameNumber(before.number, now.number) { return true }
+            // A number tells one entry from another only in a list that folds editions
+            // into one entry a number: in any other, two books may share one.
+            if sameSeries, list.folds, SeriesMatch.sameNumber(before.number, now.number) { return true }
             guard let was = before.asins.first, let isNow = now.asins.first else { return false }
             return SeriesMatch.tidyASIN(was) == SeriesMatch.tidyASIN(isNow)
         }

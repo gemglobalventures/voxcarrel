@@ -188,6 +188,48 @@ import VoxCarrelFixtures
         #expect(asked.map { $0.split(separator: "|").count } == [1, 50, 14, 1])
     }
 
+    // Wikidata keeps many names, people's above all, once for every language and not
+    // under English: they are read all the same. An author with no name at all still
+    // makes a book something written.
+    @Test func WD_aNameKeptForEveryLanguageIsRead() async throws {
+        var things: [String: Thing] = [:]
+        var writer = Thing(label: "Ines Calloway")
+        writer.labelLanguage = "mul"
+        things["Q9"] = writer
+        things["Q8"] = Thing(label: nil)
+        things["Q200"] = Thing(label: "Tidewater")
+        var salt = Thing(label: "Salt Road", series: [Link("Q200", "1")], authors: ["Q9"])
+        salt.labelLanguage = "mul"
+        things["Q201"] = salt
+        things["Q202"] = Thing(label: "The Drowned Bell", series: [Link("Q200", "2")], authors: ["Q8"])
+        things["Q300"] = Thing(label: "Tidewater")
+        things["Q301"] = Thing(label: "Low Water", series: [Link("Q300", "1")], authors: ["Q8"])
+        things["Q302"] = Thing(label: "Spring Tide", series: [Link("Q300", "2")], authors: ["Q8"])
+        let found = try await provider(Self.http(FakeWikidata(search: Self.found("Q200", "Q300"), things: things))).series(named: "Tidewater")
+        #expect(found.map(\.id) == ["Q200", "Q300"])
+        #expect(found.first?.books.map(\.title) == ["Salt Road", "The Drowned Bell"])
+        #expect(found.first?.books.map(\.authors) == [["Ines Calloway"], []])
+    }
+
+    // A television series of the same name, with hundreds of episodes that say they are
+    // part of it, does not crowd the books out of what is looked into.
+    @Test func WD_aLargeNamesakeDoesNotCutTheSeriesShort() async throws {
+        var things = Self.writer
+        things["Q100"] = Thing(label: "Tidewater", about: "television series")
+        for index in 1...520 { things["Q\(1000 + index)"] = Thing(label: "Episode \(index)", series: [Link("Q100", "\(index)")]) }
+        things["Q200"] = Thing(label: "Tidewater", about: "series of novels")
+        for (index, title) in ["Salt Road", "The Drowned Bell", "Harbour of Glass"].enumerated() {
+            things["Q\(90_001 + index)"] = Thing(label: title, series: [Link("Q200", "\(index + 1)")], authors: ["Q9"])
+        }
+        let http = Self.http(FakeWikidata(search: Self.found("Q100", "Q200"), things: things))
+        let found = try await provider(http).series(named: "Tidewater")
+        #expect(found.map(\.id) == ["Q200"])
+        #expect(found.first?.books.map(\.title) == ["Salt Road", "The Drowned Bell", "Harbour of Glass"])
+        // The one search came back full, so each thing was asked about by itself.
+        let searches = http.requests.compactMap { Self.value("srsearch", of: $0) }
+        #expect(searches == ["haswbstatement:P179=Q100|P179=Q200", "haswbstatement:P179=Q100", "haswbstatement:P179=Q200"])
+    }
+
     // A book's series is found from the book: the one it says it is in, and the one
     // that says it holds it.
     @Test func WD_aSeriesIsFoundFromOneOfItsBooks() async throws {

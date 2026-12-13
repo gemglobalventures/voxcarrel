@@ -32,7 +32,8 @@ public struct SeriesHeader: Equatable, Sendable {
     /// What the button that takes the list's numbers says: "Use Audible's Numbers".
     public var numbersTitle = "Use Audible's Numbers"
     /// The sources the series can be checked against by hand, in the order they are
-    /// asked; empty when fewer than two may be asked, since there is then no choice.
+    /// asked; empty when there is no choice: one source may be asked, and the list, if
+    /// there is one, is its own.
     public var sourceChoices: [SeriesSourceChoice] = []
     /// For a list kept because an earlier source was passed over: whose it is and why.
     public var fallbackNote: String?

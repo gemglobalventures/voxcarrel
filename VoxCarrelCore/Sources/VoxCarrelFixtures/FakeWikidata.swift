@@ -17,8 +17,11 @@ public struct FakeWikidata: Sendable {
     }
 
     public struct Thing: Sendable {
-        /// Its name in English; nil for a thing with none.
+        /// Its name; nil for a thing with none.
         public var label: String?
+        /// The language the name is written under: "en", or "mul" for a name kept once
+        /// for every language, which an answer gives only when asked to fall back to it.
+        public var labelLanguage = "en"
         public var about: String?
         /// What it says it has as parts (`P527`).
         public var parts: [Link]
@@ -97,7 +100,9 @@ public struct FakeWikidata: Sendable {
         case "wbgetentities":
             var entities: [String: Any] = [:]
             for id in (query["ids"] ?? "").split(separator: "|").map(String.init) {
-                entities[id] = things[id].map { entity(id, $0, props: query["props"] ?? "") } ?? ["id": id, "missing": ""]
+                entities[id] = things[id].map {
+                    entity(id, $0, props: query["props"] ?? "", fallsBack: query["languagefallback"] != nil)
+                } ?? ["id": id, "missing": ""]
             }
             return (json(["entities": entities, "success": 1]), 200)
         case "query":
@@ -123,9 +128,15 @@ public struct FakeWikidata: Sendable {
         (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
     }
 
-    private func entity(_ id: String, _ thing: Thing, props: String) -> [String: Any] {
+    private func entity(_ id: String, _ thing: Thing, props: String, fallsBack: Bool) -> [String: Any] {
         var entity: [String: Any] = ["id": id, "type": "item"]
-        if props.contains("labels"), let label = thing.label { entity["labels"] = ["en": ["language": "en", "value": label]] }
+        if props.contains("labels"), let label = thing.label {
+            if thing.labelLanguage == "en" {
+                entity["labels"] = ["en": ["language": "en", "value": label]]
+            } else if fallsBack {
+                entity["labels"] = ["en": ["language": thing.labelLanguage, "value": label, "for-language": "en"]]
+            }
+        }
         if props.contains("descriptions"), let about = thing.about {
             entity["descriptions"] = ["en": ["language": "en", "value": about]]
         }
