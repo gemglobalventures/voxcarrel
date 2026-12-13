@@ -367,6 +367,8 @@ public final class AppModel {
         closeInbox()
         openFailure = nil
         sidebar = SidebarData(counts: [:], browse: [:], collections: [])
+        patrons = []
+        patronNames = [:]
         rows = []
         rowsLoaded = false
         shownSeries = nil
@@ -566,6 +568,10 @@ public final class AppModel {
     @ObservationIgnored public private(set) lazy var statistics = StatisticsModel(model: self)
 
     public internal(set) var sidebar = SidebarData(counts: [:], browse: [:], collections: [])
+    /// The people of the open library who are not removed, the owner first.
+    public internal(set) var patrons: [Patron] = []
+    /// Every person the library has had, removed ones too: for a name beside an old reading.
+    public internal(set) var patronNames: [Int64: String] = [:]
 
     /// Setting it reloads `rows`.
     public var sidebarSelection: SidebarItem {
@@ -880,6 +886,9 @@ public final class AppModel {
             // is offered can change while the library is open.
             await worker.setTidyChecksActedOn(tidyChecksActedOn)
             sidebar = try await worker.sidebar()
+            let everyone = try await worker.patrons(includingRemoved: true)
+            patrons = everyone.filter { !$0.isRemoved }
+            patronNames = Dictionary(everyone.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             heldEditCount = (try? await worker.heldEditCount()) ?? 0
             undoLabel = try await worker.undoLabel()
             // GH-b: what Undo would reverse is no longer the change to the genres.
