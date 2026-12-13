@@ -628,6 +628,22 @@ public final class LibraryStore: Sendable {
                 t.add(column: "checked", .text)
             }
         }
+        migrator.registerMigration("v31") { db in
+            // How a series' list came to be its list: from the first source that could be
+            // asked, from one the owner chose, or from a later one when an earlier was
+            // passed over, and then which was passed and why. A list that was not
+            // Audible's was asked for by the owner, or stood in for Audible having none:
+            // it stays with its source.
+            try db.alter(table: "seriesLink") { t in
+                t.add(column: "origin", .text).notNull().defaults(to: "first")
+                t.add(column: "fellFrom", .text)
+            }
+            try db.execute(sql: "UPDATE seriesLink SET origin = 'chosen' WHERE source <> 'audible'")
+            // The ISBNs a source gives for an entry's editions, as a JSON list.
+            try db.alter(table: "seriesEntry") { t in
+                t.add(column: "isbns", .text).notNull().defaults(to: "[]")
+            }
+        }
         return migrator
     }
 

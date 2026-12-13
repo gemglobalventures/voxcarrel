@@ -11,9 +11,9 @@ import Testing
     static func edition(
         _ asin: String, _ title: String, _ number: String?, sort: Double? = nil, minutes: Int? = 600,
         abridged: Bool? = false, released: Date? = day(2010), narrators: [String] = []
-    ) -> AudibleSeriesEdition {
-        AudibleSeriesEdition(
-            asin: asin, title: title, number: number, sort: sort ?? SeriesNumber.value(number) ?? 1000, authors: ["An Author"],
+    ) -> SeriesEdition {
+        SeriesEdition(
+            id: asin, title: title, number: number, sort: sort ?? SeriesNumber.value(number) ?? 1000, authors: ["An Author"],
             narrators: narrators, minutes: minutes, isAbridged: abridged, releaseDate: released)
     }
 
@@ -22,7 +22,7 @@ import Testing
     {
         SeriesEntry(
             number: number, sort: sort ?? SeriesNumber.value(number) ?? 1000,
-            preferred: edition(asins[0], title, number, sort: sort), asins: asins, titles: titles ?? [title])
+            preferred: edition(asins[0], title, number, sort: sort), ids: asins, titles: titles ?? [title])
     }
 
     static func book(_ id: Int64, _ title: String, _ number: String? = nil, _ asins: [String] = []) -> LibrarySeriesBook {
@@ -30,7 +30,7 @@ import Testing
     }
 
     /// The recorded series, as the provider reads them.
-    static func recorded(_ ref: AudibleSeriesRef) async throws -> [AudibleSeriesEdition] {
+    static func recorded(_ ref: AudibleSeriesRef) async throws -> [SeriesEdition] {
         try await AudibleSeriesProvider(http: AudibleSeriesProviderTests.recorded(), store: .us).list(ref).editions
     }
 
@@ -47,7 +47,7 @@ import Testing
             Self.edition("B00000000G", "A Word", "Prequel"),
             Self.edition("B00000000H", "The Same Word", " prequel "),
         ], preferring: [])
-        #expect(entries.map(\.asins) == [
+        #expect(entries.map(\.ids) == [
             ["B00000000A", "B00000000B", "B00000000C"], ["B00000000D", "B00000000E"], ["B00000000F"],
             ["B00000000G", "B00000000H"],
         ])
@@ -64,7 +64,7 @@ import Testing
             Self.edition("B00000000E", "?!", nil, sort: 6),
             Self.edition("B00000000F", "...", "  ", sort: 6),
         ], preferring: [])
-        #expect(entries.map(\.asins) == [
+        #expect(entries.map(\.ids) == [
             ["B00000000D"], ["B00000000C"], ["B00000000A", "B00000000B"], ["B00000000F"], ["B00000000E"],
         ])
         #expect(entries.map(\.number) == ["3", nil, nil, nil, nil])
@@ -73,11 +73,11 @@ import Testing
     // MARK: SC11
 
     @Test func SC11_thePreferredEdition() {
-        func preferred(_ editions: [AudibleSeriesEdition], owned: Set<String> = []) -> [String] {
+        func preferred(_ editions: [SeriesEdition], owned: Set<String> = []) -> [String] {
             let entries = SeriesMatch.entries(from: editions, preferring: owned)
             #expect(entries.count == 1)
-            #expect(entries.first?.preferred.asin == entries.first?.asins.first)
-            return entries.first?.asins ?? []
+            #expect(entries.first?.preferred.id == entries.first?.ids.first)
+            return entries.first?.ids ?? []
         }
         let abridged = Self.edition("B00000000A", "Book", "1", minutes: 900, abridged: true, released: Self.day(2001))
         let short = Self.edition("B00000000B", "Book", "1", minutes: 500, released: Self.day(2002))
@@ -107,8 +107,8 @@ import Testing
         let nextCentury = Self.edition("B00000000C", "Book", "1", minutes: 5000, released: Self.day(2101))
         let lastDay = Self.edition("B00000000D", "Book", "1", minutes: 20, abridged: true, released: Self.day(2100, 12, 31))
 
-        func asins(_ editions: [AudibleSeriesEdition], owned: Set<String> = []) -> [String] {
-            SeriesMatch.entries(from: editions, preferring: owned).first?.asins ?? []
+        func asins(_ editions: [SeriesEdition], owned: Set<String> = []) -> [String] {
+            SeriesMatch.entries(from: editions, preferring: owned).first?.ids ?? []
         }
         #expect(asins([noLength, farOff, nextCentury, real]).first == "B00000000Z")
         // Even one the library is said to have.
@@ -137,7 +137,7 @@ import Testing
         ], preferring: [])
         #expect(entries.map(\.preferred.title) == ["First", "Yak", "Xerus", "Zebra", "Wolf", "The Aardvark", "Vole", "Last"])
         #expect(entries.map(\.sort) == [1, 2, 2, 2, 2, 2, 2, 3])
-        #expect(entries[0].preferred.asin == "B00000000H")
+        #expect(entries[0].preferred.id == "B00000000H")
     }
 
     // MARK: SC13
@@ -151,7 +151,7 @@ import Testing
             Self.edition("B00000000E", "The Trilogy", " 1-3 ", sort: 1),
             Self.edition("B00000000F", "Books One and Two", "1-2", sort: 1),
         ], preferring: [])
-        #expect(entries.map(\.asins) == [
+        #expect(entries.map(\.ids) == [
             ["B00000000A"], ["B00000000F"], ["B00000000D", "B00000000E"], ["B00000000B"], ["B00000000C"],
         ])
         #expect(entries.map(\.number) == ["1", "1-2", "1-3", "2", "3"])
@@ -337,25 +337,25 @@ import Testing
         let entries = SeriesMatch.entries(from: editions, preferring: [])
         // Forty-nine editions, twenty-seven books.
         #expect(entries.map(\.number) == (1...27).map(String.init))
-        #expect(entries.flatMap(\.asins).count == 49)
+        #expect(entries.flatMap(\.ids).count == 49)
         // "The Hunt for Red October": 17h 19m read by Lance C. Fuller, 18h 42m by Scott Brick.
-        #expect(entries[0].asins == ["B07D2HN6PP", "B078XLLJBN"])
+        #expect(entries[0].ids == ["B07D2HN6PP", "B078XLLJBN"])
         #expect(entries[0].preferred.narrators == ["Scott Brick"])
         #expect(entries[0].titles == ["The Hunt for Red October"])
         // The one the library has is preferred.
         let owning = SeriesMatch.entries(from: editions, preferring: ["B078XLLJBN"])
-        #expect(owning[0].asins == ["B078XLLJBN", "B07D2HN6PP"])
+        #expect(owning[0].ids == ["B078XLLJBN", "B07D2HN6PP"])
         #expect(owning[0].preferred.narrators == ["Lance C. Fuller"])
         #expect(owning.dropFirst() == entries.dropFirst())
         // Equal in kind, length and date: the lower ASIN.
-        #expect(entries[12].asins == ["B00GM3L0DU", "B00GWT4UAY"])
+        #expect(entries[12].ids == ["B00GM3L0DU", "B00GWT4UAY"])
     }
 
     @Test func recorded_twoTitlesOfOneBookAreOneEntry() async throws {
         let entries = SeriesMatch.entries(from: try await Self.recorded(AudibleSeriesProviderTests.ryan), preferring: [])
         let entry = entries[14]
         #expect(entry.number == "15")
-        #expect(entry.asins == ["B011PVT3A0", "B017JCMF2C"])
+        #expect(entry.ids == ["B011PVT3A0", "B017JCMF2C"])
         #expect(entry.preferred.title == "Tom Clancy Commander-in-Chief")
         #expect(entry.titles == ["Tom Clancy Commander-in-Chief", "Tom Clancy Commander in Chief: Jack Ryan, Book 11"])
         // A library book under either title is that entry, whatever number it carries.
@@ -375,13 +375,13 @@ import Testing
         let editions = try await Self.recorded(AudibleSeriesProviderTests.chrono)
         let entries = SeriesMatch.entries(from: editions, preferring: [])
         #expect(entries.map(\.number) == ["19", "20", "21"])
-        #expect(entries[1].asins == ["0593106792", "B07RC4LDGB"])
+        #expect(entries[1].ids == ["0593106792", "B07RC4LDGB"])
         #expect(entries[1].preferred.minutes == 819)
         // Not even when the library is said to have it.
-        #expect(SeriesMatch.entries(from: editions, preferring: ["B07RC4LDGB"])[1].asins == ["0593106792", "B07RC4LDGB"])
+        #expect(SeriesMatch.entries(from: editions, preferring: ["B07RC4LDGB"])[1].ids == ["0593106792", "B07RC4LDGB"])
         // Alone, it is the entry.
-        let alone = SeriesMatch.entries(from: editions.filter { $0.asin == "B07RC4LDGB" }, preferring: [])
-        #expect(alone.map(\.preferred.asin) == ["B07RC4LDGB"])
+        let alone = SeriesMatch.entries(from: editions.filter { $0.id == "B07RC4LDGB" }, preferring: [])
+        #expect(alone.map(\.preferred.id) == ["B07RC4LDGB"])
         #expect(alone.first?.preferred.minutes == nil)
     }
 

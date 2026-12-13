@@ -765,6 +765,11 @@ struct SeriesLinkRecord: Codable, Equatable, Sendable, FetchableRecord, MutableP
     /// `audibleSeriesId` and `audibleSeriesTitle` hold that source's id and title for
     /// the series, and `store` says nothing.
     var source: String = SeriesSource.audible.rawValue
+    /// A `SeriesLinkOrigin` raw value: how the list came to be the series' list.
+    var origin: String = SeriesLinkOrigin.first.rawValue
+    /// For a list kept because an earlier source was passed over: that source and why,
+    /// as `SeriesPass.stored` writes it. Nil otherwise.
+    var fellFrom: String?
 
     mutating func didInsert(_ inserted: InsertionSuccess) {
         id = inserted.rowID
@@ -800,6 +805,8 @@ struct SeriesEntryRecord: Codable, Equatable, Sendable, FetchableRecord, Mutable
     var isAbridged: Bool?
     var releaseDate: Date?
     var isHidden: Bool
+    /// The ISBNs its editions give, the preferred's first.
+    var isbns: [String] = []
 
     mutating func didInsert(_ inserted: InsertionSuccess) {
         id = inserted.rowID
@@ -813,8 +820,9 @@ struct SeriesEntryRecord: Codable, Equatable, Sendable, FetchableRecord, Mutable
         number = entry.number
         sort = entry.sort.isFinite ? entry.sort : .greatestFiniteMagnitude
         title = entry.preferred.title
-        asins = entry.asins
+        asins = entry.ids
         titles = entry.titles
+        isbns = entry.isbns
         authors = entry.preferred.authors
         narrators = entry.preferred.narrators
         minutes = entry.preferred.minutes
@@ -828,10 +836,11 @@ struct SeriesEntryRecord: Codable, Equatable, Sendable, FetchableRecord, Mutable
     var entry: SeriesEntry {
         SeriesEntry(
             number: number, sort: sort,
-            preferred: AudibleSeriesEdition(
-                asin: asins.first ?? "", title: title, number: number, sort: sort, authors: authors,
-                narrators: narrators, minutes: minutes, isAbridged: isAbridged, releaseDate: releaseDate),
-            asins: asins, titles: titles.isEmpty ? [title] : titles)
+            preferred: SeriesEdition(
+                id: asins.first ?? "", title: title, number: number, sort: sort, authors: authors,
+                narrators: narrators, minutes: minutes, isAbridged: isAbridged, releaseDate: releaseDate,
+                isbn: isbns.first),
+            ids: asins, titles: titles.isEmpty ? [title] : titles, isbns: isbns)
     }
 }
 

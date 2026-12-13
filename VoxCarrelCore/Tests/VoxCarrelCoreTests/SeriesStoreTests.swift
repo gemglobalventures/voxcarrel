@@ -13,11 +13,11 @@ import VoxCarrelFixtures
 
     static func edition(
         _ asin: String, _ title: String, _ number: String?, minutes: Int? = 600, abridged: Bool? = false
-    ) -> AudibleSeriesEdition {
+    ) -> SeriesEdition {
         SeriesMatchTests.edition(asin, title, number, minutes: minutes, abridged: abridged)
     }
 
-    static func list(_ editions: [AudibleSeriesEdition], id: String = "B0SERIES01", title: String = "A Jack Ryan Novel")
+    static func list(_ editions: [SeriesEdition], id: String = "B0SERIES01", title: String = "A Jack Ryan Novel")
         -> AudibleSeriesList
     {
         AudibleSeriesList(ref: AudibleSeriesRef(id: id, title: title, number: nil, store: .uk), editions: editions)
@@ -118,8 +118,8 @@ import VoxCarrelFixtures
         try add(f, "Patriot Games", number: "2", copies: [ExternalCopy(kind: .audible, form: .audio, itemId: "b00000002a")])
         var editions = Self.four
         editions.append(Self.edition("B00000002A", "Patriot Games (Abridged)", "2", minutes: 200, abridged: true))
-        editions[0] = AudibleSeriesEdition(
-            asin: "B000000001", title: "The Hunt for Red October", number: "1", sort: 1, authors: ["Tom Clancy"],
+        editions[0] = SeriesEdition(
+            id: "B000000001", title: "The Hunt for Red October", number: "1", sort: 1, authors: ["Tom Clancy"],
             narrators: ["Scott Brick", "Another"], minutes: 1101, isAbridged: nil,
             releaseDate: Date(timeIntervalSince1970: 1_300_000_000))
 
@@ -127,7 +127,7 @@ import VoxCarrelFixtures
 
         let status = try completeness(f)
         #expect(status.link == SeriesLink(
-            seriesName: Self.series, audibleSeriesId: "B0SERIES01", audibleSeriesTitle: "A Jack Ryan Novel",
+            seriesName: Self.series, sourceSeriesId: "B0SERIES01", sourceSeriesTitle: "A Jack Ryan Novel",
             store: .uk, checkedAt: now))
         #expect(try count(f, "seriesEntry") == 4)
         // The edition the library has is the entry's preferred, and every edition is kept.
@@ -154,8 +154,8 @@ import VoxCarrelFixtures
             forSeries: Self.series, now: later)
 
         let status = try completeness(f)
-        #expect(status.link.audibleSeriesId == "B0SERIES02")
-        #expect(status.link.audibleSeriesTitle == "Jack Ryan (chronological)")
+        #expect(status.link.sourceSeriesId == "B0SERIES02")
+        #expect(status.link.sourceSeriesTitle == "Jack Ryan (chronological)")
         #expect(status.link.checkedAt == later)
         #expect(status.totalCount == 2)
         #expect(try count(f, "seriesLink") == 1)
@@ -180,7 +180,7 @@ import VoxCarrelFixtures
             forSeries: Self.series, now: now)
 
         let missing = try completeness(f).missing
-        #expect(missing.map(\.entry.preferred.asin) == ["B00000001N", "B000000003", "B00000004N"])
+        #expect(missing.map(\.entry.preferred.id) == ["B00000001N", "B000000003", "B00000004N"])
         #expect(missing.map(\.isHidden) == [true, true, false])
     }
 
@@ -204,7 +204,7 @@ import VoxCarrelFixtures
             forSeries: Self.series, now: now)
 
         var missing = try completeness(f).missing
-        #expect(missing.map(\.entry.preferred.asin) == ["B00000009X", "B000000004"])
+        #expect(missing.map(\.entry.preferred.id) == ["B00000009X", "B000000004"])
         #expect(missing.map(\.isHidden) == [false, true])
 
         // The same ID in another store is another series too.
@@ -214,7 +214,7 @@ import VoxCarrelFixtures
         elsewhere.ref.store = .us
         try f.service.saveSeriesList(elsewhere, forSeries: Self.series, now: now)
         missing = try completeness(f).missing
-        #expect(missing.map(\.entry.preferred.asin) == ["B00000008X"])
+        #expect(missing.map(\.entry.preferred.id) == ["B00000008X"])
         #expect(missing.map(\.isHidden) == [false])
     }
 
@@ -318,7 +318,7 @@ import VoxCarrelFixtures
         #expect(status.ownedCount == 2)
         // The two repeats of owned books are gone; the repeat of a book that is
         // missing is still an entry of its own.
-        #expect(status.missing.map(\.entry.preferred.asin).sorted() == ["B000000003", "B00000003U", "B000000004"].sorted())
+        #expect(status.missing.map(\.entry.preferred.id).sorted() == ["B000000003", "B00000003U", "B000000004"].sorted())
         #expect(status.totalCount == 5)
     }
 

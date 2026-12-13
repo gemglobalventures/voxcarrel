@@ -6,18 +6,23 @@ public struct SeriesEntry: Equatable, Sendable {
     public var number: String?
     /// The lowest of its editions' ordering values.
     public var sort: Double
-    public var preferred: AudibleSeriesEdition
-    /// Every edition folded in, the preferred first.
-    public var asins: [String]
+    public var preferred: SeriesEdition
+    /// The source's id of every edition folded in, the preferred first: on Audible, ASINs.
+    public var ids: [String]
+    /// The ISBNs its editions give, the preferred's first. Audible gives none.
+    public var isbns: [String]
     /// Every title its editions go by, the preferred's first: editions of one book are
     /// not always called the same.
     public var titles: [String]
 
-    public init(number: String?, sort: Double, preferred: AudibleSeriesEdition, asins: [String], titles: [String]) {
+    public init(
+        number: String?, sort: Double, preferred: SeriesEdition, ids: [String], titles: [String], isbns: [String] = []
+    ) {
         self.number = number
         self.sort = sort
         self.preferred = preferred
-        self.asins = asins
+        self.ids = ids
+        self.isbns = isbns
         self.titles = titles
     }
 }
@@ -83,13 +88,13 @@ public enum SeriesMatch {
     /// longest; the earliest released; the lowest ASIN. An edition with no length, or
     /// released after the year 2100, only holds a place: it is preferred only when the
     /// entry has no other.
-    public static func entries(from editions: [AudibleSeriesEdition], preferring owned: Set<String>) -> [SeriesEntry] {
+    public static func entries(from editions: [SeriesEdition], preferring owned: Set<String>) -> [SeriesEntry] {
         let owned = Set(owned.map(tidyASIN))
         // Each edition once, whatever order they came in.
         var seen: Set<String> = []
-        let editions = editions.sorted(by: stably).filter { seen.insert(tidyASIN($0.asin)).inserted }
+        let editions = editions.sorted(by: stably).filter { seen.insert(tidyASIN($0.id)).inserted }
 
-        var groups: [String: [AudibleSeriesEdition]] = [:]
+        var groups: [String: [SeriesEdition]] = [:]
         for edition in editions { groups[foldKey(edition), default: []].append(edition) }
 
         let entries: [SeriesEntry] = groups.values.compactMap { group in
@@ -97,19 +102,21 @@ public enum SeriesMatch {
             guard let preferred = ordered.first else { return nil }
             var titles: [String] = []
             for edition in ordered where !titles.contains(edition.title) { titles.append(edition.title) }
+            var isbns: [String] = []
+            for isbn in ordered.compactMap({ $0.isbn?.nonBlank }) where !isbns.contains(isbn) { isbns.append(isbn) }
             return SeriesEntry(
                 number: preferred.number?.nonBlank, sort: ordered.map(\.sort).min() ?? preferred.sort,
-                preferred: preferred, asins: ordered.map(\.asin), titles: titles)
+                preferred: preferred, ids: ordered.map(\.id), titles: titles, isbns: isbns)
         }
         return entries.sorted(by: inSeriesOrder)
     }
 
     /// What editions of one book share: their number, or with none their title, or with
     /// no title either nothing but themselves.
-    private static func foldKey(_ edition: AudibleSeriesEdition) -> String {
+    private static func foldKey(_ edition: SeriesEdition) -> String {
         if let number = numberKey(edition.number) { return "number " + number }
         let title = LookupText.comparable(edition.title)
-        return title.isEmpty ? "edition " + tidyASIN(edition.asin) : "title " + title.joined(separator: " ")
+        return title.isEmpty ? "edition " + tidyASIN(edition.id) : "title " + title.joined(separator: " ")
     }
 
     /// A number for comparing: "01" and "1.0" are "1"; anything that is not a plain
@@ -130,16 +137,16 @@ public enum SeriesMatch {
     static let endOf2100 = Date(timeIntervalSince1970: 4_133_980_800)
 
     /// An edition that only holds a place in the catalogue.
-    static func isPlaceholder(_ edition: AudibleSeriesEdition) -> Bool {
+    static func isPlaceholder(_ edition: SeriesEdition) -> Bool {
         if edition.minutes == nil { return true }
         if let released = edition.releaseDate, released >= endOf2100 { return true }
         return false
     }
 
-    private static func isPreferred(_ a: AudibleSeriesEdition, to b: AudibleSeriesEdition, owned: Set<String>) -> Bool {
+    private static func isPreferred(_ a: SeriesEdition, to b: SeriesEdition, owned: Set<String>) -> Bool {
         let placeholders = (isPlaceholder(a), isPlaceholder(b))
         if placeholders.0 != placeholders.1 { return !placeholders.0 }
-        let has = (owned.contains(tidyASIN(a.asin)), owned.contains(tidyASIN(b.asin)))
+        let has = (owned.contains(tidyASIN(a.id)), owned.contains(tidyASIN(b.id)))
         if has.0 != has.1 { return has.0 }
         let abridged = (a.isAbridged == true, b.isAbridged == true)
         if abridged.0 != abridged.1 { return !abridged.0 }
@@ -151,8 +158,8 @@ public enum SeriesMatch {
     }
 
     /// An order that leaves nothing to the order things were given in.
-    private static func stably(_ a: AudibleSeriesEdition, _ b: AudibleSeriesEdition) -> Bool {
-        let asins = (tidyASIN(a.asin), tidyASIN(b.asin))
+    private static func stably(_ a: SeriesEdition, _ b: SeriesEdition) -> Bool {
+        let asins = (tidyASIN(a.id), tidyASIN(b.id))
         if asins.0 != asins.1 { return asins.0 < asins.1 }
         if a.title != b.title { return a.title < b.title }
         if a.number != b.number { return (a.number ?? "") < (b.number ?? "") }
@@ -171,7 +178,7 @@ public enum SeriesMatch {
                       LookupText.comparable(b.preferred.title).joined(separator: " "))
         if titles.0 != titles.1 { return titles.0 < titles.1 }
         if a.preferred.title != b.preferred.title { return a.preferred.title < b.preferred.title }
-        return a.asins.lexicographicallyPrecedes(b.asins)
+        return a.ids.lexicographicallyPrecedes(b.ids)
     }
 
     /// An ASIN for comparing: without surrounding space, in capitals.
@@ -207,7 +214,7 @@ public enum SeriesMatch {
             }
         }
 
-        let entryASINs = entries.map { Set($0.asins.map(tidyASIN)) }
+        let entryASINs = entries.map { Set($0.ids.map(tidyASIN)) }
         let entryTitles = entries.map { $0.titles.map(Title.init) }
         let bookTitles = books.map { Title($0.title) }
 

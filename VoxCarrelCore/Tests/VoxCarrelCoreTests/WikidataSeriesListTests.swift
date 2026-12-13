@@ -35,11 +35,11 @@ import VoxCarrelFixtures
         #expect(try f.service.seriesCompleteness(forSeries: "Tidewater") == nil)
         try f.service.saveSeriesList(list, forSeries: "Tidewater", now: Date(timeIntervalSince1970: 1_800_000_000))
         let state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))
-        #expect(state.link.source == .wikidata && state.link.audibleSeriesId == "Q200")
-        #expect(state.link.audibleSeriesTitle == "Tidewater Chronicles")
+        #expect(state.link.source == .wikidata && state.link.sourceSeriesId == "Q200")
+        #expect(state.link.sourceSeriesTitle == "Tidewater Chronicles")
         #expect(state.ownedCount == 2 && state.totalCount == 4)
         #expect(state.missing.map(\.entry.preferred.title) == ["The Drowned Bell", "A Tidewater Companion"])
-        #expect(state.missing.map(\.entry.number) == ["2", nil] && state.missing.map(\.entry.preferred.asin) == ["Q202", "Q205"])
+        #expect(state.missing.map(\.entry.number) == ["2", nil] && state.missing.map(\.entry.preferred.id) == ["Q202", "Q205"])
         #expect(state.numberDifferences == [harbour: "3"] && state.notInList.isEmpty)
         _ = salt
         // The owner's numbers can be made the list's, as with any source.
@@ -55,8 +55,8 @@ import VoxCarrelFixtures
         let audible = AudibleSeriesList(
             ref: AudibleSeriesRef(id: "B0SERIES01", title: "Tidewater", number: nil, store: .us),
             editions: [
-                AudibleSeriesEdition(asin: "B000000001", title: "Salt Road", number: "1", sort: 1),
-                AudibleSeriesEdition(asin: "B000000002", title: "The Drowned Bell", number: "2", sort: 2),
+                SeriesEdition(id: "B000000001", title: "Salt Road", number: "1", sort: 1),
+                SeriesEdition(id: "B000000002", title: "The Drowned Bell", number: "2", sort: 2),
             ])
         try f.service.saveSeriesList(audible, forSeries: "Tidewater", now: now)
         var state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))

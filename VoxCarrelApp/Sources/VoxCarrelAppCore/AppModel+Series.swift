@@ -342,9 +342,10 @@ extension AppModel {
     }
 
     private func addAsAudibleBook(_ entry: MissingEntry, link: SeriesLink) async {
-        guard link.source == .audible, isQuietForSeries, let worker = await begin("Adding book…") else { return }
+        guard link.source == .audible, let store = link.store, isQuietForSeries, let worker = await begin("Adding book…")
+        else { return }
         let metadata = SeriesRows.metadata(for: entry.entry, link: link)
-        let copy = ExternalCopy(kind: .audible, form: .audio, store: link.store.rawValue, itemId: metadata.asin)
+        let copy = ExternalCopy(kind: .audible, form: .audio, store: store.rawValue, itemId: metadata.asin)
         var outcome: ExternalBookOutcome?
         do {
             outcome = try await worker.addExternalBook(metadata: metadata, cover: nil, copy: copy)
@@ -374,14 +375,16 @@ extension AppModel {
         let book = entry.entry.preferred
         if link.source == .wikidata {
             // The book's own page there: its id is Wikidata's.
-            if WikidataSeriesProvider.isId(book.asin), let page = URL(string: "https://www.wikidata.org/wiki/" + book.asin) {
+            if WikidataSeriesProvider.isId(book.id), let page = URL(string: "https://www.wikidata.org/wiki/" + book.id) {
                 opener.openWeb(page)
             }
             return
         }
+        // Only an Audible list has a store to show the book in.
+        guard let store = link.store else { return }
         opener.openWeb(
-            link.store.webAddress(
-                asin: book.asin, title: book.title, author: book.authors.lazy.compactMap(\.trimmedOrNil).first ?? ""))
+            store.webAddress(
+                asin: book.id, title: book.title, author: book.authors.lazy.compactMap(\.trimmedOrNil).first ?? ""))
     }
 
     /// SV8: hides the one selected missing book, or shows it again: a hidden entry is

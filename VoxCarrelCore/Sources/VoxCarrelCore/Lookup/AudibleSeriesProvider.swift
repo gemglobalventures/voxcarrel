@@ -17,9 +17,11 @@ public struct AudibleSeriesRef: Hashable, Sendable {
     }
 }
 
-/// One edition of one book of a series. A number often has several.
-public struct AudibleSeriesEdition: Equatable, Sendable {
-    public var asin: String
+/// One edition of one book of a series, as a source lists it. On Audible a number often
+/// has several; a source with no editions gives one for each book.
+public struct SeriesEdition: Equatable, Sendable {
+    /// The source's own id for it: on Audible its ASIN.
+    public var id: String
     public var title: String
     /// As Audible gives it: "1", "2.5", "1-3"; nil for a member with no number.
     public var number: String?
@@ -32,12 +34,14 @@ public struct AudibleSeriesEdition: Equatable, Sendable {
     public var isAbridged: Bool?
     /// The start of the day, in UTC.
     public var releaseDate: Date?
+    /// Its ISBN, where the source gives one. Audible gives none.
+    public var isbn: String?
 
     public init(
-        asin: String, title: String, number: String?, sort: Double, authors: [String] = [], narrators: [String] = [],
-        minutes: Int? = nil, isAbridged: Bool? = nil, releaseDate: Date? = nil
+        id: String, title: String, number: String?, sort: Double, authors: [String] = [], narrators: [String] = [],
+        minutes: Int? = nil, isAbridged: Bool? = nil, releaseDate: Date? = nil, isbn: String? = nil
     ) {
-        self.asin = asin
+        self.id = id
         self.title = title
         self.number = number
         self.sort = sort
@@ -46,6 +50,7 @@ public struct AudibleSeriesEdition: Equatable, Sendable {
         self.minutes = minutes
         self.isAbridged = isAbridged
         self.releaseDate = releaseDate
+        self.isbn = isbn
     }
 }
 
@@ -54,9 +59,9 @@ public struct AudibleSeriesList: Equatable, Sendable {
     /// The series; its `number` is nil.
     public var ref: AudibleSeriesRef
     /// In Audible's order.
-    public var editions: [AudibleSeriesEdition]
+    public var editions: [SeriesEdition]
 
-    public init(ref: AudibleSeriesRef, editions: [AudibleSeriesEdition]) {
+    public init(ref: AudibleSeriesRef, editions: [SeriesEdition]) {
         self.ref = ref
         self.editions = editions
     }
@@ -227,7 +232,7 @@ public struct AudibleSeriesProvider: Sendable {
             members.removeAll { !kept.contains($0.asin) }
         }
 
-        var editions: [AudibleSeriesEdition] = []
+        var editions: [SeriesEdition] = []
         var start = 0
         while start < members.count {
             try Task.checkCancellation()
@@ -236,15 +241,15 @@ public struct AudibleSeriesProvider: Sendable {
             editions += try await details(of: Array(batch))
         }
         editions.sort {
-            Self.inOrder(Member(asin: $0.asin, number: $0.number, sort: $0.sort),
-                         Member(asin: $1.asin, number: $1.number, sort: $1.sort))
+            Self.inOrder(Member(asin: $0.id, number: $0.number, sort: $0.sort),
+                         Member(asin: $1.id, number: $1.number, sort: $1.sort))
         }
         return AudibleSeriesList(ref: ref, editions: editions)
     }
 
     /// The members the catalogue gave details of. One it left out, or gave no title
     /// for, is left out; a product that was not asked for is not read.
-    private func details(of members: [Member]) async throws -> [AudibleSeriesEdition] {
+    private func details(of members: [Member]) async throws -> [SeriesEdition] {
         let query: [(name: String, value: String)] = [
             ("asins", members.map(\.asin).joined(separator: ",")), ("response_groups", Self.memberGroups),
         ]
@@ -254,15 +259,15 @@ public struct AudibleSeriesProvider: Sendable {
 
         var asked: [String: Member] = [:]
         for member in members { asked[member.asin] = member }
-        var editions: [AudibleSeriesEdition] = []
+        var editions: [SeriesEdition] = []
         for case let product as [String: Any] in products.prefix(members.count * 2) {
             guard let asin = (product["asin"] as? String).flatMap(AudibleProvider.asin),
                   let title = LookupText.cleaned(product["title"] as? String, limit: LookupText.nameLimit),
                   let member = asked.removeValue(forKey: asin)
             else { continue }
             let format = LookupText.cleaned(product["format_type"] as? String, limit: LookupText.lineLimit)
-            editions.append(AudibleSeriesEdition(
-                asin: asin, title: title, number: member.number, sort: member.sort,
+            editions.append(SeriesEdition(
+                id: asin, title: title, number: member.number, sort: member.sort,
                 authors: AudibleProvider.names(product["authors"]),
                 narrators: AudibleProvider.names(product["narrators"]),
                 minutes: (product["runtime_length_min"] as? Int).flatMap { (1...1_000_000).contains($0) ? $0 : nil },

@@ -409,7 +409,7 @@ private let notChecked = "Not checked against Audible"
         let row = try missingRow(h, "The Glass Tide")
         let entry = try #require(row.missing)
         #expect(row.id == -entry.id)
-        #expect(entry.entry.preferred.asin == "B0GLASSTID")
+        #expect(entry.entry.preferred.id == "B0GLASSTID")
         #expect(row.book.id == nil)
         #expect(row.book.series == seriesName)
         #expect(row.book.seriesNumber == "4")

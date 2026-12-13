@@ -207,7 +207,7 @@ enum SeriesRows {
         metadata.series = link.seriesName
         metadata.seriesNumber = entry.number?.trimmedOrNil
         // Another source's id for the book is no Audible ID.
-        if link.source == .audible { metadata.asin = entry.preferred.asin.trimmedOrNil }
+        if link.source == .audible { metadata.asin = entry.preferred.id.trimmedOrNil }
         metadata.durationSeconds = entry.preferred.minutes.map { Double($0) * 60 }
         return metadata
     }
@@ -270,7 +270,7 @@ enum SeriesRows {
         return MissingBookInfo(
             title: row.book.title, seriesText: row.seriesText, authorsText: row.authorsText,
             narratorsText: row.book.narrators.joined(separator: ", "), lengthText: row.lengthText,
-            storeText: storeName(link.store), note: missingNote, isHidden: missing.isHidden, canChange: canChange)
+            storeText: link.store.map(storeName) ?? link.source.title, note: missingNote, isHidden: missing.isHidden, canChange: canChange)
     }
 
     // MARK: SV11 The header
@@ -319,7 +319,7 @@ enum SeriesRows {
         if hidden > 0 { notes.append("\(hidden) hidden") }
         return SeriesHeader(
             summary: "\(completeness.ownedCount) of \(completeness.totalCount) on \(whose)'s list",
-            source: "\(link.audibleSeriesTitle) · \(link.source == .audible ? storeName(link.store) : whose) · checked \(day)",
+            source: "\(link.sourceSeriesTitle) · \(link.store.map(storeName) ?? whose) · checked \(day)",
             notes: notes, canCheck: canCheck,
             // SV10
             canUseAudibleNumbers: canChange && differing > 0 && !hasEdits,
