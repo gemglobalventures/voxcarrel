@@ -60,7 +60,7 @@ private let seriesName = "Tidewater Chronicles"
         #expect(header.source?.hasPrefix("Tidewater Chronicles · Wikidata · checked ") == true)
         #expect(header.numbersTitle == "Use Wikidata's Numbers")
         #expect(h.model.rows.filter(\.isMissing).map(\.book.title) == ["The Glass Tide", "Lantern Reef"])
-        #expect(h.lookup.catalogue.wikidataRequests.count == 2)
+        #expect(h.lookup.catalogue.wikidataRequests.count == 5)
 
         // A missing book of Wikidata's list can be shown there and hidden, not added as an Audible book.
         let row = try #require(h.model.rows.first { $0.isMissing && $0.book.title == "The Glass Tide" })
@@ -143,7 +143,7 @@ private let seriesName = "Tidewater Chronicles"
         let asked = h.lookup.catalogue.requests.count
         await h.model.checkSeries()
         #expect(h.model.seriesHeader?.summary == "3 of 5 on Wikidata's list")
-        #expect(h.lookup.catalogue.requests.count == asked + 2 && h.lookup.catalogue.wikidataRequests.count == 2)
+        #expect(h.lookup.catalogue.requests.count == asked + 5 && h.lookup.catalogue.wikidataRequests.count == 5)
 
         let none = try await shown(known: false)
         await none.model.checkSeries()

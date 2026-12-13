@@ -210,7 +210,7 @@ extension LibraryService {
         _ list: SeriesList, forSeries name: String, now: Date, origin: SeriesLinkOrigin, fellFrom: SeriesPass?
     ) throws {
         let books = try librarySeriesBooks(named: name)
-        let entries = SeriesMatch.entries(from: list.editions, preferring: Set(books.flatMap(\.asins)))
+        let entries = SeriesMatch.entries(from: list.editions, preferring: Set(books.flatMap(\.asins)), folding: list.folds)
         guard !entries.isEmpty else { throw SeriesListError.emptyList }
         guard !books.isEmpty else { throw SeriesListError.noBooks }
 

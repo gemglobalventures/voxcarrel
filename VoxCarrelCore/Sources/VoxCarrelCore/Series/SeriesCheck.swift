@@ -98,7 +98,7 @@ public enum SeriesCheck {
     /// Whether a list holds a book of the library's: one of its entries is matched by
     /// one of these books, as the series' books are matched with a stored list.
     public static func holds(_ list: SeriesList, anyOf books: [LibrarySeriesBook]) -> Bool {
-        !SeriesMatch.match(SeriesMatch.entries(from: list.editions, preferring: []), with: books).owned.isEmpty
+        !SeriesMatch.match(SeriesMatch.entries(from: list.editions, preferring: [], folding: list.folds), with: books).owned.isEmpty
     }
 
     /// Why a source that threw this is passed over.

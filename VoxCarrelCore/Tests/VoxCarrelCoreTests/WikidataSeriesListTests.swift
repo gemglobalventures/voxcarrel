@@ -70,4 +70,25 @@ import VoxCarrelFixtures
         #expect(try f.service.seriesCompleteness(forSeries: "Tidewater") == nil)
         #expect(SeriesSource.wikidata.title == "Wikidata" && SeriesSource.audible.title == "Audible")
     }
+
+    // WL3: Wikidata's books are kept one for one, two that share a number included;
+    // one with no number takes its place after the numbered, and keeps its first date.
+    @Test func WL3_twoBooksWithOneNumberAreBothKept() throws {
+        let f = try F()
+        _ = try imported(f, "Salt Road", number: "1")
+        let day = Date(timeIntervalSince1970: 1_300_000_000)
+        let series = WikidataSeries(id: "Q200", title: "Tidewater Chronicles", about: nil, books: [
+            WikidataSeriesBook(id: "Q201", title: "Salt Road", number: "1", authors: ["Ines Calloway"]),
+            WikidataSeriesBook(id: "Q202", title: "The Drowned Bell", number: "2", authors: ["Ines Calloway"]),
+            WikidataSeriesBook(id: "Q203", title: "Harbour of Glass", number: "2", authors: ["Ines Calloway"]),
+            WikidataSeriesBook(id: "Q205", title: "A Tidewater Companion", number: nil, authors: [], firstDate: day),
+        ])
+        let list = SeriesList(series)
+        #expect(!list.folds && list.source == .wikidata)
+        #expect(list.editions.map(\.sort) == [1, 2, 2, 1_000_003] && list.editions[3].releaseDate == day)
+        try f.service.saveSeriesList(series, forSeries: "Tidewater", now: Date(timeIntervalSince1970: 1_800_000_000))
+        let state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))
+        #expect(state.ownedCount == 1 && state.totalCount == 4)
+        #expect(Set(state.missing.map(\.entry.preferred.id)) == ["Q202", "Q203", "Q205"])
+    }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import VoxCarrelCore
+import VoxCarrelFixtures
 
 @testable import VoxCarrelAppCore
 
@@ -47,12 +48,12 @@ final class FakeCatalogue: @unchecked Sendable {
         lock.withLock { stores[store] = series }
     }
 
-    private var wikidata: (search: String, books: String)?
+    private var wikidata: FakeWikidata?
 
     /// What Wikidata answers: to a search by name, and to the question of which books
     /// the things found hold. Nil for a Wikidata that knows nothing by any name.
     func setWikidata(search: String, books: String) {
-        lock.withLock { wikidata = (search, books) }
+        lock.withLock { wikidata = FakeWikidata(search: search, bookRows: books) }
     }
 
     /// The requests made of Wikidata.
@@ -93,7 +94,7 @@ final class FakeCatalogue: @unchecked Sendable {
         if ofWikidata {
             let known = lock.withLock { wikidata }
             guard let known else { return (Data("{\"search\":[]}".utf8), 200) }
-            return (Data((url.host == "www.wikidata.org" ? known.search : known.books).utf8), 200)
+            return known.answer(url)
         }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         var query: [String: String] = [:]

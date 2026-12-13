@@ -410,4 +410,18 @@ import Testing
         #expect(!result.missing.contains { $0.number == "6" })
         #expect(result.missing.contains { $0.preferred.title == "Clear and Present Danger" })
     }
+
+    // Wikidata lists two books of one series under one number; they are two books.
+    @Test func SM_twoEntriesWithOneNumberAreBothKeptWhenNotFolding() {
+        let editions = [
+            SeriesEdition(id: "Q1", title: "Night Watch", number: "8", sort: 8),
+            SeriesEdition(id: "Q2", title: "Guards! Guards!", number: "8", sort: 8),
+            SeriesEdition(id: "Q3", title: "Men at Arms", number: "9", sort: 9),
+        ]
+        let apart = SeriesMatch.entries(from: editions, preferring: [], folding: false)
+        #expect(apart.count == 3 && Set(apart.map(\.ids)) == [["Q1"], ["Q2"], ["Q3"]])
+        #expect(apart.last?.ids == ["Q3"])
+        #expect(SeriesMatch.entries(from: editions, preferring: [], folding: true).count == 2)
+        #expect(SeriesMatch.entries(from: editions, preferring: []).count == 2)
+    }
 }

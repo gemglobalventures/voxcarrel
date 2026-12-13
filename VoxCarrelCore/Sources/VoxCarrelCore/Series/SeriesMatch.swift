@@ -88,14 +88,21 @@ public enum SeriesMatch {
     /// longest; the earliest released; the lowest ASIN. An edition with no length, or
     /// released after the year 2100, only holds a place: it is preferred only when the
     /// entry has no other.
-    public static func entries(from editions: [SeriesEdition], preferring owned: Set<String>) -> [SeriesEntry] {
+    ///
+    /// `folding`: false for a source that lists each book once: every edition is then
+    /// an entry of its own, two that share a number included.
+    public static func entries(
+        from editions: [SeriesEdition], preferring owned: Set<String>, folding: Bool = true
+    ) -> [SeriesEntry] {
         let owned = Set(owned.map(tidyASIN))
         // Each edition once, whatever order they came in.
         var seen: Set<String> = []
         let editions = editions.sorted(by: stably).filter { seen.insert(tidyASIN($0.id)).inserted }
 
         var groups: [String: [SeriesEdition]] = [:]
-        for edition in editions { groups[foldKey(edition), default: []].append(edition) }
+        for edition in editions {
+            groups[folding ? foldKey(edition) : "edition " + tidyASIN(edition.id), default: []].append(edition)
+        }
 
         let entries: [SeriesEntry] = groups.values.compactMap { group in
             let ordered = group.sorted { isPreferred($0, to: $1, owned: owned) }

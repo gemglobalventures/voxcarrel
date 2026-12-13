@@ -94,13 +94,16 @@ public protocol SeriesListSource: Sendable {
 
 extension SeriesList {
     /// Wikidata's list of a series, as any source's: each book is one edition, known by
-    /// Wikidata's id for it. A book Wikidata gives no number comes after those it numbers.
+    /// Wikidata's id for it, and none is folded into another, since Wikidata lists a
+    /// book once. A book Wikidata gives no number comes after those it numbers, in the
+    /// order Wikidata's books are in: by first date, then by title.
     public init(_ series: WikidataSeries) {
         let editions = series.books.enumerated().map { index, book in
             SeriesEdition(
                 id: book.id, title: book.title, number: book.number,
-                sort: book.number.flatMap(SeriesNumber.value) ?? Double(1_000_000 + index), authors: book.authors)
+                sort: book.number.flatMap(SeriesNumber.value) ?? Double(1_000_000 + index), authors: book.authors,
+                releaseDate: book.firstDate)
         }
-        self.init(source: .wikidata, id: series.id, title: series.title, store: nil, editions: editions, folds: true)
+        self.init(source: .wikidata, id: series.id, title: series.title, store: nil, editions: editions, folds: false)
     }
 }

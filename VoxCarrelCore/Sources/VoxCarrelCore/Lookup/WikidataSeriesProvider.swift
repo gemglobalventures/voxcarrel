@@ -8,12 +8,16 @@ public struct WikidataSeriesBook: Equatable, Sendable {
     /// Its place in the series as Wikidata writes it: "1", "4.5"; nil when it gives none.
     public var number: String?
     public var authors: [String]
+    /// When it was first published, as Wikidata has it: the earliest of its dates. One
+    /// known only to the month or the year is that month's or year's first day.
+    public var firstDate: Date?
 
-    public init(id: String, title: String, number: String?, authors: [String]) {
+    public init(id: String, title: String, number: String?, authors: [String], firstDate: Date? = nil) {
         self.id = id
         self.title = title
         self.number = number
         self.authors = authors
+        self.firstDate = firstDate
     }
 }
 
@@ -24,7 +28,8 @@ public struct WikidataSeries: Equatable, Sendable {
     public var title: String
     /// What Wikidata says the series is, in a few words; nil when it says nothing.
     public var about: String?
-    /// In the order of their numbers; those with none come last, by title.
+    /// In the order of their numbers; those with none come last, the earliest published
+    /// first, and those with no date after them by title.
     public var books: [WikidataSeriesBook]
 
     public init(id: String, title: String, about: String?, books: [WikidataSeriesBook]) {
@@ -39,20 +44,25 @@ public struct WikidataSeries: Equatable, Sendable {
 }
 
 /// Asks Wikidata what books a series holds, and in what order. Wikidata is open data,
-/// asked without an account: first for the things that go by a name, then, in one
-/// question, for the books each of them holds.
+/// asked without an account, through its ordinary interface (`w/api.php`) and never its
+/// query service, which is the part that is rationed and goes down: first for the
+/// things that go by a name, then for those things themselves, for the books that say
+/// they are in one of them, and for those books and their authors.
 ///
 /// A book is in a series when it says so (`part of the series`) or the series says so
-/// (`has part`): both are asked, since Wikidata's records are kept either way. Only
+/// (`has part`): both are read, since Wikidata's records are kept either way. Only
 /// what has a written author is taken for a book, which leaves out the television
 /// series and games that share a name with one.
 public struct WikidataSeriesProvider: Sendable {
-    static let searchHost = "www.wikidata.org"
-    static let queryHost = "query.wikidata.org"
+    static let host = "www.wikidata.org"
     /// The most things by one name that are looked into.
     static let mostCandidates = 12
-    /// The most rows one answer is asked for.
-    static let mostRows = 1_500
+    /// The most things one request asks for by id: Wikidata takes no more.
+    static let mostIds = 50
+    /// The most things a search for those that make a statement is asked for.
+    static let mostFound = 500
+    /// The most books that are looked into for one question.
+    static let mostBooks = 600
 
     private let http: any HTTPFetching
 
@@ -71,90 +81,123 @@ public struct WikidataSeriesProvider: Sendable {
     public func series(ofBookTitled title: String, author: String? = nil) async throws -> [WikidataSeries] {
         let books = try await things(named: title)
         guard !books.isEmpty else { return [] }
-        let values = books.map { "wd:\($0.id)" }.joined(separator: " ")
-        let rows = try await ask("""
-            SELECT DISTINCT ?s ?sLabel ?sDescription WHERE {
-              VALUES ?book { \(values) }
-              { ?book wdt:P179 ?s } UNION { ?s wdt:P527 ?book . ?book wdt:P50 ?anyAuthor }
-              SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
-            } LIMIT 40
-            """)
+        let records = try await records(of: books.map(\.id), props: "claims")
+        // The series each says it is in; and those that say they hold one of them,
+        // when it is something written.
+        var ids = books.flatMap { records[$0.id]?.series.map(\.id) ?? [] }
+        let written = books.map(\.id).filter { records[$0]?.authors.isEmpty == false }
+        if !written.isEmpty { ids += try await things(saying: written.map { "P527=\($0)" }) }
         var seen = Set<String>()
-        let found = rows.compactMap { row -> Thing? in
-            guard let id = Self.id(row["s"]), seen.insert(id).inserted else { return nil }
-            return Thing(id: id, label: row["sLabel"] ?? id, about: row["sDescription"])
-        }
-        return Self.ranked(try await series(amongThings: found), author: author)
+        let found = ids.filter { seen.insert($0).inserted }.prefix(Self.mostCandidates).map { Thing(id: $0, label: $0, about: nil) }
+        return Self.ranked(try await series(amongThings: Array(found)), author: author)
     }
 
     // MARK: Asking
 
     struct Thing: Equatable {
         var id: String
+        /// Its name; its own id when the name is not known yet.
         var label: String
         var about: String?
+    }
+
+    /// A statement that one thing is part of, or has as a part, another.
+    struct Link: Equatable {
+        var id: String
+        /// The place the statement gives.
+        var ordinal: String?
+    }
+
+    /// What Wikidata holds about one thing, as far as a series needs it.
+    struct Record: Equatable {
+        var label: String?
+        var about: String?
+        /// What it says it has as parts.
+        var parts: [Link] = []
+        /// The series it says it is part of.
+        var series: [Link] = []
+        /// The ids of its authors.
+        var authors: [String] = []
+        var dates: [Date] = []
+    }
+
+    /// One request of Wikidata's interface; its answer as an object.
+    private func ask(_ items: [String: String], maxBytes: Int) async throws -> [String: Any] {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = Self.host
+        parts.path = "/w/api.php"
+        parts.queryItems = (items.sorted { $0.key < $1.key } + [("format", "json")]).map { URLQueryItem(name: $0.0, value: $0.1) }
+        guard let url = parts.url else { throw LookupError.unreadable }
+        let answer = try await http.get(url, headers: LookupRequest.headers, maxBytes: maxBytes, redirectHosts: [])
+        guard answer.status == 200 else { throw LookupError.refused(status: answer.status) }
+        guard let object = try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any] else { throw LookupError.unreadable }
+        return object
     }
 
     /// The things Wikidata knows by a name: books, series, and much else.
     func things(named name: String) async throws -> [Thing] {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return [] }
-        var parts = URLComponents()
-        parts.scheme = "https"
-        parts.host = Self.searchHost
-        parts.path = "/w/api.php"
-        parts.queryItems = [
-            URLQueryItem(name: "action", value: "wbsearchentities"), URLQueryItem(name: "search", value: name),
-            URLQueryItem(name: "language", value: "en"), URLQueryItem(name: "uselang", value: "en"),
-            URLQueryItem(name: "type", value: "item"), URLQueryItem(name: "limit", value: String(Self.mostCandidates)),
-            URLQueryItem(name: "format", value: "json"),
-        ]
-        guard let url = parts.url else { throw LookupError.unreadable }
-        let answer = try await http.get(url, headers: LookupRequest.headers, maxBytes: 1_000_000, redirectHosts: [])
-        guard answer.status == 200 else { throw LookupError.refused(status: answer.status) }
-        guard let object = try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any],
-              let list = object["search"] as? [[String: Any]]
-        else { throw LookupError.unreadable }
+        let object = try await ask([
+            "action": "wbsearchentities", "search": name, "language": "en", "uselang": "en", "type": "item",
+            "limit": String(Self.mostCandidates),
+        ], maxBytes: 1_000_000)
+        guard let list = object["search"] as? [[String: Any]] else { throw LookupError.unreadable }
         return list.compactMap { item in
             guard let id = item["id"] as? String, Self.isId(id) else { return nil }
             return Thing(id: id, label: (item["label"] as? String) ?? id, about: item["description"] as? String)
         }
     }
 
+    /// The ids of the things that make any of these statements, each as "P179=Q42".
+    func things(saying statements: [String]) async throws -> [String] {
+        guard !statements.isEmpty else { return [] }
+        let object = try await ask([
+            "action": "query", "list": "search", "srsearch": "haswbstatement:" + statements.joined(separator: "|"),
+            "srlimit": String(Self.mostFound), "srnamespace": "0", "srprop": "",
+        ], maxBytes: 2_000_000)
+        guard let query = object["query"] as? [String: Any], let list = query["search"] as? [[String: Any]]
+        else { throw LookupError.unreadable }
+        return list.compactMap { ($0["title"] as? String).flatMap { Self.isId($0) ? $0 : nil } }
+    }
+
+    /// What Wikidata holds about these things, by id, asked in lots of fifty. A thing
+    /// it does not have is left out.
+    func records(of ids: [String], props: String) async throws -> [String: Record] {
+        var records: [String: Record] = [:]
+        var rest = ids[...]
+        while !rest.isEmpty {
+            try Task.checkCancellation()
+            let lot = rest.prefix(Self.mostIds)
+            rest = rest.dropFirst(Self.mostIds)
+            let object = try await ask([
+                "action": "wbgetentities", "ids": lot.joined(separator: "|"), "props": props, "languages": "en",
+            ], maxBytes: 12_000_000)
+            guard let entities = object["entities"] as? [String: Any] else { throw LookupError.unreadable }
+            for (id, entity) in entities {
+                guard let entity = entity as? [String: Any], entity["missing"] == nil else { continue }
+                records[id] = Self.record(entity)
+            }
+        }
+        return records
+    }
+
     /// Of these things, those that are series of books, each with its books.
     func series(amongThings things: [Thing]) async throws -> [WikidataSeries] {
         guard !things.isEmpty else { return [] }
-        let values = things.map { "wd:\($0.id)" }.joined(separator: " ")
-        let rows = try await ask("""
-            SELECT ?s ?book ?bookLabel ?ordinal ?authorLabel WHERE {
-              VALUES ?s { \(values) }
-              { ?book p:P179 ?st . ?st ps:P179 ?s . OPTIONAL { ?st pq:P1545 ?ordinal } }
-              UNION
-              { ?s p:P527 ?st2 . ?st2 ps:P527 ?book . OPTIONAL { ?st2 pq:P1545 ?ordinal } }
-              OPTIONAL { ?book wdt:P50 ?author }
-              SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
-            } LIMIT \(Self.mostRows)
-            """)
-        return Self.series(from: rows, things: things)
-    }
-
-    /// One question put to Wikidata's query service; its answer as rows of name and value.
-    func ask(_ query: String) async throws -> [[String: String]] {
-        var parts = URLComponents()
-        parts.scheme = "https"
-        parts.host = Self.queryHost
-        parts.path = "/sparql"
-        parts.queryItems = [URLQueryItem(name: "query", value: query), URLQueryItem(name: "format", value: "json")]
-        guard let url = parts.url else { throw LookupError.unreadable }
-        let answer = try await http.get(
-            url, headers: ["User-Agent": LookupRequest.userAgent, "Accept": "application/sparql-results+json"], maxBytes: 4_000_000, redirectHosts: [])
-        guard answer.status == 200 else { throw LookupError.refused(status: answer.status) }
-        guard let object = try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any],
-              let results = object["results"] as? [String: Any], let bindings = results["bindings"] as? [[String: Any]]
-        else { throw LookupError.unreadable }
-        return bindings.map { binding in
-            binding.compactMapValues { ($0 as? [String: Any])?["value"] as? String }
-        }
+        let ids = things.map(\.id)
+        let records = try await records(of: ids, props: "claims|labels|descriptions")
+        let saying = try await self.things(saying: ids.map { "P179=\($0)" })
+        var seen = Set<String>()
+        let bookIds = (things.flatMap { records[$0.id]?.parts.map(\.id) ?? [] } + saying)
+            .filter { seen.insert($0).inserted }.prefix(Self.mostBooks)
+        guard !bookIds.isEmpty else { return [] }
+        let books = try await self.records(of: Array(bookIds), props: "claims|labels")
+        seen = []
+        let authorIds = bookIds.flatMap { books[$0]?.authors ?? [] }.filter { seen.insert($0).inserted }
+        let authors = try await self.records(of: authorIds, props: "labels").compactMapValues(\.label)
+        return Self.series(things: things, records: records, bookIds: Array(bookIds), books: books, authors: authors)
     }
 
     // MARK: Reading the answer
@@ -169,44 +212,96 @@ public struct WikidataSeriesProvider: Sendable {
         text.count > 1 && text.count < 14 && text.first == "Q" && text.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
     }
 
-    /// The rows of the books question as series, in the order the things were given.
-    static func series(from rows: [[String: String]], things: [Thing]) -> [WikidataSeries] {
-        struct Found {
-            var title: String
-            var number: String?
-            var authors: [String] = []
+    /// One thing of an answer, read as far as a series needs it.
+    static func record(_ entity: [String: Any]) -> Record {
+        func english(_ field: String) -> String? {
+            let text = ((entity[field] as? [String: Any])?["en"] as? [String: Any])?["value"] as? String
+            return text?.trimmingCharacters(in: .whitespacesAndNewlines).nonBlank
         }
-        var books: [String: [String: Found]] = [:]
-        var order: [String: [String]] = [:]
-        for row in rows {
-            guard let series = id(row["s"]), let book = id(row["book"]) else { continue }
-            let label = row["bookLabel"] ?? book
-            // A book with no name in English comes back named by its id: it is left out.
-            guard !isId(label) else { continue }
-            if books[series]?[book] == nil {
-                books[series, default: [:]][book] = Found(title: label)
-                order[series, default: []].append(book)
-            }
-            if let number = row["ordinal"]?.trimmingCharacters(in: .whitespaces), !number.isEmpty,
-               books[series]![book]!.number == nil {
-                books[series]![book]!.number = number
-            }
-            if let author = row["authorLabel"], !isId(author), !books[series]![book]!.authors.contains(author) {
-                books[series]![book]!.authors.append(author)
+        /// The statements of one kind that are not withdrawn, each as its value and qualifiers.
+        func statements(_ property: String) -> [(value: Any, qualifiers: [String: Any])] {
+            let all = (entity["claims"] as? [String: Any])?[property] as? [[String: Any]] ?? []
+            return all.compactMap { statement in
+                guard statement["rank"] as? String != "deprecated",
+                      let value = ((statement["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any])?["value"]
+                else { return nil }
+                return (value, statement["qualifiers"] as? [String: Any] ?? [:])
             }
         }
-        return things.compactMap { thing in
-            guard let found = books[thing.id], let ids = order[thing.id] else { return nil }
+        func links(_ property: String) -> [Link] {
+            statements(property).compactMap { statement in
+                guard let id = (statement.value as? [String: Any])?["id"] as? String, isId(id) else { return nil }
+                let places = statement.qualifiers["P1545"] as? [[String: Any]] ?? []
+                let place = places.lazy.compactMap { ($0["datavalue"] as? [String: Any])?["value"] as? String }
+                    .compactMap { $0.trimmingCharacters(in: .whitespaces).nonBlank }.first
+                return Link(id: id, ordinal: place)
+            }
+        }
+        return Record(
+            label: english("labels"), about: english("descriptions"), parts: links("P527"), series: links("P179"),
+            authors: links("P50").map(\.id),
+            dates: statements("P577").compactMap { ($0.value as? [String: Any])?["time"] as? String }.compactMap(date))
+    }
+
+    /// A time as Wikidata writes it, "+2011-05-00T00:00:00Z", as a day: a month or a
+    /// day it does not know is the first. Nil for anything else, a year before 1 included.
+    static func date(_ time: String) -> Date? {
+        guard time.hasPrefix("+") else { return nil }
+        let parts = time.dropFirst().prefix { $0 != "T" }.split(separator: "-").map { Int($0) }
+        guard parts.count == 3, let year = parts[0], let month = parts[1], let day = parts[2], year > 0 else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
+        return calendar.date(from: DateComponents(year: year, month: max(month, 1), day: max(day, 1)))
+    }
+
+    /// The things that are series of books, in the order they were given, each with the
+    /// books it says it holds and those that say they are in it. A book's place is the
+    /// one the series gives it; failing that the one the book gives itself.
+    static func series(
+        things: [Thing], records: [String: Record], bookIds: [String], books: [String: Record], authors: [String: String]
+    ) -> [WikidataSeries] {
+        things.compactMap { thing in
+            var places: [String: String?] = [:]
+            var order: [String] = []
+            for part in records[thing.id]?.parts ?? [] where places[part.id] == nil {
+                places[part.id] = .some(part.ordinal)
+                order.append(part.id)
+            }
+            for id in bookIds {
+                guard let said = books[id]?.series.first(where: { $0.id == thing.id }) else { continue }
+                if let known = places[id] {
+                    if known == nil { places[id] = .some(said.ordinal) }
+                } else {
+                    places[id] = .some(said.ordinal)
+                    order.append(id)
+                }
+            }
+            let list = order.compactMap { id -> WikidataSeriesBook? in
+                // A book with no name in English is left out.
+                guard let book = books[id], let title = book.label else { return nil }
+                return WikidataSeriesBook(
+                    id: id, title: title, number: places[id] ?? nil, authors: book.authors.compactMap { authors[$0] },
+                    firstDate: book.dates.min())
+            }
             // Something written has an author: a season of television has none.
-            guard found.values.contains(where: { !$0.authors.isEmpty }), found.count >= 2 else { return nil }
-            let list = ids.map { WikidataSeriesBook(id: $0, title: found[$0]!.title, number: found[$0]!.number, authors: found[$0]!.authors) }
-            return WikidataSeries(id: thing.id, title: thing.label, about: thing.about, books: inOrder(list))
+            guard list.count >= 2, list.contains(where: { !$0.authors.isEmpty }) else { return nil }
+            let record = records[thing.id]
+            return WikidataSeries(
+                id: thing.id, title: thing.label == thing.id ? record?.label ?? thing.id : thing.label,
+                about: thing.about ?? record?.about, books: inOrder(list))
         }
     }
 
+    /// By number; those with none after, the earliest published first, and those with
+    /// no date last, by title.
     static func inOrder(_ books: [WikidataSeriesBook]) -> [WikidataSeriesBook] {
         func place(_ book: WikidataSeriesBook) -> Double { book.number.flatMap(Double.init) ?? .greatestFiniteMagnitude }
-        return books.sorted { (place($0), $0.title) < (place($1), $1.title) }
+        func day(_ book: WikidataSeriesBook) -> Date { book.firstDate ?? .distantFuture }
+        return books.sorted { a, b in
+            if place(a) != place(b) { return place(a) < place(b) }
+            if a.number == nil, b.number == nil, day(a) != day(b) { return day(a) < day(b) }
+            return a.title < b.title
+        }
     }
 
     /// Those with a book by `author` first, then those with the most books.
