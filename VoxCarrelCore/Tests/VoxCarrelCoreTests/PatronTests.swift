@@ -19,11 +19,20 @@ import VoxCarrelFixtures
 
     @Test func theMigrationLeavesWhatWasThereAsItWas() throws {
         let root = try makeTempDir()
+        // Every table, index and trigger there was before v31, as written and with every row,
+        // leaving out only what v31 adds and the list of migrations run.
         func dump(_ store: LibraryStore) throws -> [String] {
             try store.dbQueue.read { db in
-                try ["book", "bookEvent"].flatMap { table in
-                    try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY id").map { "\(table): \($0)" }
+                let added: Set<String> = ["patron", "patronMark", "grdb_migrations"]
+                let schema = try Row.fetchAll(
+                    db, sql: "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+                ).filter { !added.contains($0["tbl_name"] as String) }
+                let tables = schema.filter { $0["type"] as String == "table" }.map { $0["name"] as String }
+                let rows = try tables.flatMap { table in
+                    try Row.fetchAll(db, sql: "SELECT * FROM \"\(table)\"").map { "\(table): \($0)" }.sorted()
+                        .filter { table != "sqlite_sequence" || !added.contains(where: $0.contains) }
                 }
+                return schema.map { "schema: \($0)" } + rows
             }
         }
         let before: [String]
