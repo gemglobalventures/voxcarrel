@@ -95,7 +95,13 @@ public final class StatisticsModel {
     /// Whose readings the reading figures, the years and the crowded days are of. What the
     /// library holds does not depend on it.
     public var who: ReadingsOf = .owner {
-        didSet { if who != oldValue { workYears(); workReading() } }
+        didSet {
+            guard who != oldValue else { return }
+            let shown = year
+            workYears(restoringPicked: true)
+            // A year that moved has worked the reading figures out already.
+            if year == shown { workReading() }
+        }
     }
     /// Whether the library has someone besides the owner, so that the page offers a choice of person.
     public var showsPeople: Bool { patrons.count > 1 }
@@ -103,7 +109,10 @@ public final class StatisticsModel {
     public private(set) var years: [Int] = []
     /// The year shown; nil for all time. Starts at the newest year with readings.
     public var year: Int? {
-        didSet { if year != oldValue { workReading() } }
+        didSet {
+            if !movingYear { pickedYear = year }
+            if year != oldValue { workReading() }
+        }
     }
     public private(set) var reading = ReadingFigures.make(
         year: nil, readings: [], books: [:], audioBookIds: [], comicBookIds: [])
@@ -216,11 +225,22 @@ public final class StatisticsModel {
         self.marked = marked.readingIds.isEmpty ? nil : marked
     }
 
+    /// The year last picked, kept while the year shown has moved away from it.
+    @ObservationIgnored private var pickedYear: Int?
+    @ObservationIgnored private var movingYear = false
+
     /// The years of the readings of the person picked; the year shown moves to the newest of
-    /// them when they have none in it.
-    private func workYears() {
+    /// them when they have none in it. On a change of person, the year last picked comes
+    /// back when the person has readings in it.
+    private func workYears(restoringPicked: Bool = false) {
         years = ReadingFigures.years(in: countedReadings, calendar: calendar)
-        if let year, !years.contains(year) { self.year = years.first }
+        var wanted = year
+        if restoringPicked, let pickedYear, years.contains(pickedYear) { wanted = pickedYear }
+        if let shown = wanted, !years.contains(shown) { wanted = years.first }
+        guard wanted != year else { return }
+        movingYear = true
+        year = wanted
+        movingYear = false
     }
 
     /// Works everything out again from the read: for when the read is new.

@@ -102,6 +102,19 @@ import VoxCarrelFixtures
         #expect(readings.filter { $0.patronId == amy }.allSatisfy { $0.finished == nil })
     }
 
+    @Test func aPersonWithNoReadingsLeavesTheWayBackToTheOwner() async throws {
+        let h = try await Harness.demo()
+        _ = try amyAndTheOwner(h)
+        let nobody = try h.store().addPatron(named: "Ben").id
+        let stats = await stats(h)
+        stats.who = .patron(nobody)
+        #expect(stats.reading.books == 0 && stats.years.isEmpty)
+        #expect(stats.showsPeople)
+        stats.who = .owner
+        #expect(stats.year == 2031)
+        #expect(stats.reading.books == 1)
+    }
+
     @Test func aRemovedPersonGivesWayToTheOwner() async throws {
         let h = try await Harness.demo()
         let amy = try amyAndTheOwner(h)

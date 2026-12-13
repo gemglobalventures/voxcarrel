@@ -266,7 +266,10 @@ public final class LibraryCardSession {
 
     // MARK: Out
 
-    public var suggestedFileName: String { LibraryCardText.fileName(for: kind, name: personName) }
+    /// The person's name is in it while it is on the card.
+    public var suggestedFileName: String {
+        LibraryCardText.fileName(for: kind, name: shows(LibraryCardContent.nameKey) ? personName : nil)
+    }
 
     /// The card as PNG data, as saved, copied and shared.
     public func png() -> Data? {

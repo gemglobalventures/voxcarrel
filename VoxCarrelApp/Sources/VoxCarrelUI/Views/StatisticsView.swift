@@ -75,7 +75,10 @@ struct StatisticsView: View {
     @ViewBuilder private var readingSection: some View {
         let figures = stats.reading
         if stats.years.isEmpty && figures.books == 0 {
-            Text(StatisticsText.nothingRead)
+            // The person picker stays, so that another person's figures can still be reached.
+            if stats.showsPeople { personPicker }
+            // Only the owner is told to bring in a history.
+            Text(stats.who == .owner ? StatisticsText.nothingRead : StatisticsText.nothingReadIn(stats.year))
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("statistics.nothingRead")
         } else {
