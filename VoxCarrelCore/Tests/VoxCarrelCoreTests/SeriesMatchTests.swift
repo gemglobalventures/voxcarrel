@@ -443,6 +443,15 @@ import Testing
         #expect(result.missing.map(\.titles) == [["Code of Honor"]] && result.notInList.isEmpty)
     }
 
+    // A source may give a book an ISBN for each form it comes in: an entry carries them all.
+    @Test func SM_anEntryCarriesEveryISBNOfItsEdition() {
+        let edition = SeriesEdition(
+            id: "slow-horses", title: "Slow Horses", number: "1", sort: 1, isbn: "9781641292979",
+            otherISBNs: ["9781569479018", "9781641292979", " "])
+        let entries = SeriesMatch.entries(from: [edition], preferring: [], folding: false)
+        #expect(entries.map(\.isbns) == [["9781641292979", "9781569479018"]])
+    }
+
     @Test func SM_aDifferentISBNDoesNotMatch() {
         var book = LibrarySeriesBook(id: 1, title: "Tom Clancy Oath of Office", number: nil, asins: [])
         book.isbn = "9780735215955"

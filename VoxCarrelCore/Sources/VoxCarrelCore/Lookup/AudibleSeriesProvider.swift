@@ -36,10 +36,12 @@ public struct SeriesEdition: Equatable, Sendable {
     public var releaseDate: Date?
     /// Its ISBN, where the source gives one. Audible gives none.
     public var isbn: String?
+    /// The ISBNs of its other forms (the ebook, the audiobook), where the source gives them.
+    public var otherISBNs: [String]
 
     public init(
         id: String, title: String, number: String?, sort: Double, authors: [String] = [], narrators: [String] = [],
-        minutes: Int? = nil, isAbridged: Bool? = nil, releaseDate: Date? = nil, isbn: String? = nil
+        minutes: Int? = nil, isAbridged: Bool? = nil, releaseDate: Date? = nil, isbn: String? = nil, otherISBNs: [String] = []
     ) {
         self.id = id
         self.title = title
@@ -51,6 +53,7 @@ public struct SeriesEdition: Equatable, Sendable {
         self.isAbridged = isAbridged
         self.releaseDate = releaseDate
         self.isbn = isbn
+        self.otherISBNs = otherISBNs
     }
 }
 

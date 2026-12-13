@@ -113,7 +113,9 @@ public enum SeriesMatch {
             var titles: [String] = []
             for edition in ordered where !titles.contains(edition.title) { titles.append(edition.title) }
             var isbns: [String] = []
-            for isbn in ordered.compactMap({ $0.isbn?.nonBlank }) where !isbns.contains(isbn) { isbns.append(isbn) }
+            for isbn in ordered.flatMap({ [$0.isbn ?? ""] + $0.otherISBNs }).compactMap(\.nonBlank) where !isbns.contains(isbn) {
+                isbns.append(isbn)
+            }
             return SeriesEntry(
                 number: preferred.number?.nonBlank, sort: ordered.map(\.sort).min() ?? preferred.sort,
                 preferred: preferred, ids: ordered.map(\.id), titles: titles, isbns: isbns)

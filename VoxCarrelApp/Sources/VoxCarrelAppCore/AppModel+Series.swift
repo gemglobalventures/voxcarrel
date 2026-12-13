@@ -72,20 +72,26 @@ extension AppModel {
     static let checkingSeriesLabel = "Checking the series…"
 
     /// The sources that may be asked for a series' list, in the order they are asked:
-    /// Audible while it is on as a lookup source, Wikidata while its switch is on.
+    /// Audible while it is on as a lookup source, Hardcover while the owner's account
+    /// is linked, Wikidata while its switch is on.
     var seriesSourcesAllowed: [SeriesSource] {
         var allowed: [SeriesSource] = []
         if lookupSources.contains(.audible) { allowed.append(.audible) }
+        if isHardcoverConnected { allowed.append(.hardcover) }
         if asksWikidataForSeries { allowed.append(.wikidata) }
         return allowed
     }
 
-    /// The source itself, to ask; nil for one this version cannot ask.
-    private func seriesSource(_ source: SeriesSource, with worker: LibraryWorker) -> (any SeriesListSource)? {
+    /// The source itself, to ask.
+    private func seriesSource(_ source: SeriesSource, with worker: LibraryWorker) -> any SeriesListSource {
         switch source {
         case .audible: AudibleSeriesSource(worker: worker)
         case .wikidata: WikidataSeriesSource(worker: worker)
-        case .hardcover: nil
+        case .hardcover:
+            LinkedHardcoverSeriesSource(transport: audibleTransport) { [weak self] in
+                guard let self else { throw HardcoverError.signedOut }
+                return try await self.hardcoverSessionForUse()
+            }
         }
     }
 
@@ -128,7 +134,7 @@ extension AppModel {
         guard let worker = await begin(Self.checkingSeriesLabel) else { return }
         do {
             let plan = SeriesCheck.plan(stored: stored, allowed: seriesSourcesAllowed, chosenByHand: chosenByHand)
-            let sources = plan.sources.compactMap { seriesSource($0, with: worker) }
+            let sources = plan.sources.map { seriesSource($0, with: worker) }
             guard !sources.isEmpty else {
                 // The list's own source may not be asked just now, and no other is asked in its place.
                 alert = Self.sourceIsOff(stored?.source ?? chosenByHand)
@@ -177,30 +183,28 @@ extension AppModel {
     /// offered, nothing is sent: the choice closes and `alert` says why.
     public func chooseSeries(_ id: String) async {
         guard let asked = seriesChoice, let candidate = asked.candidates.first(where: { $0.choiceId == id }) else { return }
-        if candidate.source == .audible, !lookupSources.contains(.audible) {
+        guard seriesSourcesAllowed.contains(candidate.source) else {
             seriesChoice = nil
-            alert = Self.noAudibleReason
+            alert = Self.sourceIsOff(candidate.source)
             return
         }
         let hadList = shownSeries?.name == asked.name && shownSeries?.completeness != nil
         guard let worker = await begin(Self.checkingSeriesLabel) else { return }
         seriesChoice = nil
         do {
-            if let source = seriesSource(candidate.source, with: worker) {
-                let list: SeriesList?
-                do {
-                    list = try await source.list(candidate)
-                } catch is CancellationError {
-                    list = nil
-                } catch {
-                    list = nil
-                    let pass = SeriesPass(source: candidate.source, reason: SeriesCheck.reason(for: error))
-                    alert = SeriesCheck.alert(passed: [pass], hadList: hadList)
-                }
-                if let list {
-                    let kept = SeriesCheck.kept(after: asked.passed, planned: asked.origin)
-                    try await keep(list, forSeries: asked.name, origin: kept.origin, fellFrom: kept.fellFrom, with: worker)
-                }
+            let list: SeriesList?
+            do {
+                list = try await seriesSource(candidate.source, with: worker).list(candidate)
+            } catch is CancellationError {
+                list = nil
+            } catch {
+                list = nil
+                let pass = SeriesPass(source: candidate.source, reason: SeriesCheck.reason(for: error))
+                alert = SeriesCheck.alert(passed: [pass], hadList: hadList)
+            }
+            if let list {
+                let kept = SeriesCheck.kept(after: asked.passed, planned: asked.origin)
+                try await keep(list, forSeries: asked.name, origin: kept.origin, fellFrom: kept.fellFrom, with: worker)
             }
         } catch {
             show(error)

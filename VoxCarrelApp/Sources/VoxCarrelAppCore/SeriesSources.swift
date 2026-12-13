@@ -80,6 +80,24 @@ struct WikidataSeriesSource: SeriesListSource {
     }
 }
 
+/// Hardcover asked with the keys of the owner's link: they are fetched when it is asked,
+/// renewed first if they are about to run out, and a link that has ended is a source
+/// that needs linking again.
+struct LinkedHardcoverSeriesSource: SeriesListSource {
+    let transport: any AudibleTransport
+    let session: @Sendable () async throws -> HardcoverSession
+    var source: SeriesSource { .hardcover }
+
+    func find(_ query: SeriesQuery) async throws -> SeriesFinding {
+        try await HardcoverSeriesSource(session: session(), transport: transport).find(query)
+    }
+
+    func list(_ candidate: SeriesCandidate) async throws -> SeriesList {
+        if let known = candidate.known { return known }
+        return try await HardcoverSeriesSource(session: session(), transport: transport).list(candidate)
+    }
+}
+
 extension SeriesRows {
     /// What a source is asked about a series: the books to ask about, in the order to
     /// ask, and the titles of every book the library has of it.

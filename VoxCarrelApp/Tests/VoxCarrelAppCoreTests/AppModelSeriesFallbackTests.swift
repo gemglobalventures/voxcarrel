@@ -313,4 +313,93 @@ private let seriesName = "Tidewater Chronicles"
         await h.model.addMissingAsAudibleBook(for: [row.id])
         #expect(h.model.rows.filter(\.isMissing).count == 1)
     }
+
+    // MARK: Hardcover, for an owner who has linked it
+
+    private static let hardcoverFound: [String: Any] = ["data": ["search": ["results": ["found": 1, "hits": [
+        ["document": ["id": "12", "name": "Tidewater Chronicles", "slug": "tidewater-chronicles", "author_name": "Ines Calloway", "books_count": 4]],
+    ]]]]]
+
+    private static let hardcoverBooks: [String: Any] = ["data": ["book_series": [
+        (1.0, "Salt Road"), (2.0, "The Drowned Bell"), (3.0, "Harbour of Glass"), (4.0, "The Glass Tide"),
+    ].map { place, title -> [String: Any] in
+        ["position": place, "book": ["id": Int(place), "title": title, "slug": title.lowercased().replacingOccurrences(of: " ", with: "-"), "users_count": 9]]
+    }]]
+
+    /// Links Hardcover, which then answers with `found` and `books`; `status` is what it answers with.
+    private func link(_ h: Harness, status: Int = 200) {
+        let keys = InMemoryHardcoverKeyStore()
+        try? keys.save(HardcoverSession(accessToken: "hc_at_one", refreshToken: "hc_rt_one", expiresAt: Date().addingTimeInterval(86_400 * 6)))
+        h.model.hardcoverBuiltInClientId = "client-of-a-test"
+        h.model.useHardcoverKeys(keys)
+        let dead: [String: Any] = ["error": "invalid_token", "error_description": "Token is not associated with a user"]
+        h.audible.answer(bodyContaining: "query SeriesSearch", with: status == 200 ? Self.hardcoverFound : dead, status: status)
+        h.audible.answer(bodyContaining: "query SeriesBooks", with: status == 200 ? Self.hardcoverBooks : dead, status: status)
+    }
+
+    private func askedOfHardcover(_ h: Harness) -> Int { h.audible.asked.count { $0.url?.host == "api.hardcover.app" } }
+
+    @Test func hardcoverIsNotAskedByAnOwnerWhoHasNotLinkedIt() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        h.lookup.catalogue.failAudible(.notReachable)
+        #expect(h.model.seriesHeader?.sourceChoices.map(\.id) == [.audible, .wikidata])
+        await h.model.checkSeries()
+        #expect(stored(h)?.source == .wikidata && askedOfHardcover(h) == 0)
+        await h.model.checkSeries(on: .hardcover)
+        #expect(stored(h)?.source == .wikidata && askedOfHardcover(h) == 0)
+    }
+
+    @Test func aLinkedHardcoverIsAskedAfterAudibleAndBeforeWikidata() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        link(h)
+        #expect(h.model.seriesHeader?.sourceChoices.map(\.id) == [.audible, .hardcover, .wikidata])
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == nil && h.model.busyLabel == nil)
+        let link = try #require(stored(h))
+        #expect(link.source == .hardcover && link.sourceSeriesId == "12" && link.origin == .fallback && link.fellFrom == audibleDown)
+        let header = try #require(h.model.seriesHeader)
+        #expect(header.summary == "3 of 4 on Hardcover's list")
+        #expect(header.fallbackNote == "Audible did not answer. This list is Hardcover's.")
+        #expect(h.lookup.catalogue.wikidataRequests.isEmpty)
+        // The book the library does not have opens on Hardcover.
+        let missing = try #require(h.model.shownSeries?.completeness?.missing.first)
+        #expect(missing.entry.preferred.id == "the-glass-tide")
+    }
+
+    @Test func aHardcoverSignInThatHasEndedIsPassedOverForWikidata() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        link(h, status: 401)
+        h.lookup.catalogue.failAudible(.notReachable)
+        await h.model.checkSeries()
+        #expect(h.model.alert == nil)
+        let link = try #require(stored(h))
+        #expect(link.source == .wikidata && link.origin == .fallback)
+        #expect(h.model.seriesHeader?.fallbackNote == "Hardcover needs linking again. This list is Wikidata's.")
+    }
+
+    @Test func aSeriesCanBeCheckedOnHardcoverByHand() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        link(h)
+        await h.model.checkSeries()
+        #expect(stored(h)?.source == .audible && askedOfHardcover(h) == 0)
+        await h.model.checkSeries(on: .hardcover)
+        #expect(h.model.alert == nil && stored(h)?.source == .hardcover && stored(h)?.origin == .chosen)
+        // Checked again, it is Hardcover that is asked, and no other.
+        let before = (h.lookup.catalogue.requests.count, askedOfHardcover(h))
+        await h.model.checkSeries()
+        #expect(stored(h)?.source == .hardcover && h.lookup.catalogue.requests.count == before.0 && askedOfHardcover(h) == before.1 + 2)
+    }
+
+    // A list that is Hardcover's, for an owner who has since unlinked it.
+    @Test func aHardcoverListIsNotCheckedOnceHardcoverIsUnlinked() async throws {
+        let h = try await shown(audible: [Self.onAudible])
+        link(h)
+        await h.model.checkSeries(on: .hardcover)
+        h.model.useHardcoverKeys(InMemoryHardcoverKeyStore())
+        let asked = askedOfHardcover(h)
+        await h.model.checkSeries()
+        #expect(h.model.alert == "This list is Hardcover's. Link Hardcover in Settings to check it again.")
+        #expect(stored(h)?.source == .hardcover && askedOfHardcover(h) == asked)
+    }
 }

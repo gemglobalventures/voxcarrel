@@ -484,6 +484,11 @@ private struct HardcoverAccountSettings: View {
                 }
                 Toggle(HardcoverSyncText.privateTitle, isOn: $model.hardcoverAddsPrivately)
                     .accessibilityIdentifier("settings.hardcover.private")
+                Text(HardcoverText.seriesNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.hardcover.series")
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(model.hardcoverIsConnecting ? HardcoverText.waiting : HardcoverText.explanation)
