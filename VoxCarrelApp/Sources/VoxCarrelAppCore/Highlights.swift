@@ -18,6 +18,11 @@ enum HighlightText {
         }
     }
 
+    /// "3 marks", "1 mark".
+    static func marks(_ count: Int) -> String {
+        count == 1 ? "1 mark" : "\(number(count)) marks"
+    }
+
     /// "Location 1,204", "Page 87", "at 16 h 54 min", and for a clip with an end
     /// "at 16 h 54 min, 30 seconds long". Nil when there is no place to name: none
     /// given, or only the highlight's turn in its source's own order.
@@ -165,6 +170,8 @@ public struct HighlightsSummary: Equatable, Sendable {
     public var first: [HighlightRow]
     /// Whether the book has more than those.
     public var hasMore: Bool
+    /// One line for each other person with marks of the book, by name: "Maya: 3 marks".
+    public var others: [String] = []
 
     static let shown = 3
 
@@ -173,6 +180,10 @@ public struct HighlightsSummary: Equatable, Sendable {
         first = highlights.prefix(Self.shown).map { HighlightRow($0) }
         hasMore = count > first.count
     }
+
+    /// Whether there is anything for the sheet to show: the book's own highlights, or
+    /// someone else's marks.
+    public var canShowAll: Bool { hasMore || !first.isEmpty || !others.isEmpty }
 }
 
 extension BookRow {
@@ -207,7 +218,13 @@ extension AppModel {
         guard case .one(let detail, _) = inspecting else { return nil }
         // Until the book's own have been read, how many is known from its row.
         let count = detail.highlights.isEmpty ? highlightCount(for: detail.row.id) : detail.highlights.count
-        return HighlightsSummary(count: count, highlights: detail.highlights)
+        var summary = HighlightsSummary(count: count, highlights: detail.highlights)
+        // As in the sheet, someone with no name here is left out.
+        summary.others = detail.othersMarkCounts
+            .compactMap { id, count in patronNames[id].map { (name: $0, count: count) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map { "\($0.name): \(HighlightText.marks($0.count))" }
+        return summary
     }
 
     /// Whether the inspected book's highlights can be shown now: one book of the

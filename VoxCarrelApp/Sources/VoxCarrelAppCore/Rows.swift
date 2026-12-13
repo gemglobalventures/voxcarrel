@@ -261,6 +261,8 @@ public struct BookDetail: Equatable, Sendable {
     public var mergeOffer: MergeOffer?
     /// The book's highlights, in the order of the book; empty until they have been read.
     public var highlights: [Highlight] = []
+    /// How many marks each other person made of the book, by their id; empty for none.
+    public var othersMarkCounts: [Int64: Int] = [:]
     /// The chapters of the first audio file, in order; empty when it has none.
     public var chapters: [ChapterLine] = []
     /// The other editions of this book that the library has, each as its title and

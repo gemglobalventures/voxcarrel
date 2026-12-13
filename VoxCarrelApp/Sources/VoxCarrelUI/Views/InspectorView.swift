@@ -565,8 +565,15 @@ private struct InspectorHighlights: View {
                 .accessibilityIdentifier("inspector.highlights.row.\(row.id)")
         }
 
+        ForEach(summary.others, id: \.self) { line in
+            Text(line)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("inspector.highlights.others")
+        }
+
         HStack(spacing: 8) {
-            if summary.hasMore || !summary.first.isEmpty {
+            if summary.canShowAll {
                 Button("Show All…", action: showAll)
                     .disabled(!canShow)
                     .accessibilityIdentifier("inspector.highlights.showAll")

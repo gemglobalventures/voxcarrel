@@ -689,6 +689,8 @@ public actor LibraryWorker {
             row: row(for: book, id: bookId, files: files, highlights: highlights.count), files: fileRows,
             chapterCount: chapters.count, collectionIds: collectionIds)
         detail.highlights = highlights
+        detail.othersMarkCounts = Dictionary(
+            grouping: try service.marksOfOthers(ofBook: bookId), by: \.patronId).mapValues(\.count)
         detail.readings = try store.readings(forBook: bookId)
         detail.chapters = ChapterLine.lines(chapters)
         detail.missingForFiling = try service.tokensMissingForFiling(book, files: files)

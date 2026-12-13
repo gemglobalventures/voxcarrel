@@ -33,6 +33,25 @@ import VoxCarrelFixtures
         #expect(session.others.first?.rows.map(\.text) == ["A heron stood still."])
     }
 
+    /// A book the owner has not highlighted still leads to the marks someone else made of it.
+    @Test func theInspectorLeadsToTheirMarksWhenTheOwnerHasNone() async throws {
+        let h = try await Harness.demo()
+        try await h.select(title)
+        let none = try #require(h.model.inspectedHighlights)
+        #expect(!none.canShowAll)
+        #expect(none.others.isEmpty)
+        let maya = try await mayaMarks(h)
+        await h.model.reloadAll()
+        await h.model.settle()
+        let summary = try #require(h.model.inspectedHighlights)
+        #expect(summary.first.isEmpty)
+        #expect(summary.canShowAll)
+        #expect(summary.others.count == 1)
+        #expect(summary.others.first?.contains("Maya") == true)
+        let session = try await h.highlightsSheet()
+        #expect(session.others.map(\.id) == [maya])
+    }
+
     @Test func theBookIsNotCountedAsHighlightedForTheirMarksAlone() async throws {
         let h = try await Harness.demo()
         _ = try await mayaMarks(h)
