@@ -18,7 +18,11 @@ public enum HardcoverText {
         "Connect your Hardcover account to see, on each book here, what Hardcover has of it: its status, your rating and "
         + "how far you have read. You sign in on Hardcover's own page; VoxCarrel never sees your password. "
         + "Connecting changes nothing on Hardcover: Library > Keep in Step with Hardcover… shows what would change, "
-        + "there and here, and changes nothing until you press Apply."
+        + "there and here, and changes nothing until you press Apply. " + seriesNote
+    /// What a linked account is also used for, and what that sends.
+    public static let seriesNote =
+        "While connected, Hardcover is also asked what books a series holds when you check a series. It is sent the "
+        + "series' name, and nothing else of your library."
     public static let waiting = "Waiting for you to approve on Hardcover's page, in your browser…"
     public static let appIdTitle = "Hardcover app ID"
     public static let appIdPrompt = "The client ID of your own app at Hardcover"

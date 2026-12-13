@@ -31,10 +31,14 @@ public struct SeriesHeader: Equatable, Sendable {
 
     /// What the button that takes the list's numbers says: "Use Audible's Numbers".
     public var numbersTitle = "Use Audible's Numbers"
-    /// Whether Wikidata can be asked in place of Audible: both may be asked, so there
-    /// is a choice to offer.
-    public var canCheckWikidata = false
-    public static let wikidataCheckTitle = "Check on Wikidata"
+    /// The sources the series can be checked against by hand, in the order they are
+    /// asked; empty when there is no choice: one source may be asked, and the list, if
+    /// there is one, is its own.
+    public var sourceChoices: [SeriesSourceChoice] = []
+    /// For a list kept because an earlier source was passed over: whose it is and why.
+    public var fallbackNote: String?
+    /// What the menu of `sourceChoices` is called.
+    public static let sourceChoicesTitle = "Check On"
 
     /// What the button that asks Audible says: a series that has a list is checked again.
     public var checkTitle: String {
@@ -98,6 +102,21 @@ public struct MissingActions: Equatable, Sendable {
     public var isHidden: Bool
 }
 
+/// A source a series can be checked against by hand.
+public struct SeriesSourceChoice: Identifiable, Equatable, Sendable {
+    public var id: SeriesSource
+    /// "Check on Audible", "Check on Hardcover", "Check on Wikidata"
+    public var title: String
+    /// Whether the series' list is this source's.
+    public var isCurrent: Bool
+
+    public init(id: SeriesSource, isCurrent: Bool) {
+        self.id = id
+        title = "Check on \(id.title)"
+        self.isCurrent = isCurrent
+    }
+}
+
 /// A book of a library series, as Check Series asks Audible about it.
 public struct SeriesCheckBook: Equatable, Sendable {
     public var id: Int64
@@ -108,6 +127,8 @@ public struct SeriesCheckBook: Equatable, Sendable {
     public var number: String?
     /// Its Audible ID, when it has one: its own ASIN, or that of an Audible copy.
     public var asin: String?
+    /// Its ISBN, as the owner has it; nil when it has none.
+    public var isbn: String?
 
     public init(id: Int64, title: String, author: String?, number: String?, asin: String?) {
         self.id = id
@@ -176,10 +197,12 @@ struct SeriesFound: Equatable, Sendable {
 struct PendingSeriesChoice: Equatable, Sendable {
     /// The library series that was being checked.
     var name: String
-    var found: [SeriesFound]
-    /// Wikidata's series to choose between, when it is Wikidata that was asked: each
-    /// with how many of the library's books of the series it holds. `found` is then empty.
-    var wikidata: [WikidataFound] = []
+    /// One source's series, the likeliest first.
+    var candidates: [SeriesCandidate]
+    /// The sources passed over before the one whose series these are.
+    var passed: [SeriesPass] = []
+    /// How the check was planned: `.chosen` when the owner asked for this source.
+    var origin: SeriesLinkOrigin = .first
 }
 
 /// One of Wikidata's series that a library series may be, with how many of the
@@ -207,7 +230,7 @@ enum SeriesRows {
         metadata.series = link.seriesName
         metadata.seriesNumber = entry.number?.trimmedOrNil
         // Another source's id for the book is no Audible ID.
-        if link.source == .audible { metadata.asin = entry.preferred.asin.trimmedOrNil }
+        if link.source == .audible { metadata.asin = entry.preferred.id.trimmedOrNil }
         metadata.durationSeconds = entry.preferred.minutes.map { Double($0) * 60 }
         return metadata
     }
@@ -217,9 +240,19 @@ enum SeriesRows {
     static func row(for missing: MissingEntry, link: SeriesLink) -> BookRow {
         // Dated when the list was checked: the same every time the row is made.
         let book = Book(metadata: metadata(for: missing.entry, link: link), dateAdded: link.checkedAt)
-        return BookRow(
+        var row = BookRow(
             id: rowId(forEntry: missing.id), book: book, hasAudio: false, hasEbook: false, formats: [], coverURL: nil,
             hasWriteProblem: false, hasFiles: false, missing: missing)
+        row.missingListOwner = link.source.title
+        return row
+    }
+
+    /// A book's page at Hardcover, from Hardcover's name for it in an address: lower
+    /// case letters, digits and hyphens. Nil for anything else, which is no such name.
+    static func hardcoverPage(forBook slug: String) -> URL? {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
+        guard !slug.isEmpty, slug.count < 200, slug.allSatisfy(allowed.contains) else { return nil }
+        return URL(string: "https://hardcover.app/books/" + slug)
     }
 
     /// One row for each missing entry that is not hidden, and for the hidden ones too
@@ -270,7 +303,7 @@ enum SeriesRows {
         return MissingBookInfo(
             title: row.book.title, seriesText: row.seriesText, authorsText: row.authorsText,
             narratorsText: row.book.narrators.joined(separator: ", "), lengthText: row.lengthText,
-            storeText: storeName(link.store), note: missingNote, isHidden: missing.isHidden, canChange: canChange)
+            storeText: link.store.map(storeName) ?? link.source.title, note: missingNote, isHidden: missing.isHidden, canChange: canChange)
     }
 
     // MARK: SV11 The header
@@ -317,14 +350,16 @@ enum SeriesRows {
                 unlisted == 1 ? "1 book is not on \(whose)'s list." : "\(unlisted) books are not on \(whose)'s list.")
         }
         if hidden > 0 { notes.append("\(hidden) hidden") }
-        return SeriesHeader(
+        var header = SeriesHeader(
             summary: "\(completeness.ownedCount) of \(completeness.totalCount) on \(whose)'s list",
-            source: "\(link.audibleSeriesTitle) · \(link.source == .audible ? storeName(link.store) : whose) · checked \(day)",
+            source: "\(link.sourceSeriesTitle) · \(link.store.map(storeName) ?? whose) · checked \(day)",
             notes: notes, canCheck: canCheck,
             // SV10
             canUseAudibleNumbers: canChange && differing > 0 && !hasEdits,
             canUnlink: canChange, showsHidden: showsHidden, isLinked: true, hiddenCount: hidden,
             numbersTitle: "Use \(whose)'s Numbers")
+        header.fallbackNote = SeriesCheck.headerNote(for: link)
+        return header
     }
 
     /// "Audible US", "Audible UK", "Audible Australia"
@@ -360,15 +395,26 @@ enum SeriesRows {
     /// One of Wikidata's series as a choice: "Wikidata · 14 books · series of novels by
     /// Ann Author · 3 of your books are here".
     static func choice(for found: WikidataFound) -> SeriesChoice {
-        let count = found.series.books.count
-        var facts = ["Wikidata", count == 1 ? "1 book" : "\(count) books"]
-        if let about = found.series.about?.trimmedOrNil { facts.append(about) }
-        switch found.held {
+        choice(for: WikidataSeriesSource.candidate(found))
+    }
+
+    /// A series a source has, as the owner is offered it. Audible's says the numbers
+    /// their books have in it; any other's how many books it holds, what the source
+    /// says it is, and how many of theirs are in it.
+    static func choice(for candidate: SeriesCandidate) -> SeriesChoice {
+        if candidate.source == .audible {
+            return choice(for: SeriesFound(
+                ref: AudibleSeriesSource.ref(candidate), count: candidate.held, numbers: candidate.numbers))
+        }
+        var facts = [candidate.source.title]
+        if let count = candidate.known?.editions.count { facts.append(count == 1 ? "1 book" : "\(count) books") }
+        if let about = candidate.about?.trimmedOrNil { facts.append(about) }
+        switch candidate.held {
         case 0: facts.append("none of your books is here")
         case 1: facts.append("1 of your books is here")
-        default: facts.append("\(found.held) of your books are here")
+        default: facts.append("\(candidate.held) of your books are here")
         }
-        return SeriesChoice(id: choiceId(found.series), title: found.series.title, detail: facts.joined(separator: " · "))
+        return SeriesChoice(id: candidate.choiceId, title: candidate.title, detail: facts.joined(separator: " · "))
     }
 
     /// Wikidata's series to choose between, the one that holds most of these titles

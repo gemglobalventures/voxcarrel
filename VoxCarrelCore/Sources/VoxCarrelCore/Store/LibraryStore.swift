@@ -629,35 +629,68 @@ public final class LibraryStore: Sendable {
             }
         }
         migrator.registerMigration("v31") { db in
-            // The people who use the library. The owner is the first row; the person on
-            // a reading is a key in the history line's detail, so no existing table changes.
-            try db.create(table: "patron") { t in
-                t.autoIncrementedPrimaryKey("id")
-                t.column("name", .text).notNull()
-                t.column("isOwner", .boolean).notNull().defaults(to: false)
-                t.column("isRemoved", .boolean).notNull().defaults(to: false)
-                // Null: every book. Otherwise JSON, {"collections":[ids],"shelves":[ids]}.
-                t.column("offer", .text)
-            }
-            try db.execute(sql: "INSERT INTO patron (name, isOwner) VALUES ('Me', 1)")
-            // Another person's marks and bookmarks, kept apart from the owner's highlights.
-            try db.create(table: "patronMark") { t in
-                t.autoIncrementedPrimaryKey("id")
-                t.column("patronId", .integer).notNull().indexed()
-                t.column("bookId", .integer).notNull().indexed().references("book", onDelete: .cascade)
-                t.column("source", .text).notNull()
-                t.column("sourceId", .text).notNull()
-                t.column("text", .text).notNull().defaults(to: "")
-                t.column("note", .text)
-                t.column("location", .double)
-                t.column("endLocation", .double)
-                t.column("locationKind", .text)
-                t.column("madeAt", .datetime)
-                t.column("tags", .text).notNull().defaults(to: "[]")
-                t.uniqueKey(["patronId", "source", "sourceId"])
-            }
+            try addPeople(db)
+        }
+        migrator.registerMigration("v32") { db in
+            try addSeriesOrigins(db)
+            // People and series origins were each made as v31 on their own branch, and a
+            // library opened by a test build of one has v31 done without the other's
+            // tables: both are made here when they are missing.
+            try addPeople(db)
         }
         return migrator
+    }
+
+    /// The people who use the library, made when they are not there yet. The owner is the
+    /// first row; the person on a reading is a key in the history line's detail, so no
+    /// existing table changes.
+    private static func addPeople(_ db: Database) throws {
+        guard try !db.tableExists("patron") else { return }
+        try db.create(table: "patron") { t in
+            t.autoIncrementedPrimaryKey("id")
+            t.column("name", .text).notNull()
+            t.column("isOwner", .boolean).notNull().defaults(to: false)
+            t.column("isRemoved", .boolean).notNull().defaults(to: false)
+            // Null: every book. Otherwise JSON, {"collections":[ids],"shelves":[ids]}.
+            t.column("offer", .text)
+        }
+        try db.execute(sql: "INSERT INTO patron (name, isOwner) VALUES ('Me', 1)")
+        // Another person's marks and bookmarks, kept apart from the owner's highlights.
+        try db.create(table: "patronMark") { t in
+            t.autoIncrementedPrimaryKey("id")
+            t.column("patronId", .integer).notNull().indexed()
+            t.column("bookId", .integer).notNull().indexed().references("book", onDelete: .cascade)
+            t.column("source", .text).notNull()
+            t.column("sourceId", .text).notNull()
+            t.column("text", .text).notNull().defaults(to: "")
+            t.column("note", .text)
+            t.column("location", .double)
+            t.column("endLocation", .double)
+            t.column("locationKind", .text)
+            t.column("madeAt", .datetime)
+            t.column("tags", .text).notNull().defaults(to: "[]")
+            t.uniqueKey(["patronId", "source", "sourceId"])
+        }
+    }
+
+    /// Where each series' list came from, and the ISBNs a source gives for its entries,
+    /// added when they are not there yet.
+    private static func addSeriesOrigins(_ db: Database) throws {
+        guard try !db.columns(in: "seriesLink").contains(where: { $0.name == "origin" }) else { return }
+        // How a series' list came to be its list: from the first source that could be
+        // asked, from one the owner chose, or from a later one when an earlier was
+        // passed over, and then which was passed and why. A list that was not
+        // Audible's was asked for by the owner, or stood in for Audible having none:
+        // it stays with its source.
+        try db.alter(table: "seriesLink") { t in
+            t.add(column: "origin", .text).notNull().defaults(to: "first")
+            t.add(column: "fellFrom", .text)
+        }
+        try db.execute(sql: "UPDATE seriesLink SET origin = 'chosen' WHERE source <> 'audible'")
+        // The ISBNs a source gives for an entry's editions, as a JSON list.
+        try db.alter(table: "seriesEntry") { t in
+            t.add(column: "isbns", .text).notNull().defaults(to: "[]")
+        }
     }
 
     /// The change to a book having several genres. Each book's one genre text becomes

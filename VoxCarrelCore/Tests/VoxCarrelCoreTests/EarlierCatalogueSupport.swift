@@ -14,7 +14,9 @@ private let genreColumns: Set<String> = ["genre", "genreSource", "genres", "genr
 
 /// The column v21 added to the table of series links, for whose list a link holds.
 /// Left out of the comparison of that table alone; WL1 and WL2 test it.
-private let seriesLinkColumns: Set<String> = ["source"]
+private let seriesLinkColumns: Set<String> = ["source", "origin", "fellFrom"]
+/// The column v32 adds to a series' entries.
+private let seriesEntryColumns: Set<String> = ["isbns"]
 
 /// A table's rows in row order, the book table's genre columns left out.
 func earlierRows(_ db: Database, of table: String) throws -> [EarlierRow] {
@@ -22,6 +24,7 @@ func earlierRows(_ db: Database, of table: String) throws -> [EarlierRow] {
         var values: EarlierRow = [:]
         for (column, value) in row where !genreColumns.contains(column) {
             if table == "seriesLink", seriesLinkColumns.contains(column) { continue }
+            if table == "seriesEntry", seriesEntryColumns.contains(column) { continue }
             values[column] = value
         }
         return values
@@ -30,7 +33,8 @@ func earlierRows(_ db: Database, of table: String) throws -> [EarlierRow] {
 
 /// The tables whose definitions must read the same before and after, as an SQL list:
 /// every one but the book table, whose genre columns v12 changes, and the file table,
-/// to which v13 adds a column, and the table of series links, to which v21 adds one.
+/// to which v13 adds a column, and the tables of series links and their entries, to
+/// which v21 and v32 add columns.
 func earlierSchemaTables(_ tables: [String]) -> String {
-    tables.filter { $0 != "book" && $0 != "bookFile" && $0 != "seriesLink" }.map { "'\($0)'" }.joined(separator: ",")
+    tables.filter { $0 != "book" && $0 != "bookFile" && $0 != "seriesLink" && $0 != "seriesEntry" }.map { "'\($0)'" }.joined(separator: ",")
 }

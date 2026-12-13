@@ -43,167 +43,171 @@ extension AppModel {
             hasEdits: !editedBookIds.isDisjoint(with: shown.bookIds), showsHidden: showsHiddenMissing)
         // FL12: using Audible's numbers is a save, which the library refuses for now.
         if layoutChangeIsUnresolved { header.canUseAudibleNumbers = false }
-        // With Audible off, Check Series itself asks Wikidata: there is no choice to offer.
-        header.canCheckWikidata = isQuietForSeries && audibleIsOn && asksWikidataForSeries
+        // With one source that may be asked, Check Series asks it: there is no choice to
+        // offer, unless the list is another source's, which may no longer be asked.
+        let allowed = seriesSourcesAllowed
+        let current = shown.completeness?.link.source
+        if isQuietForSeries, allowed.count > 1 || (current != nil && !allowed.isEmpty && allowed != [current]) {
+            header.sourceChoices = allowed.map { SeriesSourceChoice(id: $0, isCurrent: $0 == current) }
+        }
         return header
     }
 
-    /// SV3: the series to choose between, Audible's or Wikidata's; not nil while the
-    /// owner is being asked.
+    /// SV3: the series to choose between, all of one source; not nil while the owner is
+    /// being asked.
     public var seriesChoices: [SeriesChoice]? {
-        guard let asked = seriesChoice else { return nil }
-        return asked.wikidata.isEmpty ? asked.found.map(SeriesRows.choice) : asked.wikidata.map(SeriesRows.choice)
+        seriesChoice?.candidates.map(SeriesRows.choice)
     }
 
     /// What is said above the choices: whose series they are.
     public var seriesChoiceExplanation: String {
-        seriesChoice?.wikidata.isEmpty == false
-            ? "Wikidata has more than one series this could be. Choose the one to compare your books with."
-            : "Audible lists these books in more than one series. Choose the one to compare your books with."
+        guard let source = seriesChoice?.candidates.first?.source, source != .audible else {
+            return "Audible lists these books in more than one series. Choose the one to compare your books with."
+        }
+        return "\(source.title) has more than one series this could be. Choose the one to compare your books with."
     }
 
     // MARK: SV2–SV4 Checking
 
     static let checkingSeriesLabel = "Checking the series…"
-    static let noSeriesListed = "Audible does not list a series for these books."
 
-    /// SV2: asks Audible which series the books of the series shown are in: up to five
-    /// of them, one after another, until the answers agree. SV3: when one series holds
-    /// the most of them its list is fetched and stored at once (SV4); otherwise
-    /// `seriesChoices` offers every series found, and nothing more is asked until one
-    /// is chosen.
+    /// The sources that may be asked for a series' list, in the order they are asked:
+    /// Audible while it is on as a lookup source, Hardcover while the owner's account
+    /// is linked, Wikidata while its switch is on.
+    var seriesSourcesAllowed: [SeriesSource] {
+        var allowed: [SeriesSource] = []
+        if lookupSources.contains(.audible) { allowed.append(.audible) }
+        if isHardcoverConnected { allowed.append(.hardcover) }
+        if asksWikidataForSeries { allowed.append(.wikidata) }
+        return allowed
+    }
+
+    /// The source itself, to ask.
+    private func seriesSource(_ source: SeriesSource, with worker: LibraryWorker) -> any SeriesListSource {
+        switch source {
+        case .audible: AudibleSeriesSource(worker: worker)
+        case .wikidata: WikidataSeriesSource(worker: worker)
+        case .hardcover:
+            LinkedHardcoverSeriesSource(transport: audibleTransport) { [weak self] in
+                guard let self else { throw HardcoverError.signedOut }
+                return try await self.hardcoverSessionForUse()
+            }
+        }
+    }
+
+    /// SV2: asks for a list of the series shown, of each source that may be asked, in
+    /// order, until one has it. Audible is asked which series the books are in: up to
+    /// five of them, one after another, until the answers agree. A source that does
+    /// not answer, or has no list of the series, is passed over and the next is asked;
+    /// the header then says whose list it is and why (`SeriesHeader.fallbackNote`).
+    ///
+    /// A series that has a list is checked again against that list's own source and no
+    /// other, unless the list was itself a second choice: then every source is asked
+    /// from the first, so that the series returns to it once it answers again.
+    ///
+    /// SV3: when a source has one series it could be, that list is stored at once
+    /// (SV4); when several, `seriesChoices` offers them, and nothing more is asked
+    /// until one is chosen.
     ///
     /// An operation: `busyLabel` says "Checking the series…", and nothing happens while
-    /// another runs. Does nothing unless `seriesHeader.canCheck`: nothing is ever sent
-    /// while Audible is off. When Audible cannot be reached `alert` says so, as a
-    /// lookup does, and what is stored stays as it was.
+    /// another runs. Does nothing unless `seriesHeader.canCheck`. A source that is off
+    /// is sent nothing. When no source gives a list `alert` names each that was asked,
+    /// and what is stored stays as it was.
     public func checkSeries() async {
-        guard seriesHeader?.canCheck == true, let name = selectedSeriesName,
-              let worker = await begin(Self.checkingSeriesLabel)
-        else { return }
+        guard seriesHeader?.canCheck == true else { return }
+        await checkSeries(chosenByHand: nil)
+    }
+
+    /// Asks one source, and no other, for its list of the series shown, and keeps it in
+    /// place of any the series had. The list is then the owner's choice: it is kept
+    /// whatever of the library's books it holds, and checked again against this source.
+    /// When the source has no list, what is stored stays as it was. Does nothing unless
+    /// the source is one of `seriesHeader.sourceChoices`.
+    public func checkSeries(on source: SeriesSource) async {
+        guard seriesHeader?.sourceChoices.contains(where: { $0.id == source }) == true else { return }
+        await checkSeries(chosenByHand: source)
+    }
+
+    private func checkSeries(chosenByHand: SeriesSource?) async {
+        guard let name = selectedSeriesName else { return }
+        let stored = shownSeries?.name == name ? shownSeries?.completeness?.link : nil
+        guard let worker = await begin(Self.checkingSeriesLabel) else { return }
         do {
-            // With Audible off, Wikidata is the one that is asked.
-            guard lookupSources.contains(.audible) else {
-                try await checkOnWikidata(name, with: worker)
+            let plan = SeriesCheck.plan(stored: stored, allowed: seriesSourcesAllowed, chosenByHand: chosenByHand)
+            let sources = plan.sources.map { seriesSource($0, with: worker) }
+            guard !sources.isEmpty else {
+                // The list's own source may not be asked just now, and no other is asked in its place.
+                alert = Self.sourceIsOff(stored?.source ?? chosenByHand)
                 await finish()
                 return
             }
-            var answers: [SeriesAnswer] = []
-            for book in SeriesRows.booksToAsk(try await worker.seriesCheckBooks(named: name)) {
-                let refs = try await worker.audibleSeries(ofBookWithASIN: book.asin, title: book.title, author: book.author)
-                answers.append(SeriesAnswer(refs: refs))
-                if SeriesRows.agree(answers) { break }
+            let books = try await worker.seriesCheckBooks(named: name)
+            let library = try await worker.librarySeriesBooks(named: name)
+            let query = SeriesRows.query(named: name, asking: SeriesRows.booksToAsk(books), of: books)
+            let outcome = try await SeriesCheck.run(sources, query: query, origin: plan.origin) { list in
+                SeriesCheck.holds(list, anyOf: library)
             }
-            let found = SeriesRows.tally(answers)
-            if found.isEmpty {
-                // Audible has no list: Wikidata is asked, when it may be.
-                if asksWikidataForSeries {
-                    try await checkOnWikidata(name, with: worker, sayingIfNone: Self.noSeriesListedAnywhere)
-                } else {
-                    alert = Self.noSeriesListed
-                }
-            } else if let series = SeriesRows.clearChoice(found) {
-                try await fetchList(of: series, forSeries: name, with: worker)
-            } else {
+            switch outcome {
+            case .keep(let list, let origin, let fellFrom):
+                try await keep(list, forSeries: name, origin: origin, fellFrom: fellFrom, with: worker)
+            case .choose(let candidates, let passed):
                 // SV3: nothing has changed, so there is nothing to read again.
-                seriesChoice = PendingSeriesChoice(name: name, found: found)
+                seriesChoice = PendingSeriesChoice(name: name, candidates: candidates, passed: passed, origin: plan.origin)
                 busyLabel = nil
                 return
+            case .nothing(let passed):
+                alert = SeriesCheck.alert(passed: passed, hadList: stored != nil)
             }
+        } catch is CancellationError {
+            // Stopped: nothing was kept, and there is nothing to say.
         } catch {
-            showSeriesFailure(error)
+            show(error)
         }
         await finish()
     }
 
-    static let noSeriesOnWikidata = "Wikidata does not list a series for these books."
-    static let noSeriesListedAnywhere = "Neither Audible nor Wikidata lists a series for these books."
-    static let wikidataNotReached = "Wikidata could not be reached. Check your internet connection."
-    static let wikidataBusy = "Wikidata did not answer. Try again in a little while."
-
-    /// Asks Wikidata for its list of the series shown and keeps it in place of any the
-    /// series had, Audible's included. Does nothing unless `seriesHeader.canCheckWikidata`.
-    public func checkSeriesOnWikidata() async {
-        guard seriesHeader?.canCheckWikidata == true, let name = selectedSeriesName,
-              let worker = await begin(Self.checkingSeriesLabel)
-        else { return }
-        do {
-            try await checkOnWikidata(name, with: worker)
-        } catch {
-            showSeriesFailure(error)
+    /// What is said when a series' list is of a source that may not be asked.
+    static func sourceIsOff(_ source: SeriesSource?) -> String {
+        switch source {
+        case .wikidata: "This list is Wikidata's. Turn on Wikidata under Series in Settings to check it again."
+        case .hardcover: "This list is Hardcover's. Link Hardcover in Settings to check it again."
+        case .audible, nil: noAudibleReason
         }
-        await finish()
     }
 
-    /// Asks Wikidata for the series by the library's name for it, and failing that as
-    /// the series of one of its books, and stores the list of the one that has a book
-    /// by the series' own author, or of the only one there is. Part of an operation
-    /// that is already running. When Wikidata has none, `alert` says so.
-    private func checkOnWikidata(_ name: String, with worker: LibraryWorker, sayingIfNone: String? = nil) async throws {
-        guard asksWikidataForSeries else { return }
-        let books = try await worker.seriesCheckBooks(named: name)
-        let book = SeriesRows.booksToAsk(books).first
-        let found: [WikidataSeries]
-        do {
-            found = try await worker.wikidataSeries(named: name, bookTitle: book?.title, author: book?.author)
-        } catch let error as LookupError {
-            alert = error == .notReachable ? Self.wikidataNotReached : Self.wikidataBusy
-            return
-        }
-        let author = WikidataSeriesProvider.key(book?.author ?? "")
-        let byAuthor = found.filter { series in
-            !author.isEmpty && series.books.contains { $0.authors.contains { WikidataSeriesProvider.key($0) == author } }
-        }
-        // One by the series' own author, or the only one there is: no question to ask.
-        let sure = byAuthor.count == 1 ? byAuthor.first : (found.count == 1 ? found.first : nil)
-        guard let series = sure else {
-            if found.isEmpty {
-                alert = sayingIfNone ?? Self.noSeriesOnWikidata
-            } else {
-                // Several it could be: the owner says which. Nothing is kept until then.
-                let among = byAuthor.isEmpty ? found : byAuthor
-                seriesChoice = PendingSeriesChoice(
-                    name: name, found: [], wikidata: SeriesRows.wikidataChoices(among, titles: books.map(\.title)))
-            }
-            return
-        }
-        try await worker.saveSeriesList(series, forSeries: name, now: inboxNow())
-        selection = selection.filter { $0 > 0 }
-    }
-
-    /// SV3, SV4: the owner's answer to `seriesChoices`: fetches and stores the list of
-    /// the series with this id, for the library series that was being checked. An id
-    /// that was not offered does nothing.
+    /// SV3, SV4: the owner's answer to `seriesChoices`: stores the list of the series
+    /// with this id, fetching it when it was not read with the choices, for the library
+    /// series that was being checked. An id that was not offered does nothing.
     ///
-    /// When Audible has been turned off as a lookup source since the choice was
-    /// offered, nothing is sent: the choice closes and `alert` says why.
+    /// When the source of the series offered may no longer be asked (turned off, or
+    /// unlinked, since they were offered), nothing is stored and the alert says why.
     public func chooseSeries(_ id: String) async {
-        guard let asked = seriesChoice else { return }
-        // One of Wikidata's: its books were read with the choices, so nothing more is asked.
-        if let chosen = asked.wikidata.first(where: { SeriesRows.choiceId($0.series) == id })?.series {
-            guard let worker = await begin(Self.checkingSeriesLabel) else { return }
+        guard let asked = seriesChoice, let candidate = asked.candidates.first(where: { $0.choiceId == id }) else { return }
+        guard seriesSourcesAllowed.contains(candidate.source) else {
             seriesChoice = nil
-            do {
-                try await worker.saveSeriesList(chosen, forSeries: asked.name, now: inboxNow())
-                selection = selection.filter { $0 > 0 }
-            } catch {
-                showSeriesFailure(error)
-            }
-            await finish()
+            alert = Self.sourceIsOff(candidate.source)
             return
         }
-        guard let series = asked.found.first(where: { SeriesRows.choiceId($0.ref) == id })?.ref else { return }
-        guard lookupSources.contains(.audible) else {
-            seriesChoice = nil
-            alert = Self.noAudibleReason
-            return
-        }
+        let hadList = shownSeries?.name == asked.name && shownSeries?.completeness != nil
         guard let worker = await begin(Self.checkingSeriesLabel) else { return }
         seriesChoice = nil
         do {
-            try await fetchList(of: series, forSeries: asked.name, with: worker)
+            let list: SeriesList?
+            do {
+                list = try await seriesSource(candidate.source, with: worker).list(candidate)
+            } catch is CancellationError {
+                list = nil
+            } catch {
+                list = nil
+                let pass = SeriesPass(source: candidate.source, reason: SeriesCheck.reason(for: error))
+                alert = SeriesCheck.alert(passed: [pass], hadList: hadList)
+            }
+            if let list {
+                let kept = SeriesCheck.kept(after: asked.passed, planned: asked.origin)
+                try await keep(list, forSeries: asked.name, origin: kept.origin, fellFrom: kept.fellFrom, with: worker)
+            }
         } catch {
-            showSeriesFailure(error)
+            show(error)
         }
         await finish()
     }
@@ -213,24 +217,17 @@ extension AppModel {
         seriesChoice = nil
     }
 
-    /// SV4: fetches the series' list and stores it for the library series `name`, in
-    /// place of any it had. Part of an operation that is already running.
-    private func fetchList(of series: AudibleSeriesRef, forSeries name: String, with worker: LibraryWorker) async throws {
-        let list = try await worker.audibleSeriesList(series)
+    /// SV4: stores the list for the library series `name`, in place of any it had.
+    /// Part of an operation that is already running.
+    private func keep(
+        _ list: SeriesList, forSeries name: String, origin: SeriesLinkOrigin, fellFrom: SeriesPass?,
+        with worker: LibraryWorker
+    ) async throws {
         // Dated by the model's clock, which a test moves by hand.
-        try await worker.saveSeriesList(list, forSeries: name, now: inboxNow())
+        try await worker.saveSeriesList(list, forSeries: name, now: inboxNow(), origin: origin, fellFrom: fellFrom)
         // The stored entries have new ids: a missing row that was selected is let go,
         // so that nothing stays selected under an id that may now be another entry's.
         selection = selection.filter { $0 > 0 }
-    }
-
-    /// SV4: Audible did not answer: said as a lookup says it. Anything else as it is.
-    private func showSeriesFailure(_ error: Error) {
-        if let error = error as? LookupError {
-            alert = UserMessage.text(for: error, source: .audible)
-        } else {
-            show(error)
-        }
     }
 
     // MARK: SV10 Audible's numbers
@@ -342,9 +339,10 @@ extension AppModel {
     }
 
     private func addAsAudibleBook(_ entry: MissingEntry, link: SeriesLink) async {
-        guard link.source == .audible, isQuietForSeries, let worker = await begin("Adding book…") else { return }
+        guard link.source == .audible, let store = link.store, isQuietForSeries, let worker = await begin("Adding book…")
+        else { return }
         let metadata = SeriesRows.metadata(for: entry.entry, link: link)
-        let copy = ExternalCopy(kind: .audible, form: .audio, store: link.store.rawValue, itemId: metadata.asin)
+        let copy = ExternalCopy(kind: .audible, form: .audio, store: store.rawValue, itemId: metadata.asin)
         var outcome: ExternalBookOutcome?
         do {
             outcome = try await worker.addExternalBook(metadata: metadata, cover: nil, copy: copy)
@@ -374,14 +372,21 @@ extension AppModel {
         let book = entry.entry.preferred
         if link.source == .wikidata {
             // The book's own page there: its id is Wikidata's.
-            if WikidataSeriesProvider.isId(book.asin), let page = URL(string: "https://www.wikidata.org/wiki/" + book.asin) {
+            if WikidataSeriesProvider.isId(book.id), let page = URL(string: "https://www.wikidata.org/wiki/" + book.id) {
                 opener.openWeb(page)
             }
             return
         }
+        if link.source == .hardcover {
+            // The book's own page there: its id is Hardcover's name for the book in an address.
+            if let page = SeriesRows.hardcoverPage(forBook: book.id) { opener.openWeb(page) }
+            return
+        }
+        // Only an Audible list has a store to show the book in.
+        guard let store = link.store else { return }
         opener.openWeb(
-            link.store.webAddress(
-                asin: book.asin, title: book.title, author: book.authors.lazy.compactMap(\.trimmedOrNil).first ?? ""))
+            store.webAddress(
+                asin: book.id, title: book.title, author: book.authors.lazy.compactMap(\.trimmedOrNil).first ?? ""))
     }
 
     /// SV8: hides the one selected missing book, or shows it again: a hidden entry is

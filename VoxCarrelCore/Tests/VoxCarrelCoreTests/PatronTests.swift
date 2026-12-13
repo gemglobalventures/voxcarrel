@@ -57,6 +57,29 @@ import VoxCarrelFixtures
         #expect(try store.patrons().count == 1)
     }
 
+    /// A library opened by a test build of series sources, which numbered its change v31
+    /// too, has v31 done and no people: they are made when it is next opened.
+    @Test func aLibraryWhoseV31WasSeriesSourcesGetsItsPeople() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            let store = try LibraryStore(libraryRoot: root)
+            let hadOrigins = try store.dbQueue.write { db in
+                try db.execute(sql: "DROP TABLE patronMark; DROP TABLE patron; DELETE FROM grdb_migrations WHERE identifier = 'v32';")
+                return try db.columns(in: "seriesLink").contains { $0.name == "origin" }
+            }
+            #expect(hadOrigins)
+        }
+        let store = try LibraryStore(libraryRoot: root)
+        let people = try store.patrons()
+        #expect(people.count == 1 && people.first?.isOwner == true)
+        let (hasMarks, origins) = try store.dbQueue.read { db in
+            (try db.tableExists("patronMark"), try db.columns(in: "seriesLink").filter { $0.name == "origin" }.count)
+        }
+        #expect(hasMarks && origins == 1)
+    }
+
     @Test func peopleAreListedOwnerFirstThenByName() throws {
         let f = try F()
         try f.store.addPatron(named: "Zed")

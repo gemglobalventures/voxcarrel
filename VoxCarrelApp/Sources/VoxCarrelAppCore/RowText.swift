@@ -290,7 +290,7 @@ extension BookRow {
         return hasFiles ? "Also on \(places)" : "On \(places), not on this Mac"
     }
 
-    /// Plan 9: the word on the row of a book that is on Audible's list of the series
+    /// Plan 9: the word on the row of a book that is on a source's list of the series
     /// and not in the library; nil for a book of the library.
     public var missingLabel: String? {
         isMissing ? "Missing" : nil
@@ -298,7 +298,7 @@ extension BookRow {
 
     /// Plan 9: what that word means, in full; nil for a book of the library.
     public var missingText: String? {
-        isMissing ? "On Audible's list, not in your library" : nil
+        isMissing ? "On \(missingListOwner ?? "Audible")'s list, not in your library" : nil
     }
 
     /// Plan 9: the day the book was added, for the list's Added column; nil for a book

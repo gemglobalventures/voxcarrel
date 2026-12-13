@@ -136,8 +136,8 @@ extension LibraryService {
         let books = try librarySeriesBooks(named: name)
         let outside = SeriesMatch.match(stored.entries.map(\.entry), with: books).owned.filter { !offered.contains($0.bookId) }
         return outside.compactMap { owned in
-            let key = owned.entry.asins.map(SeriesMatch.tidyASIN)
-            guard let row = stored.entries.first(where: { $0.entry.asins.map(SeriesMatch.tidyASIN) == key }), let id = row.id,
+            let key = owned.entry.ids.map(SeriesMatch.tidyASIN)
+            guard let row = stored.entries.first(where: { $0.entry.ids.map(SeriesMatch.tidyASIN) == key }), let id = row.id,
                   !row.isHidden
             else { return nil }
             return (MissingEntry(id: id, entry: owned.entry, isHidden: false), owned.entry.sort)

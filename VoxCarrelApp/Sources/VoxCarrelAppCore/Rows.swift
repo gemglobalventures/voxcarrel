@@ -99,6 +99,8 @@ public struct BookRow: Identifiable, Equatable, Sendable {
     /// Audible's list of the series shown has and the library lacks. Such a row has a
     /// negative id, which is no book's, and no files, cover or copies.
     public var missing: MissingEntry?
+    /// For such a row, whose list the book is on: "Audible", "Hardcover", "Wikidata".
+    public var missingListOwner: String?
     /// For a book of a series that has been checked against Audible, how the book
     /// stands with Audible's list when that is worth saying: "Audible: #7" when Audible
     /// numbers it differently, "Not on Audible's list" when the list does not have it.

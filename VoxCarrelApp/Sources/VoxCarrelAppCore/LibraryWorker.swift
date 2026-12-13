@@ -1435,9 +1435,23 @@ public actor LibraryWorker {
     public func seriesCheckBooks(named name: String) throws -> [SeriesCheckBook] {
         try BookScope.visible { try service.librarySeriesBooks(named: name) }.map { book in
             let author = try store.book(id: book.id)?.authors.lazy.compactMap(\.trimmedOrNil).first
-            return SeriesCheckBook(
+            var asked = SeriesCheckBook(
                 id: book.id, title: book.title, author: author, number: book.number, asin: book.asins.first)
+            asked.isbn = book.isbn
+            return asked
         }
+    }
+
+    /// The library's books of a series, as a list's entries are matched with them.
+    /// Hidden books are left out, as they are of what is asked about.
+    public func librarySeriesBooks(named name: String) throws -> [LibrarySeriesBook] {
+        try BookScope.visible { try service.librarySeriesBooks(named: name) }
+    }
+
+    public func saveSeriesList(
+        _ list: SeriesList, forSeries name: String, now: Date, origin: SeriesLinkOrigin, fellFrom: SeriesPass?
+    ) throws {
+        try service.saveSeriesList(list, forSeries: name, now: now, origin: origin, fellFrom: fellFrom)
     }
 
     public func saveSeriesList(_ series: WikidataSeries, forSeries name: String, now: Date) throws {
