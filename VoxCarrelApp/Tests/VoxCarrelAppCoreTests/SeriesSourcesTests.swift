@@ -138,4 +138,12 @@ private let seriesName = "Tidewater Chronicles"
         h.lookup.catalogue.setWikidata(search: #"{"search":[]}"#, books: Self.answer([]))
         #expect(try await WikidataSeriesSource(worker: worker).find(query) == .none)
     }
+
+    // A source that knows books by ISBN is told the ISBN of each book asked about.
+    @Test func aQueryCarriesEachBooksISBN() {
+        var book = SeriesCheckBook(id: 1, title: "Salt Road", author: "Ines Calloway", number: "1", asin: nil)
+        book.isbn = "9781641292979"
+        let query = SeriesRows.query(named: "Tidewater", asking: [book], of: [book])
+        #expect(query.books == [SeriesQueryBook(title: "Salt Road", author: "Ines Calloway", asin: nil, isbn: "9781641292979")])
+    }
 }

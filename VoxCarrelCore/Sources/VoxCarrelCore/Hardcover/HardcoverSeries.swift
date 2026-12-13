@@ -16,9 +16,10 @@ public struct HardcoverSeriesSource: SeriesListSource {
 
     /// The most series of one name that are looked into.
     static let mostNamesakes = 4
-    static let pageSize = 500
+    /// As the library is read from Hardcover: a size it is known to give whole.
+    static let pageSize = 100
     /// More pages than any series has: a stop for an answer that never ends.
-    static let mostPages = 4
+    static let mostPages = 20
 
     /// Hardcover's own search, which forgives case and small slips.
     static let searchQuery = """

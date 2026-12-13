@@ -226,6 +226,7 @@ extension LibraryService {
             id: nil, seriesKey: name, seriesName: name, audibleSeriesId: list.id,
             audibleSeriesTitle: list.title, store: storeName, checkedAt: now, source: list.source.rawValue,
             origin: origin.rawValue, fellFrom: origin == .fallback ? fellFrom?.stored : nil)
+        let idsNow = Set(entries.flatMap(\.ids).map(SeriesMatch.tidyASIN))
         try store.replaceSeriesList(link: link, entries: entries.map(SeriesEntryRecord.init)) { was, before, now in
             let sameSeries = was.store == link.store && was.source == link.source
                 && SeriesMatch.tidyASIN(was.audibleSeriesId) == SeriesMatch.tidyASIN(link.audibleSeriesId)
@@ -233,7 +234,11 @@ extension LibraryService {
             // into one entry a number: in any other, two books may share one.
             if sameSeries, list.folds, SeriesMatch.sameNumber(before.number, now.number) { return true }
             guard let was = before.asins.first, let isNow = now.asins.first else { return false }
-            return SeriesMatch.tidyASIN(was) == SeriesMatch.tidyASIN(isNow)
+            if SeriesMatch.tidyASIN(was) == SeriesMatch.tidyASIN(isNow) { return true }
+            // Hardcover's list has one work at a place, and may come to know the work
+            // by another copy of it: the place then says which it was.
+            return sameSeries && list.source == .hardcover && !idsNow.contains(SeriesMatch.tidyASIN(was))
+                && before.number != nil && SeriesMatch.sameNumber(before.number, now.number)
         }
     }
 

@@ -103,7 +103,7 @@ extension SeriesRows {
     /// ask, and the titles of every book the library has of it.
     static func query(named name: String, asking books: [SeriesCheckBook], of all: [SeriesCheckBook]) -> SeriesQuery {
         SeriesQuery(
-            name: name, books: books.map { SeriesQueryBook(title: $0.title, author: $0.author, asin: $0.asin) },
+            name: name, books: books.map { SeriesQueryBook(title: $0.title, author: $0.author, asin: $0.asin, isbn: $0.isbn) },
             titles: all.map(\.title))
     }
 }

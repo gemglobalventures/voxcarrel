@@ -110,6 +110,26 @@ import Testing
         #expect(sent.variables["series"] as? Int == 6427)
     }
 
+    // Of two copies of a work at one place, the one most read is kept, whichever comes first.
+    @Test func HS_ofTwoAtOnePlaceTheMostReadIsKept() async throws {
+        let hardcover = FakeHardcover()
+        hardcover.answer(Self.books([(1, "Salt Road (German)", 2), (1, "Salt Road", 300), (2, "The Drowned Bell", 40), (2, "Drowned Bell, The", 3)]))
+        let candidate = SeriesCandidate(source: .hardcover, id: "12", title: "Tidewater")
+        #expect(try await source(hardcover).list(candidate).editions.map(\.title) == ["Salt Road", "The Drowned Bell"])
+    }
+
+    // A long series comes a page at a time: each page is asked for until one is short.
+    @Test func HS_aLongSeriesIsReadPageByPage() async throws {
+        let hardcover = FakeHardcover()
+        hardcover.answer(Self.books((1...100).map { (Double($0), "Book \($0)", 5) }))
+        hardcover.answer(Self.books((101...130).map { (Double($0), "Book \($0)", 5) }))
+        let candidate = SeriesCandidate(source: .hardcover, id: "12", title: "Tidewater")
+        let list = try await source(hardcover).list(candidate)
+        #expect(list.editions.count == 130 && list.editions.last?.number == "130")
+        #expect(hardcover.asked.map { Self.sent($0).variables["offset"] as? Int } == [0, 100])
+        #expect(hardcover.asked.map { Self.sent($0).variables["limit"] as? Int } == [100, 100])
+    }
+
     @Test func HS_anEntryCarriesItsSlugAndISBN() async throws {
         let first = try #require(try await sloughHouse().list.editions.first)
         #expect(first.id == "slow-horses" && first.title == "Slow Horses" && first.authors == ["Mick Herron"])

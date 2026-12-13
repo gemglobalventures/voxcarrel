@@ -137,4 +137,28 @@ import VoxCarrelFixtures
         #expect(state.missing.filter(\.isHidden).map(\.entry.preferred.id) == ["Q202"])
         #expect(state.missing.filter { !$0.isHidden }.map(\.entry.preferred.id) == ["Q203"])
     }
+
+    // WL6: Hardcover may come to know a work by another copy of it. A book that was
+    // hidden stays hidden when the book at its place has a new id and the old is gone.
+    @Test func WL6_aHiddenBookStaysHiddenWhenItsPlaceHasANewId() throws {
+        let f = try F()
+        _ = try imported(f, "Salt Road", number: "1")
+        func list(_ second: String) -> SeriesList {
+            SeriesList(source: .hardcover, id: "12", title: "Tidewater", store: nil, editions: [
+                SeriesEdition(id: "salt-road", title: "Salt Road", number: "1", sort: 1),
+                SeriesEdition(id: second, title: "The Drowned Bell", number: "2", sort: 2),
+                SeriesEdition(id: "harbour-of-glass", title: "Harbour of Glass", number: "3", sort: 3),
+            ], folds: false)
+        }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        try f.service.saveSeriesList(list("the-drowned-bell"), forSeries: "Tidewater", now: now, origin: .first, fellFrom: nil)
+        var state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))
+        let bell = try #require(state.missing.first { $0.entry.preferred.id == "the-drowned-bell" })
+        try f.service.setMissingEntry(id: bell.id, hidden: true)
+
+        try f.service.saveSeriesList(list("the-drowned-bell-2019"), forSeries: "Tidewater", now: now, origin: .first, fellFrom: nil)
+        state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))
+        #expect(state.missing.filter(\.isHidden).map(\.entry.preferred.id) == ["the-drowned-bell-2019"])
+        #expect(state.missing.filter { !$0.isHidden }.map(\.entry.preferred.id) == ["harbour-of-glass"])
+    }
 }

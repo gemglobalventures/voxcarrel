@@ -179,8 +179,8 @@ extension AppModel {
     /// with this id, fetching it when it was not read with the choices, for the library
     /// series that was being checked. An id that was not offered does nothing.
     ///
-    /// When Audible has been turned off as a lookup source since its series were
-    /// offered, nothing is sent: the choice closes and `alert` says why.
+    /// When the source of the series offered may no longer be asked (turned off, or
+    /// unlinked, since they were offered), nothing is stored and the alert says why.
     public func chooseSeries(_ id: String) async {
         guard let asked = seriesChoice, let candidate = asked.candidates.first(where: { $0.choiceId == id }) else { return }
         guard seriesSourcesAllowed.contains(candidate.source) else {

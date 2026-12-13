@@ -1409,8 +1409,10 @@ public actor LibraryWorker {
     public func seriesCheckBooks(named name: String) throws -> [SeriesCheckBook] {
         try BookScope.visible { try service.librarySeriesBooks(named: name) }.map { book in
             let author = try store.book(id: book.id)?.authors.lazy.compactMap(\.trimmedOrNil).first
-            return SeriesCheckBook(
+            var asked = SeriesCheckBook(
                 id: book.id, title: book.title, author: author, number: book.number, asin: book.asins.first)
+            asked.isbn = book.isbn
+            return asked
         }
     }
 

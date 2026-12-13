@@ -127,6 +127,8 @@ public struct SeriesCheckBook: Equatable, Sendable {
     public var number: String?
     /// Its Audible ID, when it has one: its own ASIN, or that of an Audible copy.
     public var asin: String?
+    /// Its ISBN, as the owner has it; nil when it has none.
+    public var isbn: String?
 
     public init(id: Int64, title: String, author: String?, number: String?, asin: String?) {
         self.id = id
