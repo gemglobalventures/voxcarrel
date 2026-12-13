@@ -372,6 +372,11 @@ extension AppModel {
             }
             return
         }
+        if link.source == .hardcover {
+            // The book's own page there: its id is Hardcover's name for the book in an address.
+            if let page = SeriesRows.hardcoverPage(forBook: book.id) { opener.openWeb(page) }
+            return
+        }
         // Only an Audible list has a store to show the book in.
         guard let store = link.store else { return }
         opener.openWeb(

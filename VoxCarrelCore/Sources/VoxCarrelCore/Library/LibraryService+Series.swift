@@ -176,7 +176,8 @@ extension LibraryService {
             var seen: Set<String> = []
             let own = [book.asin] + book.externalCopies.filter { $0.kind == .audible }.map(\.itemId)
             let asins = own.compactMap { $0?.nonBlank }.filter { seen.insert(SeriesMatch.tidyASIN($0)).inserted }
-            return LibrarySeriesBook(id: id, title: book.title, number: book.seriesNumber?.nonBlank, asins: asins)
+            return LibrarySeriesBook(
+                id: id, title: book.title, number: book.seriesNumber?.nonBlank, asins: asins, isbn: book.isbn?.nonBlank)
         }
         return books.sorted { $0.id < $1.id }
     }

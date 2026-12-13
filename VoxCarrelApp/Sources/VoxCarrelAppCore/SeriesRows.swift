@@ -237,9 +237,19 @@ enum SeriesRows {
     static func row(for missing: MissingEntry, link: SeriesLink) -> BookRow {
         // Dated when the list was checked: the same every time the row is made.
         let book = Book(metadata: metadata(for: missing.entry, link: link), dateAdded: link.checkedAt)
-        return BookRow(
+        var row = BookRow(
             id: rowId(forEntry: missing.id), book: book, hasAudio: false, hasEbook: false, formats: [], coverURL: nil,
             hasWriteProblem: false, hasFiles: false, missing: missing)
+        row.missingListOwner = link.source.title
+        return row
+    }
+
+    /// A book's page at Hardcover, from Hardcover's name for it in an address: lower
+    /// case letters, digits and hyphens. Nil for anything else, which is no such name.
+    static func hardcoverPage(forBook slug: String) -> URL? {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
+        guard !slug.isEmpty, slug.count < 200, slug.allSatisfy(allowed.contains) else { return nil }
+        return URL(string: "https://hardcover.app/books/" + slug)
     }
 
     /// One row for each missing entry that is not hidden, and for the hidden ones too

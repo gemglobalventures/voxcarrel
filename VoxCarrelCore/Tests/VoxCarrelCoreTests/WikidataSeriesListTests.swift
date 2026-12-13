@@ -91,4 +91,28 @@ import VoxCarrelFixtures
         #expect(state.ownedCount == 1 && state.totalCount == 4)
         #expect(Set(state.missing.map(\.entry.preferred.id)) == ["Q202", "Q203", "Q205"])
     }
+
+    // WL4: a list that knows its books by ISBN finds the library's book by its own
+    // ISBN, whatever the two call it; the ISBN is kept with the stored entry.
+    @Test func WL4_aBookIsMatchedToAListByItsISBN() throws {
+        let f = try F()
+        var tags = BookMetadata(title: "Tom Clancy Oath of Office", authors: ["Marc Cameron"])
+        tags.series = "Tidewater"
+        tags.isbn = "978-0-7352-1595-5"
+        let file = try f.makeM4B("Oath.m4b", tags: tags)
+        let id = try f.importedId(try f.service.importItems([ImportItem(candidate: f.candidate([file], tags))]).outcomes[0])
+        #expect(try f.service.librarySeriesBooks(named: "Tidewater").map(\.isbn) == ["978-0-7352-1595-5"])
+
+        let list = SeriesList(
+            source: .hardcover, id: "jack-ryan", title: "Jack Ryan", store: nil,
+            editions: [
+                SeriesEdition(id: "oath-of-office", title: "Oath of Office", number: "19", sort: 19, isbn: "0735215952"),
+                SeriesEdition(id: "code-of-honor", title: "Code of Honor", number: "20", sort: 20, isbn: "9780525541721"),
+            ], folds: false)
+        try f.service.saveSeriesList(list, forSeries: "Tidewater", now: Date(timeIntervalSince1970: 1_800_000_000), origin: .first, fellFrom: nil)
+        let state = try #require(try f.service.seriesCompleteness(forSeries: "Tidewater"))
+        #expect(state.link.source == .hardcover && state.ownedCount == 1 && state.notInList.isEmpty)
+        #expect(state.missing.map(\.entry.preferred.id) == ["code-of-honor"] && state.missing.first?.entry.isbns == ["9780525541721"])
+        _ = id
+    }
 }

@@ -34,12 +34,15 @@ public struct LibrarySeriesBook: Equatable, Sendable {
     public var number: String?
     /// The book's own ASIN and its Audible copies' IDs.
     public var asins: [String]
+    /// The book's ISBN, as the owner has it; nil when it has none.
+    public var isbn: String?
 
-    public init(id: Int64, title: String, number: String?, asins: [String]) {
+    public init(id: Int64, title: String, number: String?, asins: [String], isbn: String? = nil) {
         self.id = id
         self.title = title
         self.number = number
         self.asins = asins
+        self.isbn = isbn
     }
 }
 
@@ -203,8 +206,10 @@ public enum SeriesMatch {
     /// with the book's number whose title is the book's with a subtitle after it, or
     /// the other way round. Nothing cleverer: a wrong match hides a missing book.
     ///
-    /// Matches by ASIN are made first, then by title, then by subtitle and number; of
-    /// two books that could be one entry, the one with the lower id is.
+    /// Matches by ASIN are made first, then by ISBN, then by title, then by subtitle and
+    /// number; of two books that could be one entry, the one with the lower id is. An
+    /// ISBN is the same written with ten digits or thirteen. Audible's entries carry
+    /// none, so a list of Audible's is matched as it always was.
     public static func match(_ entries: [SeriesEntry], with books: [LibrarySeriesBook]) -> SeriesMatchResult {
         let entries = entries.sorted(by: inSeriesOrder)
         let books = books.sorted { $0.id < $1.id }
@@ -222,6 +227,8 @@ public enum SeriesMatch {
         }
 
         let entryASINs = entries.map { Set($0.ids.map(tidyASIN)) }
+        let entryISBNs = entries.map { Set($0.isbns.compactMap(HardcoverMatching.isbn13)) }
+        let bookISBNs = books.map { HardcoverMatching.isbn13($0.isbn) }
         let entryTitles = entries.map { $0.titles.map(Title.init) }
         let bookTitles = books.map { Title($0.title) }
 
@@ -234,6 +241,7 @@ public enum SeriesMatch {
         }
 
         pair { book, entry in books[book].asins.contains { entryASINs[entry].contains(tidyASIN($0)) } }
+        pair { book, entry in bookISBNs[book].map { entryISBNs[entry].contains($0) } ?? false }
         // Of several entries with the book's title, the one with its number.
         pair { sameTitle($0, $1) && numbersAgree($0, $1) }
         pair(sameTitle)

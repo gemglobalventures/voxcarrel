@@ -255,4 +255,48 @@ private let seriesName = "Tidewater Chronicles"
         #expect(stored(h)?.source == .audible && stored(h)?.origin == .chosen)
         #expect(h.model.seriesHeader?.summary == "3 of 5 on Audible's list")
     }
+
+    // MARK: A list that is not Audible's
+
+    /// A demo library showing its series, which has this list from Hardcover: the first
+    /// book under another number, one the library lacks, and not the others.
+    private func withHardcoverList() async throws -> Harness {
+        let h = try await Harness.demo(start: false)
+        let service = LibraryService(store: try h.store())
+        let list = SeriesList(
+            source: .hardcover, id: "tidewater-chronicles", title: seriesName, store: nil,
+            editions: [
+                SeriesEdition(id: "salt-road", title: "Salt Road", number: "7", sort: 7, isbn: "9780735215955"),
+                SeriesEdition(id: "the-glass-tide", title: "The Glass Tide", number: "8", sort: 8, authors: ["Ines Calloway"]),
+            ], folds: false)
+        try service.saveSeriesList(list, forSeries: seriesName, now: Date(timeIntervalSince1970: 1_800_000_000), origin: .first, fellFrom: nil)
+        h.model.audibleStore = .us
+        await h.model.start()
+        h.model.sidebarSelection = .browse(.series, seriesName)
+        await h.model.settle()
+        return h
+    }
+
+    @Test func aHardcoverListIsWordedAsHardcovers() async throws {
+        let h = try await withHardcoverList()
+        let header = try #require(h.model.seriesHeader)
+        #expect(header.summary == "1 of 2 on Hardcover's list" && header.numbersTitle == "Use Hardcover's Numbers")
+        #expect(header.source?.hasPrefix("Tidewater Chronicles · Hardcover · checked ") == true)
+        let salt = try #require(h.model.rows.first { $0.book.title == "Salt Road" })
+        #expect(salt.seriesNote == "Hardcover: #7")
+        let other = try #require(h.model.rows.first { $0.book.title == "The Drowned Bell" })
+        #expect(other.seriesNote == "Not on Hardcover's list")
+    }
+
+    @Test func aBookMissingFromAHardcoverListOpensOnHardcoverAndIsNotAddedAsAnAudibleBook() async throws {
+        let h = try await withHardcoverList()
+        let row = try #require(h.model.rows.first { $0.isMissing && $0.book.title == "The Glass Tide" })
+        #expect(row.missingText == "On Hardcover's list, not in your library")
+        let actions = try #require(h.model.missingActions(for: [row.id]))
+        #expect(!actions.canAdd && actions.canShow && actions.canSetHidden && actions.showTitle == "Show on Hardcover")
+        h.model.showMissingOnAudible(for: [row.id])
+        #expect(h.opener.openedWeb.last?.absoluteString == "https://hardcover.app/books/the-glass-tide")
+        await h.model.addMissingAsAudibleBook(for: [row.id])
+        #expect(h.model.rows.filter(\.isMissing).count == 1)
+    }
 }

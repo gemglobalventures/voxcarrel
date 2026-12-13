@@ -152,7 +152,7 @@ struct SeriesHeaderStrip: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("More to do with Audible's list of this series")
+        .help("More to do with the list of this series")
         .accessibilityLabel("More")
         .accessibilityIdentifier("series.more")
     }

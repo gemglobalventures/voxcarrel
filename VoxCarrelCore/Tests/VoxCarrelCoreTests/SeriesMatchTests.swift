@@ -424,4 +424,61 @@ import Testing
         #expect(SeriesMatch.entries(from: editions, preferring: [], folding: true).count == 2)
         #expect(SeriesMatch.entries(from: editions, preferring: []).count == 2)
     }
+
+    // MARK: By ISBN
+
+    private func entry(_ title: String, number: String, isbns: [String]) -> SeriesEntry {
+        let edition = SeriesEdition(id: "work-" + title, title: title, number: number, sort: Double(number) ?? 0)
+        return SeriesEntry(number: number, sort: edition.sort, preferred: edition, ids: [edition.id], titles: [title], isbns: isbns)
+    }
+
+    // A list from a source that is not Audible knows a book by its ISBN: the same book
+    // under another title is found, whether the ISBN is written with ten digits or thirteen.
+    @Test func SM_isbnMatchesWhenTitlesDoNot() {
+        var book = LibrarySeriesBook(id: 1, title: "Tom Clancy Oath of Office", number: nil, asins: [])
+        book.isbn = "978-0-7352-1595-5"
+        let entries = [entry("Oath of Office", number: "19", isbns: ["0735215952"]), entry("Code of Honor", number: "20", isbns: [])]
+        let result = SeriesMatch.match(entries, with: [book])
+        #expect(result.owned.map(\.bookId) == [1] && result.owned.first?.entry.titles == ["Oath of Office"])
+        #expect(result.missing.map(\.titles) == [["Code of Honor"]] && result.notInList.isEmpty)
+    }
+
+    @Test func SM_aDifferentISBNDoesNotMatch() {
+        var book = LibrarySeriesBook(id: 1, title: "Tom Clancy Oath of Office", number: nil, asins: [])
+        book.isbn = "9780735215955"
+        let result = SeriesMatch.match([entry("Oath of Office", number: "19", isbns: ["9780399176777", "not an isbn"])], with: [book])
+        #expect(result.owned.isEmpty && result.missing.count == 1 && result.notInList == [1])
+    }
+
+    // An ISBN decides before a title does: of two entries with the book's title, the
+    // one with its ISBN is the book's.
+    @Test func SM_anISBNIsTriedBeforeATitle() {
+        var book = LibrarySeriesBook(id: 1, title: "Salt Road", number: nil, asins: [])
+        book.isbn = "9780735215955"
+        let entries = [entry("Salt Road", number: "1", isbns: ["9780399176777"]), entry("Salt Road", number: "7", isbns: ["9780735215955"])]
+        #expect(SeriesMatch.match(entries, with: [book]).owned.map(\.entry.number) == ["7"])
+    }
+
+    // Audible's entries carry no ISBN: a library book that has one is matched exactly as one that has none.
+    @Test func SM_anAudibleListMatchesExactlyAsBefore() {
+        let editions = [
+            SeriesEdition(id: "B000000001", title: "Salt Road", number: "1", sort: 1),
+            SeriesEdition(id: "B000000002", title: "The Drowned Bell: A Tidewater Novel", number: "2", sort: 2),
+            SeriesEdition(id: "B000000003", title: "Harbour of Glass", number: "3", sort: 3),
+        ]
+        let entries = SeriesMatch.entries(from: editions, preferring: [])
+        let books = [
+            LibrarySeriesBook(id: 1, title: "Salt Road", number: "1", asins: []),
+            LibrarySeriesBook(id: 2, title: "The Drowned Bell", number: "2", asins: []),
+            LibrarySeriesBook(id: 3, title: "Something Else", number: "9", asins: ["B000000003"]),
+            LibrarySeriesBook(id: 4, title: "Not Of The Series", number: nil, asins: []),
+        ]
+        let withISBNs = books.map { book -> LibrarySeriesBook in
+            var book = book
+            book.isbn = "978073521595\(book.id)"
+            return book
+        }
+        #expect(SeriesMatch.match(entries, with: withISBNs) == SeriesMatch.match(entries, with: books))
+        #expect(SeriesMatch.match(entries, with: books).owned.count == 3)
+    }
 }
