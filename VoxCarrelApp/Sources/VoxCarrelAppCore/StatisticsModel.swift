@@ -14,6 +14,8 @@ public struct StatisticsRead: Sendable {
     public var comicBookIds: Set<Int64> = []
     /// The names of the formats of each book's files.
     public var formats: [Int64: Set<String>] = [:]
+    /// The people of the library who are not removed, the owner first.
+    public var patrons: [Patron] = []
 
     public init() {}
 }
@@ -40,6 +42,8 @@ public enum StatisticsText {
     public static let putBack = "Put Back"
     /// Heads the figures of what the library holds.
     public static let yourLibrary = "Your Library"
+    /// The last choice of the person picker: the readings of all.
+    public static let everyone = "Everyone"
 
     /// "Nothing read in 2026.", or for all time "Nothing read in this time."
     public static func nothingReadIn(_ year: Int?) -> String {
@@ -86,6 +90,15 @@ public enum StatisticsText {
 /// what the library holds, worked out from one read of the library.
 @MainActor @Observable
 public final class StatisticsModel {
+    /// The people of the library who are not removed, the owner first.
+    public private(set) var patrons: [Patron] = []
+    /// Whose readings the reading figures, the years and the crowded days are of. What the
+    /// library holds does not depend on it.
+    public var who: ReadingsOf = .owner {
+        didSet { if who != oldValue { workYears(); workReading() } }
+    }
+    /// Whether the library has someone besides the owner, so that the page offers a choice of person.
+    public var showsPeople: Bool { patrons.count > 1 }
     /// The years that have a reading with a known date, newest first.
     public private(set) var years: [Int] = []
     /// The year shown; nil for all time. Starts at the newest year with readings.
@@ -121,10 +134,13 @@ public final class StatisticsModel {
         model?.worker.map { "statisticsCrowdedDaysDone.\($0.libraryRoot.path)" }
     }
 
-    /// A day as year-month-day text, so that it does not depend on a time of day.
+    /// A day as year-month-day text, so that it does not depend on a time of day. Another
+    /// person's day is kept apart from the owner's: "p12/2026-3-3".
     private func dayKey(_ day: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: day)
-        return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
+        let text = "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
+        if case .patron(let id) = who { return "p\(id)/\(text)" }
+        return text
     }
 
     public init(model: AppModel) {
@@ -144,6 +160,8 @@ public final class StatisticsModel {
         yearChosen = false
         read = StatisticsRead()
         isLoaded = false
+        patrons = []
+        who = .owner
         years = []
         year = nil
         work()
@@ -169,13 +187,18 @@ public final class StatisticsModel {
             return false
         }
         read = fresh
+        patrons = fresh.patrons
         forgetMarkedSinceDated()
-        years = ReadingFigures.years(in: countedReadings, calendar: calendar)
+        // A person no longer in the library gives way to the owner.
+        if case .patron(let id) = who, !patrons.contains(where: { $0.id == id }) {
+            who = .owner
+        }
         if !yearChosen {
+            years = ReadingFigures.years(in: countedReadings, calendar: calendar)
             yearChosen = true
             year = years.first
-        } else if let year, !years.contains(year) {
-            self.year = years.first
+        } else {
+            workYears()
         }
         isLoaded = true
         work()
@@ -193,6 +216,13 @@ public final class StatisticsModel {
         self.marked = marked.readingIds.isEmpty ? nil : marked
     }
 
+    /// The years of the readings of the person picked; the year shown moves to the newest of
+    /// them when they have none in it.
+    private func workYears() {
+        years = ReadingFigures.years(in: countedReadings, calendar: calendar)
+        if let year, !years.contains(year) { self.year = years.first }
+    }
+
     /// Works everything out again from the read: for when the read is new.
     private func work() {
         library = LibraryFigures.make(
@@ -206,7 +236,12 @@ public final class StatisticsModel {
     private func workReading() {
         reading = ReadingFigures.make(
             year: year, readings: read.readings, books: read.books, audioBookIds: read.audioBookIds,
-            comicBookIds: read.comicBookIds, calendar: calendar)
+            comicBookIds: read.comicBookIds, of: who, calendar: calendar)
+        // A day is crowded for one person: under Everyone none is offered.
+        guard who != .everyone else {
+            crowded = []
+            return
+        }
         let done = doneDays
         crowded = CrowdedDays.find(in: countedReadings, calendar: calendar)
             .filter { !done.contains(dayKey($0.day)) }
@@ -216,9 +251,9 @@ public final class StatisticsModel {
     /// same read.
     var source: StatisticsRead { read }
 
-    /// The readings that count (`ReadingFigures.counted`).
+    /// The readings of the person picked that count (`ReadingFigures.counted`).
     private var countedReadings: [Reading] {
-        ReadingFigures.counted(read.readings, books: read.books, calendar: calendar)
+        ReadingFigures.counted(read.readings, books: read.books, of: who, calendar: calendar)
     }
 
     // MARK: Opening books

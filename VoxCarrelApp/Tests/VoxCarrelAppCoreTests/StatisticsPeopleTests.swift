@@ -1,0 +1,117 @@
+import Foundation
+import Testing
+import VoxCarrelCore
+import VoxCarrelFixtures
+
+@testable import VoxCarrelAppCore
+
+/// The Statistics page for one person, for the owner, or for everyone.
+@MainActor
+@Suite struct StatisticsPeopleTests {
+    private func noon(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+    }
+
+    private func titles(_ h: Harness) -> [String] {
+        h.model.rows.map(\.book.title)
+    }
+
+    /// Gives these books (by title) a reading each on the day, for the person or the owner.
+    @discardableResult
+    private func read(
+        _ h: Harness, _ titles: [String], on day: Date, by patron: Int64? = nil, basis: BookEvent.Basis = .byHand
+    ) throws -> [Int64] {
+        try titles.map { try h.store().addReading(toBook: try h.id($0), on: day, basis: basis, for: patron).id }
+    }
+
+    private func stats(_ h: Harness) async -> StatisticsModel {
+        let stats = h.model.statistics
+        await stats.reload()
+        return stats
+    }
+
+    /// Amy has read two books in 2031 and the owner one; Amy's id.
+    private func amyAndTheOwner(_ h: Harness) throws -> Int64 {
+        let amy = try h.store().addPatron(named: "Amy").id
+        let titles = titles(h)
+        try read(h, [titles[0], titles[1]], on: noon(2031, 3, 1), by: amy)
+        try read(h, [titles[2]], on: noon(2031, 3, 1))
+        return amy
+    }
+
+    @Test func withOnePersonThereIsNoPicker() async throws {
+        let h = try await Harness.demo()
+        let stats = await stats(h)
+        #expect(!stats.showsPeople)
+        #expect(stats.who == .owner)
+    }
+
+    @Test func pickingAPersonShowsTheirFiguresOnly() async throws {
+        let h = try await Harness.demo()
+        let amy = try amyAndTheOwner(h)
+        let stats = await stats(h)
+        #expect(stats.showsPeople)
+        stats.who = .patron(amy)
+        #expect(stats.reading.books == 2)
+        #expect(stats.years.first == 2031)
+        stats.who = .owner
+        #expect(stats.reading.books == 1)
+    }
+
+    @Test func everyoneCountsThemAll() async throws {
+        let h = try await Harness.demo()
+        _ = try amyAndTheOwner(h)
+        let stats = await stats(h)
+        stats.who = .everyone
+        #expect(stats.reading.books == 3)
+    }
+
+    @Test func theLibraryInFiguresDoesNotFollowThePicker() async throws {
+        let h = try await Harness.demo()
+        let amy = try amyAndTheOwner(h)
+        let stats = await stats(h)
+        let before = stats.library
+        stats.who = .patron(amy)
+        #expect(stats.library == before)
+    }
+
+    @Test func aCrowdedDayIsOnePersons() async throws {
+        let h = try await Harness.demo()
+        let amy = try h.store().addPatron(named: "Amy").id
+        try read(h, Array(titles(h).prefix(6)), on: noon(2026, 3, 3), by: amy, basis: .recovered)
+        let stats = await stats(h)
+        #expect(stats.crowded.isEmpty)
+        stats.who = .patron(amy)
+        #expect(stats.crowded.count == 1)
+        stats.who = .everyone
+        #expect(stats.crowded.isEmpty)
+    }
+
+    @Test func markingAmysDayUnknownLeavesTheOwnersDates() async throws {
+        let h = try await Harness.demo()
+        let amy = try h.store().addPatron(named: "Amy").id
+        let day = noon(2026, 3, 3)
+        let titles = titles(h)
+        try read(h, Array(titles.prefix(6)), on: day, by: amy, basis: .recovered)
+        let owners = try read(h, [titles[0]], on: day)
+        let stats = await stats(h)
+        stats.who = .patron(amy)
+        await stats.markUnknown(try #require(stats.crowded.first))
+        let readings = try h.store().allReadings()
+        #expect(readings.first { $0.id == owners[0] }?.finished == day)
+        #expect(readings.filter { $0.patronId == amy }.allSatisfy { $0.finished == nil })
+    }
+
+    @Test func aRemovedPersonGivesWayToTheOwner() async throws {
+        let h = try await Harness.demo()
+        let amy = try amyAndTheOwner(h)
+        let stats = await stats(h)
+        stats.who = .patron(amy)
+        try h.store().removePatron(id: amy)
+        await stats.reload()
+        #expect(stats.who == .owner)
+        #expect(!stats.showsPeople)
+        stats.who = .everyone
+        #expect(stats.reading.books == 3)
+    }
+}

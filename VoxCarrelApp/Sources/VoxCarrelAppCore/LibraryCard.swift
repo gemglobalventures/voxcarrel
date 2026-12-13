@@ -58,7 +58,7 @@ public struct LibraryCardContent: Equatable, Sendable {
     }
 
     public var kind: Kind
-    /// "LIBRARY CARD · 2026" or "LIBRARY CARD · MY LIBRARY".
+    /// "LIBRARY CARD · 2026", "LIBRARY CARD · 2026 · MAYA" or "LIBRARY CARD · MY LIBRARY".
     public var title: String
     /// Up to five.
     public var coverBookIds: [Int64]
@@ -73,19 +73,23 @@ public struct LibraryCardContent: Equatable, Sendable {
 
     /// The key in `Choices.hidden` that leaves out the list of titles.
     public static let titlesKey = "titles"
+    /// The key in `Choices.hidden` that leaves the person's name off the title.
+    public static let nameKey = "name"
     static let coverCount = 5
     static let rowCount = 9
 
     /// The card for one year. Only the readings the figures count are on it
-    /// (`ReadingFigures.counted`): a reading with no known date is on no year's card.
+    /// (`ReadingFigures.counted`), those of `who`: a reading with no known date is on no year's card.
     ///
     /// Its covers are the five highest rated books of the year, and when fewer than five
-    /// are rated, the latest read of the others after them.
+    /// are rated, the latest read of the others after them. Ratings are the owner's, so a
+    /// row shows a book's stars for the owner's reading only. A `name` goes at the end of
+    /// the title unless `nameKey` is hidden.
     public static func year(
         _ year: Int, figures: ReadingFigures, readings: [Reading], books: [Int64: Book],
-        choices: Choices = .init(), calendar: Calendar = .current
+        of who: ReadingsOf = .owner, name: String? = nil, choices: Choices = .init(), calendar: Calendar = .current
     ) -> LibraryCardContent {
-        let counted = ReadingFigures.counted(readings, books: books, calendar: calendar)
+        let counted = ReadingFigures.counted(readings, books: books, of: who, calendar: calendar)
             .compactMap { reading -> (reading: Reading, finished: Date, book: Book)? in
                 guard let finished = reading.finished, let book = books[reading.bookId],
                     calendar.component(.year, from: finished) == year
@@ -108,7 +112,8 @@ public struct LibraryCardContent: Equatable, Sendable {
             rows = counted.prefix(rowCount).map { item in
                 Row(
                     left: dayAndMonth(item.finished, calendar: calendar), middle: item.book.title,
-                    right: item.book.authors.first.map(familyName) ?? "", stars: item.book.rating)
+                    right: item.book.authors.first.map(familyName) ?? "",
+                    stars: item.reading.patronId == nil ? item.book.rating : 0)
             }
             if counted.count > rowCount { more = "and \(counted.count - rowCount) more" }
         }
@@ -125,8 +130,11 @@ public struct LibraryCardContent: Equatable, Sendable {
         let months = figures.byMonth.count == 12 ? figures.byMonth : Array(repeating: 0, count: 12)
         let bars = zip(monthLetters, months).map { Bar(label: $0, value: $1) }
 
+        var title = "LIBRARY CARD · \(year)"
+        if let name, !choices.hidden.contains(nameKey) { title += " · \(name.uppercased())" }
+
         return LibraryCardContent(
-            kind: .year(year), title: "LIBRARY CARD · \(year)", coverBookIds: covers ?? [], rows: rows,
+            kind: .year(year), title: title, coverBookIds: covers ?? [], rows: rows,
             more: more, box: box, bars: bars, stamp: "\(grouped(figures.books)) READ")
     }
 

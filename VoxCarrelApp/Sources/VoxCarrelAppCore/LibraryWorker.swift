@@ -191,6 +191,7 @@ public actor LibraryWorker {
                 for file in try store.allFiles() where file.role != .extra {
                     if let id = file.bookId { read.formats[id, default: []].insert(file.format.rawValue) }
                 }
+                read.patrons = try store.patrons()
                 return read
             }
         }

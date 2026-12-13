@@ -10,6 +10,7 @@ public enum LibraryCardText {
     public static let heading = "Library Card"
     public static let myLibrary = "My Library"
     public static let titlesLabel = "Titles"
+    public static let nameLabel = "Name"
     public static let shuffleTitle = "Shuffle"
     public static let copyTitle = "Copy"
     public static let saveTitle = "Save…"
@@ -18,10 +19,11 @@ public enum LibraryCardText {
     public static let notRead = "VoxCarrel could not read the library for the card. Try again in a moment."
     public static let nothingSent = "The picture is drawn on this Mac. Nothing is sent anywhere."
 
-    /// "VoxCarrel Library Card 2026.png" or "VoxCarrel Library Card.png".
-    public static func fileName(for kind: LibraryCardContent.Kind) -> String {
+    /// "VoxCarrel Library Card 2026.png", "VoxCarrel Library Card 2026 Maya.png" for a
+    /// person's card, or "VoxCarrel Library Card.png".
+    public static func fileName(for kind: LibraryCardContent.Kind, name: String? = nil) -> String {
         switch kind {
-        case .year(let year): "VoxCarrel Library Card \(year).png"
+        case .year(let year): "VoxCarrel Library Card \(year)\(name.map { " \($0)" } ?? "").png"
         case .library: "VoxCarrel Library Card.png"
         }
     }
@@ -72,6 +74,10 @@ public final class LibraryCardSession {
     public private(set) var content: LibraryCardContent
     /// The years that have a reading with a known date, newest first.
     public let years: [Int]
+    /// Whose readings a year's card is of: the person picked on the Statistics page.
+    public let who: ReadingsOf
+    /// The name of the person a year's card is for; nil for the owner and for everyone.
+    public let personName: String?
     /// Said beside the picker when the year shown is too thin to make much of a card, or
     /// when the card opened on the library because the newest year was.
     public var thinYearNote: String? {
@@ -112,6 +118,12 @@ public final class LibraryCardSession {
         source = stats.source
         libraryFigures = stats.library
         years = stats.years
+        who = stats.who
+        if case .patron(let id) = stats.who {
+            personName = stats.patrons.first { $0.id == id }?.name
+        } else {
+            personName = nil
+        }
         kind = .library
         choices = .init()
         content = LibraryCardContent.library(figures: stats.library, books: [:])
@@ -133,7 +145,7 @@ public final class LibraryCardSession {
         if let known = yearFigures[year] { return known }
         let made = ReadingFigures.make(
             year: year, readings: source.readings, books: source.books, audioBookIds: source.audioBookIds,
-            comicBookIds: source.comicBookIds, calendar: calendar)
+            comicBookIds: source.comicBookIds, of: who, calendar: calendar)
         yearFigures[year] = made
         return made
     }
@@ -143,7 +155,7 @@ public final class LibraryCardSession {
         case .year(let year):
             content = .year(
                 year, figures: figures(forYear: year), readings: source.readings, books: source.books,
-                choices: choices, calendar: calendar)
+                of: who, name: personName, choices: choices, calendar: calendar)
         case .library:
             content = .library(figures: libraryFigures, books: source.books, choices: choices, shuffle: seed)
         }
@@ -161,7 +173,7 @@ public final class LibraryCardSession {
         switch kind {
         case .year(let year):
             ids = Set(
-                ReadingFigures.counted(source.readings, books: source.books, calendar: calendar).compactMap { reading in
+                ReadingFigures.counted(source.readings, books: source.books, of: who, calendar: calendar).compactMap { reading in
                     guard let finished = reading.finished, calendar.component(.year, from: finished) == year
                     else { return nil }
                     return reading.bookId
@@ -254,7 +266,7 @@ public final class LibraryCardSession {
 
     // MARK: Out
 
-    public var suggestedFileName: String { LibraryCardText.fileName(for: kind) }
+    public var suggestedFileName: String { LibraryCardText.fileName(for: kind, name: personName) }
 
     /// The card as PNG data, as saved, copied and shared.
     public func png() -> Data? {

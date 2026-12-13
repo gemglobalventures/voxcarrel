@@ -79,7 +79,14 @@ struct StatisticsView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("statistics.nothingRead")
         } else {
-            picker
+            if stats.showsPeople {
+                HStack(spacing: 16) {
+                    personPicker
+                    picker
+                }
+            } else {
+                picker
+            }
             if figures.books > 0 {
                 tiles(figures)
                 chart(figures)
@@ -95,6 +102,20 @@ struct StatisticsView: View {
                     .accessibilityIdentifier("statistics.noDate")
             }
         }
+    }
+
+    /// Whose readings are counted: the owner, each other person, then everyone.
+    private var personPicker: some View {
+        @Bindable var stats = stats
+        return Picker("Read by", selection: $stats.who) {
+            ForEach(stats.patrons) { patron in
+                Text(patron.name).tag(patron.isOwner ? ReadingsOf.owner : .patron(patron.id))
+            }
+            Text(StatisticsText.everyone).tag(ReadingsOf.everyone)
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+        .accessibilityIdentifier("statistics.person")
     }
 
     private var picker: some View {

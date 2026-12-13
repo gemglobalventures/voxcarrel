@@ -43,6 +43,9 @@ struct LibraryCardSheet: View {
                     tick(key.capitalized, key: key)
                 }
                 tick(LibraryCardText.titlesLabel, key: LibraryCardContent.titlesKey)
+                if session.personName != nil, case .year = session.kind {
+                    tick(LibraryCardText.nameLabel, key: LibraryCardContent.nameKey)
+                }
             }
             Text(LibraryCardText.nothingSent)
                 .font(.caption)
