@@ -45,7 +45,7 @@ extension LibraryService {
     /// brought in again and changes nothing the second time.
     ///
     /// A dated reading of the export takes the place of a reading the book has whose date
-    /// is not known, or that is on a crowded day (`CrowdedDays.find`, over the library's
+    /// is not known, or that is on a crowded day (`CrowdedDays.find`, over the person's
     /// readings before the import), one for one: that day was most likely not the day it
     /// was read. Undo puts back the date and the basis it had. Any other reading on another
     /// day stays, and the export's is added beside it: the review says so.
@@ -58,12 +58,18 @@ extension LibraryService {
     /// `apply` true everything is one operation, which Undo takes back whole, with the
     /// books' read status, dates and ratings as they were.
     ///
+    /// Brought in for someone other than the owner (`patronId`), it adds their readings and
+    /// nothing more: the book keeps its status, dates, rating and page count, and a row of
+    /// what they are reading is left out. Only that person's readings are looked at, for the
+    /// days already there and for those that may take the export's date; with no `patronId`,
+    /// only the owner's.
+    ///
     /// - Parameter unreadable: The numbers of rows the export reader could not read, to be
     ///   listed among those left out.
     @discardableResult
     public func bringInReadingHistory(
         _ items: [ReadingHistoryItem], from source: ReadingHistoryFile.Source,
-        unreadable: [Int] = [], apply: Bool
+        unreadable: [Int] = [], apply: Bool, for patronId: Int64? = nil
     ) throws -> ReadingHistoryReport {
         if apply { try refuseWhileLayoutChangeIsInterrupted() }
         var report = ReadingHistoryReport()
@@ -72,7 +78,7 @@ extension LibraryService {
         var notInLibrary: Set<String> = []
         // The library is read once, and every row is matched against that reading.
         let index = LibraryMatchIndex(books: try store.books(needsAttention: false))
-        let readings = try store.allReadings()
+        let readings = try store.allReadings().filter { $0.patronId == patronId }
         let readingsOfBook = Dictionary(grouping: readings, by: \.bookId)
         let crowded = Set(CrowdedDays.find(in: readings).flatMap(\.readingIds))
 
@@ -84,6 +90,10 @@ extension LibraryService {
             }
             if item.shelf == .unknown {
                 report.skipped.append(with(line) { $0.note = "On a shelf VoxCarrel does not know" })
+                continue
+            }
+            if item.shelf == .reading, patronId != nil {
+                report.skipped.append(with(line) { $0.note = "Being read: left out when bringing in for someone else" })
                 continue
             }
             var metadata = BookMetadata(title: item.title, authors: item.authors)
@@ -102,7 +112,8 @@ extension LibraryService {
                     let own = readingsOfBook[id] ?? []
                     plans.append(HistoryPlan(
                         existing: book, readings: own,
-                        replaceable: own.filter { $0.finished == nil || crowded.contains($0.id) }.map(\.id)))
+                        replaceable: own.filter { $0.finished == nil || crowded.contains($0.id) }.map(\.id),
+                        for: patronId))
                     planIndex = plans.count - 1
                     planOfBook[id] = planIndex
                 }
@@ -201,13 +212,17 @@ private struct HistoryPlan {
     var gainedRating = false
     var gainedPages = false
     var startedReading = false
+    /// The person the readings are for; nil for the owner. For anyone else the book itself
+    /// is left as it is.
+    let patronId: Int64?
 
-    init(existing book: Book, readings: [Reading], replaceable: [Int64]) {
+    init(existing book: Book, readings: [Reading], replaceable: [Int64], for patronId: Int64?) {
         self.book = book
         before = book
         line = .init(title: book.title, authors: book.authors, note: "")
         days = readings.map { Day(readingId: $0.id, day: $0.finished) }
         self.replaceable = replaceable
+        self.patronId = patronId
     }
 
     var changed: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
@@ -254,21 +269,21 @@ private struct HistoryPlan {
                 }
                 if !replaceable.isEmpty {
                     let id = replaceable.removeFirst()
-                    readings.append(PlannedReading(finished: day, basis: .source, list: list, replacing: id))
+                    readings.append(PlannedReading(finished: day, basis: .source, list: list, replacing: id, patronId: patronId))
                     if let at = days.firstIndex(where: { $0.readingId == id }) { days[at].day = day }
                 } else {
-                    readings.append(PlannedReading(finished: day, basis: .source, list: list))
+                    readings.append(PlannedReading(finished: day, basis: .source, list: list, patronId: patronId))
                     days.append(Day(readingId: nil, day: day))
                 }
             }
             if !hadReadings {
                 let unknown = max(item.timesRead, 1) - item.readOn.count
                 for _ in 0..<max(unknown, 0) {
-                    readings.append(PlannedReading(finished: nil, basis: .source, list: list))
+                    readings.append(PlannedReading(finished: nil, basis: .source, list: list, patronId: patronId))
                     days.append(Day(readingId: nil, day: nil))
                 }
             }
-            if readings.count > was.0 { finish() }
+            if readings.count > was.0, patronId == nil { finish() }
         case .reading:
             if book.readStatus == .unread {
                 book.readStatus = .inProgress
@@ -283,6 +298,8 @@ private struct HistoryPlan {
         case .wanted, .didNotFinish, .unknown:
             return false
         }
+        // The rating and the page count are the owner's.
+        guard patronId == nil else { return readings.count > was.0 }
         if book.rating == 0, item.rating > 0 {
             book.rating = item.rating
             gainedRating = true

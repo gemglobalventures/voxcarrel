@@ -11,12 +11,18 @@ public struct PlannedReading: Sendable {
     /// The id of a finished line of the book that this reading takes the place of: that
     /// line is given this date, basis and list instead of a new line being written.
     public var replacing: Int64?
+    /// The person who read it; nil for the owner. Written as the line's `patron` key, on a
+    /// new line and on one it replaces.
+    public var patronId: Int64?
 
-    public init(finished: Date?, basis: BookEvent.Basis, list: String? = nil, replacing: Int64? = nil) {
+    public init(
+        finished: Date?, basis: BookEvent.Basis, list: String? = nil, replacing: Int64? = nil, patronId: Int64? = nil
+    ) {
         self.finished = finished
         self.basis = basis
         self.list = list
         self.replacing = replacing
+        self.patronId = patronId
     }
 }
 
@@ -248,6 +254,7 @@ extension LibraryStore {
                             var detail: [String: String] = [:]
                             if reading.finished == nil { detail[BookEvent.dateUnknownKey] = "1" }
                             if let list = reading.list { detail[BookEvent.listKey] = list }
+                            if let patronId = reading.patronId { detail[BookEvent.patronKey] = String(patronId) }
                             if let replaced = reading.replacing {
                                 // The line keeps its place in the history and its batch: only its date changes.
                                 try Self.rewriteLine(
