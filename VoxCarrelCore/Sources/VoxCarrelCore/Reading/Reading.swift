@@ -86,12 +86,14 @@ extension LibraryStore {
     }
 
     /// Adds a reading to a book. A nil date is a reading whose date is not known. A reading
-    /// for someone other than the owner (`patronId`) leaves the book as it is.
+    /// for someone other than the owner (`patronId`) leaves the book as it is; the owner's
+    /// own id is the owner (`checkedPatronId(_:)`), and a removed or unknown person is refused.
     @discardableResult
     public func addReading(
         toBook bookId: Int64, on date: Date?, basis: BookEvent.Basis, list: String? = nil, for patronId: Int64? = nil
     ) throws -> Reading {
         try dbQueue.write { db in
+            let patronId = try Self.checkedPatronId(patronId, in: db)
             guard let book = try Book.fetchOne(db, key: bookId) else { throw LibraryError.bookNotFound(bookId) }
             var detail: [String: String] = [:]
             if date == nil { detail[BookEvent.dateUnknownKey] = "1" }
@@ -183,19 +185,33 @@ extension LibraryStore {
     /// Writes a started or finished line for someone other than the owner, basis `.seen`:
     /// started only while the book is unread for them, finished unless it is finished for
     /// them already. The book is left as it is. True when a line was written.
+    ///
+    /// A finished line is never dated before their latest start: a report from a device whose
+    /// clock is behind still finishes the book for them, so later reports write nothing more.
+    ///
+    /// - Throws: `LibraryError.invalidDetails` for the owner's id (their lines follow the
+    ///   book's status), a removed person or an id the library does not have.
     @discardableResult
     public func recordLine(_ kind: BookEventKind, ofBook bookId: Int64, for patronId: Int64, at date: Date) throws -> Bool {
         try dbQueue.write { db in
-            let state = try Self.readState(ofBook: bookId, for: patronId, in: db)
+            guard let patronId = try Self.checkedPatronId(patronId, in: db) else {
+                throw LibraryError.invalidDetails("The owner's reading follows the book's status")
+            }
+            let lines = try Self.events(forBook: bookId, in: db).filter { $0.patronId == patronId }
+            let state = Self.readState(from: lines)
             switch kind {
             case .started where state == .unread, .finished where state != .finished: break
             default: return false
             }
             guard let book = try Book.fetchOne(db, key: bookId) else { throw LibraryError.bookNotFound(bookId) }
+            var at = date
+            if kind == .finished, let started = lines.filter({ $0.kind == .started }).map(\.at).max() {
+                at = max(at, started)
+            }
             try Self.record(
                 [
                     BookEvent(
-                        bookId: bookId, title: book.title, authors: book.authors, kind: kind, at: date, basis: .seen,
+                        bookId: bookId, title: book.title, authors: book.authors, kind: kind, at: at, basis: .seen,
                         detail: [BookEvent.patronKey: String(patronId)])
                 ], in: db)
             return true

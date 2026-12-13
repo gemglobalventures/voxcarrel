@@ -158,4 +158,71 @@ import Testing
         #expect(try f.store.readState(ofBook: b, for: amy) == .finished)
         #expect(try f.store.readStates(for: amy) == [b: .finished])
     }
+
+    /// A finish reported with a day before their start (a device whose clock is behind)
+    /// still finishes the book for them, so a later report writes nothing more.
+    @Test func aFinishDatedBeforeTheStartStillFinishes() throws {
+        let f = try F()
+        let id = try unreadBook(f)
+        let amy = try amy(f)
+        try f.store.recordLine(.started, ofBook: id, for: amy, at: day(2026, 6, 10))
+        #expect(try f.store.recordLine(.finished, ofBook: id, for: amy, at: day(2026, 6, 1)))
+        #expect(try f.store.readState(ofBook: id, for: amy) == .finished)
+        #expect(try !f.store.recordLine(.finished, ofBook: id, for: amy, at: day(2026, 6, 2)))
+        #expect(try f.store.readings(forBook: id).count == 1)
+    }
+
+    /// The owner's own id is the owner: a reading added under it is theirs, as one with no person.
+    @Test func theOwnersIdIsTheOwner() throws {
+        let f = try F()
+        let id = try unreadBook(f)
+        let owner = try #require(try f.store.patrons().first { $0.isOwner }).id
+        let reading = try f.store.addReading(toBook: id, on: day(2026, 6, 1), basis: .byHand, for: owner)
+        #expect(reading.patronId == nil)
+        #expect(try f.store.readings(forBook: id).map(\.patronId) == [nil])
+        #expect(try f.store.book(id: id)?.readStatus == .finished)
+        #expect(try f.store.checkedPatronId(owner) == nil)
+        #expect(try f.store.checkedPatronId(nil) == nil)
+    }
+
+    /// A removed person's readings are kept and read, but nothing new is written for them,
+    /// nor for an id the library does not have.
+    @Test(arguments: [true, false])
+    func noNewReadingForARemovedOrUnknownPerson(_ removed: Bool) throws {
+        let f = try F()
+        let id = try unreadBook(f)
+        let amy = try amy(f)
+        let kept = try f.store.addReading(toBook: id, on: day(2026, 6, 1), basis: .byHand, for: amy)
+        let who: Int64
+        if removed {
+            try f.store.removePatron(id: amy)
+            who = amy
+        } else {
+            who = amy + 100
+        }
+        let events = try f.store.events(forBook: id)
+        #expect(throws: LibraryError.self) { try f.store.checkedPatronId(who) }
+        #expect(throws: LibraryError.self) {
+            try f.store.addReading(toBook: id, on: day(2026, 7, 1), basis: .byHand, for: who)
+        }
+        #expect(throws: LibraryError.self) { try f.store.recordLine(.started, ofBook: id, for: who, at: day(2026, 7, 1)) }
+        #expect(throws: LibraryError.self) { try f.store.recordLine(.finished, ofBook: id, for: who, at: day(2026, 7, 1)) }
+        #expect(throws: LibraryError.self) {
+            try f.service.bringInReadingHistory(
+                [ReadingHistoryItem(title: "Dune", authors: ["Frank Herbert"], shelf: .read, readOn: [day(2026, 8, 1)])],
+                from: .goodreads, apply: true, for: who)
+        }
+        #expect(try f.store.events(forBook: id) == events)
+        #expect(try f.store.readings(forBook: id) == [kept])
+    }
+
+    /// The owner's lines are the book's status: they are not written as someone else's.
+    @Test func noLineIsRecordedForTheOwnerAsSomeoneElse() throws {
+        let f = try F()
+        let id = try unreadBook(f)
+        let owner = try #require(try f.store.patrons().first { $0.isOwner }).id
+        let events = try f.store.events(forBook: id)
+        #expect(throws: LibraryError.self) { try f.store.recordLine(.finished, ofBook: id, for: owner, at: day(2026, 7, 1)) }
+        #expect(try f.store.events(forBook: id) == events)
+    }
 }

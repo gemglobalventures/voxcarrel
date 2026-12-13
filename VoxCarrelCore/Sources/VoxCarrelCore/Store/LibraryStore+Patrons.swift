@@ -85,6 +85,23 @@ extension LibraryStore {
         }
     }
 
+    /// The person a new reading or line is written for: nil for the owner, whether given as
+    /// nil or as the owner's own id, and the id itself for anyone else of the library.
+    /// - Throws: `LibraryError.invalidDetails` for a removed person, or an id the library
+    ///   does not have. Their readings already written are kept and read as before.
+    public func checkedPatronId(_ id: Int64?) throws -> Int64? {
+        try dbQueue.read { db in try Self.checkedPatronId(id, in: db) }
+    }
+
+    static func checkedPatronId(_ id: Int64?, in db: Database) throws -> Int64? {
+        guard let id else { return nil }
+        guard let row = try Row.fetchOne(db, sql: "SELECT isOwner, isRemoved FROM patron WHERE id = ?", arguments: [id])
+        else { throw LibraryError.invalidDetails("No one here has that id") }
+        if row["isOwner"] as Bool { return nil }
+        if row["isRemoved"] as Bool { throw LibraryError.invalidDetails("That person has been removed") }
+        return id
+    }
+
     /// - Throws: `LibraryError.invalidDetails` when the name is blank or another person has it.
     @discardableResult
     public func addPatron(named name: String) throws -> Patron {

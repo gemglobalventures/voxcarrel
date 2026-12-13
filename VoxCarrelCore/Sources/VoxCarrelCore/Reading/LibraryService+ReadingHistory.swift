@@ -62,7 +62,8 @@ extension LibraryService {
     /// nothing more: the book keeps its status, dates, rating and page count, and a row of
     /// what they are reading is left out. Only that person's readings are looked at, for the
     /// days already there and for those that may take the export's date; with no `patronId`,
-    /// only the owner's.
+    /// only the owner's. The owner's own id is the owner; a removed or unknown person is
+    /// refused (`LibraryStore.checkedPatronId(_:)`).
     ///
     /// - Parameter unreadable: The numbers of rows the export reader could not read, to be
     ///   listed among those left out.
@@ -72,6 +73,7 @@ extension LibraryService {
         unreadable: [Int] = [], apply: Bool, for patronId: Int64? = nil
     ) throws -> ReadingHistoryReport {
         if apply { try refuseWhileLayoutChangeIsInterrupted() }
+        let patronId = try store.checkedPatronId(patronId)
         var report = ReadingHistoryReport()
         var plans: [HistoryPlan] = []
         var planOfBook: [Int64: Int] = [:]
