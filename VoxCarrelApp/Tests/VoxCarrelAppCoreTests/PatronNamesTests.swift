@@ -135,6 +135,25 @@ import VoxCarrelCore
         #expect(try h.store().allReadings().contains { $0.patronId == maya })
     }
 
+    /// A person picked and then overtaken by a pick that fails leaves the person whose review
+    /// is shown picked, and Bring In brings in for that person only.
+    @Test func aFailedPickAfterAnotherLeavesThePersonShown() async throws {
+        let h = try await Harness.empty()
+        let (session, maya) = try await openedForMaya(h)
+        guard case .review(let shown) = session.stage else { Issue.record("stage is \(session.stage)"); return }
+        let before = try h.store().allReadings()
+        let choosing = Task { await session.choose(patron: maya) }
+        while session.patronId != maya { await Task.yield() }
+        await session.choose(patron: maya + 1000)
+        await choosing.value
+        #expect(session.stage == .review(shown))
+        #expect(session.patronId == nil)
+        #expect(session.canBringIn)
+        await session.confirm()
+        #expect(try h.store().allReadings().filter { $0.patronId == maya }.isEmpty)
+        #expect(try h.store().allReadings().filter { $0.patronId == nil }.count == before.filter { $0.patronId == nil }.count)
+    }
+
     @Test func confirmBringsItInForThePersonChosen() async throws {
         let h = try await Harness.empty()
         let (session, maya) = try await openedForMaya(h)

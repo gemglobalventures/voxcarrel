@@ -67,11 +67,13 @@ public final class ReadingHistorySession {
     /// True while the review is being worked out again for the person just picked: the
     /// review shown is still the last person's, so it cannot be brought in.
     public private(set) var isReworking = false
+    /// Whose review is shown; nil for the owner.
+    @ObservationIgnored private var shownPatronId: Int64?
 
     /// Whether Bring In can be pressed: a review is shown, and it is the person's picked.
     public var canBringIn: Bool {
         guard case .review = stage else { return false }
-        return !isReworking
+        return !isReworking && patronId == shownPatronId
     }
 
     @ObservationIgnored private weak var model: AppModel?
@@ -98,6 +100,7 @@ public final class ReadingHistorySession {
             let report = try await worker.bringInReadingHistory(
                 read.items, from: read.source, unreadable: read.unreadable, apply: false, for: patronId)
             guard model?.readingHistory === self else { return }
+            shownPatronId = patronId
             stage = .review(report)
         } catch ReadingHistoryFile.Problem.notAList, ReadingHistoryFile.Problem.notAReadingHistory {
             guard model?.readingHistory === self else { return }
@@ -111,7 +114,6 @@ public final class ReadingHistorySession {
     /// Works the review out again for this person (nil is the owner). Only while reviewing.
     public func choose(patron id: Int64?) async {
         guard case .review = stage, let model, let readFrom, model.readingHistory === self, id != patronId else { return }
-        let was = patronId
         patronId = id
         notice = nil
         isReworking = true
@@ -119,11 +121,13 @@ public final class ReadingHistorySession {
             let report = try await worker.bringInReadingHistory(
                 items, from: readFrom, unreadable: unreadable, apply: false, for: id)
             guard model.readingHistory === self, patronId == id, case .review = stage else { return }
+            shownPatronId = id
             stage = .review(report)
             isReworking = false
         } catch {
             guard model.readingHistory === self, patronId == id, case .review = stage else { return }
-            patronId = was
+            // Back to the person whose review is shown, which may not be the one picked before.
+            patronId = shownPatronId
             notice = UserMessage.text(for: error)
             isReworking = false
         }
@@ -131,7 +135,7 @@ public final class ReadingHistorySession {
 
     /// Brings it in, as one operation.
     public func confirm() async {
-        guard case .review(let shown) = stage, !isReworking, let model, model.readingHistory === self, let source
+        guard case .review(let shown) = stage, canBringIn, let model, model.readingHistory === self, let source
         else { return }
         stage = .working
         notice = nil
