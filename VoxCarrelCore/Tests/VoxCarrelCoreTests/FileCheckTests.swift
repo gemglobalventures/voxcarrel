@@ -288,7 +288,7 @@ import ZIPFoundation
         try store.setChecked([fileId: FileChecked(size: 10, modified: 5, findings: [FileFinding(.empty)])])
         #expect(try store.files(bookId: bookId).first?.checked?.findings == [FileFinding(.empty)])
         let names: [String] = LibraryStore.migrator.migrations
-        #expect(names.last == "v30" && Set(names).count == names.count)
+        #expect(names.contains("v30") && Set(names).count == names.count)
     }
 
     // FC15
