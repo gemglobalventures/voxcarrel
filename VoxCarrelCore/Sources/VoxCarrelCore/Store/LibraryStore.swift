@@ -628,6 +628,35 @@ public final class LibraryStore: Sendable {
                 t.add(column: "checked", .text)
             }
         }
+        migrator.registerMigration("v31") { db in
+            // The people who use the library. The owner is the first row; the person on
+            // a reading is a key in the history line's detail, so no existing table changes.
+            try db.create(table: "patron") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("name", .text).notNull()
+                t.column("isOwner", .boolean).notNull().defaults(to: false)
+                t.column("isRemoved", .boolean).notNull().defaults(to: false)
+                // Null: every book. Otherwise JSON, {"collections":[ids],"shelves":[ids]}.
+                t.column("offer", .text)
+            }
+            try db.execute(sql: "INSERT INTO patron (name, isOwner) VALUES ('Me', 1)")
+            // Another person's marks and bookmarks, kept apart from the owner's highlights.
+            try db.create(table: "patronMark") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("patronId", .integer).notNull().indexed()
+                t.column("bookId", .integer).notNull().indexed().references("book", onDelete: .cascade)
+                t.column("source", .text).notNull()
+                t.column("sourceId", .text).notNull()
+                t.column("text", .text).notNull().defaults(to: "")
+                t.column("note", .text)
+                t.column("location", .double)
+                t.column("endLocation", .double)
+                t.column("locationKind", .text)
+                t.column("madeAt", .datetime)
+                t.column("tags", .text).notNull().defaults(to: "[]")
+                t.uniqueKey(["patronId", "source", "sourceId"])
+            }
+        }
         return migrator
     }
 

@@ -1,0 +1,134 @@
+import Foundation
+import GRDB
+import Testing
+@testable import VoxCarrelCore
+import VoxCarrelFixtures
+
+/// The people of a library: the owner, and anyone else who reads from it.
+@Suite struct PatronTests {
+    typealias F = LibraryFixture
+
+    @Test func aNewLibraryHasItsOwnerAndNoOneElse() throws {
+        let f = try F()
+        let people = try f.store.patrons()
+        #expect(people.count == 1)
+        #expect(people[0].isOwner && !people[0].isRemoved)
+        #expect(people[0].name == LibraryStore.ownerName)
+        #expect(people[0].offer == .everything)
+    }
+
+    @Test func theMigrationLeavesWhatWasThereAsItWas() throws {
+        let root = try makeTempDir()
+        func dump(_ store: LibraryStore) throws -> [String] {
+            try store.dbQueue.read { db in
+                try ["book", "bookEvent"].flatMap { table in
+                    try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY id").map { "\(table): \($0)" }
+                }
+            }
+        }
+        let before: [String]
+        do {
+            let store = try LibraryStore(libraryRoot: root)
+            var first = Book(metadata: BookMetadata(title: "One", authors: ["An Author"]))
+            first.rating = 4
+            try store.insert(first, files: [BookFile(path: "An Author/One/One.m4b", format: .m4b, role: .audio, position: 0)])
+            try store.insert(
+                Book(metadata: BookMetadata(title: "Two", authors: ["An Author"])),
+                files: [BookFile(path: "An Author/Two/Two.m4b", format: .m4b, role: .audio, position: 0)])
+            let id = try #require(try store.books().first?.id)
+            try store.setReadStatus(.finished, for: [id])
+            before = try dump(store)
+            #expect(before.contains { $0.hasPrefix("bookEvent") })
+            try store.dbQueue.write { db in
+                try db.execute(sql: "DROP TABLE patronMark; DROP TABLE patron; DELETE FROM grdb_migrations WHERE identifier = 'v31';")
+            }
+        }
+        let store = try LibraryStore(libraryRoot: root)
+        #expect(try dump(store) == before)
+        #expect(try store.patrons().count == 1)
+    }
+
+    @Test func peopleAreListedOwnerFirstThenByName() throws {
+        let f = try F()
+        try f.store.addPatron(named: "Zed")
+        try f.store.addPatron(named: "amy")
+        #expect(try f.store.patrons().map(\.name) == ["Me", "amy", "Zed"])
+    }
+
+    @Test(arguments: ["", "   ", "me", " ME "])
+    func aNameMustBeNewAndNotBlank(_ name: String) throws {
+        let f = try F()
+        #expect(throws: LibraryError.self) { try f.store.addPatron(named: name) }
+        #expect(try f.store.patrons().count == 1)
+    }
+
+    @Test func aNameIsTrimmedAndCutToSixtyCharacters() throws {
+        let f = try F()
+        let added = try f.store.addPatron(named: "  " + String(repeating: "a", count: 80) + " ")
+        #expect(added.name == String(repeating: "a", count: 60))
+        #expect(try f.store.patron(id: added.id)?.name == added.name)
+    }
+
+    @Test func aRemovedPersonLeavesTheListAndIsStillKnown() throws {
+        let f = try F()
+        let amy = try f.store.addPatron(named: "Amy")
+        try f.store.removePatron(id: amy.id)
+        #expect(try !f.store.patrons().contains { $0.id == amy.id })
+        #expect(try f.store.patron(id: amy.id)?.isRemoved == true)
+        #expect(try f.store.patrons(includingRemoved: true).contains { $0.id == amy.id })
+    }
+
+    @Test func aRemovedPersonsNameCanBeUsedAgain() throws {
+        let f = try F()
+        let amy = try f.store.addPatron(named: "Amy")
+        try f.store.removePatron(id: amy.id)
+        let again = try f.store.addPatron(named: "Amy")
+        #expect(again.id != amy.id)
+    }
+
+    @Test func aPersonCannotBeRenamedToAnotherOnesName() throws {
+        let f = try F()
+        try f.store.addPatron(named: "Amy")
+        let zed = try f.store.addPatron(named: "Zed")
+        #expect(throws: LibraryError.self) { try f.store.renamePatron(id: zed.id, to: "AMY") }
+        try f.store.renamePatron(id: zed.id, to: "Zed")
+        #expect(try f.store.patron(id: zed.id)?.name == "Zed")
+    }
+
+    @Test func theOwnerIsRenamedButNeverRemovedOrLimited() throws {
+        let f = try F()
+        let owner = try #require(try f.store.patrons().first)
+        try f.store.renamePatron(id: owner.id, to: "Guy")
+        #expect(throws: LibraryError.self) { try f.store.removePatron(id: owner.id) }
+        #expect(throws: LibraryError.self) { try f.store.setOffer(.lists(collections: [1], shelves: []), forPatron: owner.id) }
+        let after = try #require(try f.store.patron(id: owner.id))
+        #expect(after.name == "Guy" && after.isOwner && !after.isRemoved && after.offer == .everything)
+    }
+
+    @Test func anOfferIsKeptWithThePerson() throws {
+        let f = try F()
+        let amy = try f.store.addPatron(named: "Amy")
+        let offer = PatronOffer.lists(collections: [3], shelves: [5])
+        try f.store.setOffer(offer, forPatron: amy.id)
+        #expect(try f.store.patron(id: amy.id)?.offer == offer)
+        #expect(offer.isLimited)
+        try f.store.setOffer(.everything, forPatron: amy.id)
+        #expect(try f.store.patron(id: amy.id)?.offer == .everything)
+        let stored = try f.store.dbQueue.read { try String?.fetchOne($0, sql: "SELECT offer FROM patron WHERE id = ?", arguments: [amy.id]) }
+        #expect(stored == .some(nil))
+    }
+
+    @Test func anOfferThatCannotBeReadOffersNothing() throws {
+        let f = try F()
+        let amy = try f.store.addPatron(named: "Amy")
+        try f.store.dbQueue.write { try $0.execute(sql: "UPDATE patron SET offer = 'not json' WHERE id = ?", arguments: [amy.id]) }
+        #expect(try f.store.patron(id: amy.id)?.offer == .lists(collections: [], shelves: []))
+    }
+
+    @Test func aLibraryOpenedForReadingOnlyAnswersWhoIsThere() throws {
+        let f = try F()
+        try f.store.addPatron(named: "Amy")
+        let reader = try LibraryStore(readingOnly: f.root)
+        #expect(try reader.patrons().map(\.name) == ["Me", "Amy"])
+    }
+}
