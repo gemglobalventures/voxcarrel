@@ -330,7 +330,7 @@ public final class HighlightsSession {
     private func reload() async {
         guard let read = try? await worker.highlights(forBook: bookId) else { return }
         all = read.map { HighlightRow($0) }
-        let marks = (try? await worker.marksOfOthers(forBook: bookId)) ?? []
+        let marks = (try? await worker.marksOfOthers(ofBook: bookId)) ?? []
         let names = model.patronNames
         var parts: [OthersMarks] = []
         for mark in marks {

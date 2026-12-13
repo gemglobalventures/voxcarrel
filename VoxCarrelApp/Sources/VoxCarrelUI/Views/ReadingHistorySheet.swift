@@ -92,7 +92,7 @@ struct ReadingHistorySheet: View {
             selection: Binding(get: { session.patronId }, set: { id in Task { await session.choose(patron: id) } })
         ) {
             ForEach(model.patrons) { patron in
-                Text(patron.name).tag(patron.isOwner ? nil : Optional(patron.id))
+                Text(patron.name).tag(patron.idUnlessOwner)
             }
         }
         .pickerStyle(.menu)

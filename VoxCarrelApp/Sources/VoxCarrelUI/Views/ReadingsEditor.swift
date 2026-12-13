@@ -62,7 +62,7 @@ private struct ReadingPopover: View {
             if !people.isEmpty {
                 Picker("For", selection: $reader) {
                     ForEach(people) { patron in
-                        Text(patron.name).tag(patron.isOwner ? nil : Optional(patron.id))
+                        Text(patron.name).tag(patron.idUnlessOwner)
                     }
                 }
                 .accessibilityIdentifier("inspector.reading.for")

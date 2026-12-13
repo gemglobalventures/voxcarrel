@@ -265,13 +265,12 @@ public struct ReadingLine: Equatable, Identifiable, Sendable {
         _ reading: Reading, names: [Int64: String] = [:], locale: Locale = .current, timeZone: TimeZone = .current
     ) {
         id = reading.id
-        who = reading.patronId.map { names[$0] ?? Self.someoneElse }
+        who = reading.patronId.map { names[$0] ?? PatronsText.someoneElse }
         date = reading.finished
         text = reading.finished.map { Self.dayText($0, locale: locale, timeZone: timeZone) } ?? Self.unknownText
     }
 
     public static let unknownText = "Date unknown"
-    public static let someoneElse = "Someone else"
 
     /// The line as read out and shown: the day, then "· Maya" for a reading that is not the owner's.
     public var shown: String { who.map { "\(text) · \($0)" } ?? text }

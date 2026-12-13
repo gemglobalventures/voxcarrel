@@ -112,7 +112,7 @@ struct StatisticsView: View {
         @Bindable var stats = stats
         return Picker("Read by", selection: $stats.who) {
             ForEach(stats.patrons) { patron in
-                Text(patron.name).tag(patron.isOwner ? ReadingsOf.owner : .patron(patron.id))
+                Text(patron.name).tag(patron.readingsOf)
             }
             Text(StatisticsText.everyone).tag(ReadingsOf.everyone)
         }

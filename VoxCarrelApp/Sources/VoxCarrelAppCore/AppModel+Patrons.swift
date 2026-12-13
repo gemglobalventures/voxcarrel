@@ -12,6 +12,9 @@ public enum PatronsText {
     public static let remove = "Remove…"
     public static let cancel = "Cancel"
     public static let confirmRemove = "Remove"
+    public static let confirmRename = "Rename"
+    /// Who a reading or line is said to be by when its person has no name here.
+    public static let someoneElse = "Someone else"
     public static let noLibrary = "Open a library to see its people."
     public static let devicesNote = "A device of theirs is offered no books until you give it to someone else."
 

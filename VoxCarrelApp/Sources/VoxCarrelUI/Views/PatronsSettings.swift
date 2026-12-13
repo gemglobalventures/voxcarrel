@@ -57,7 +57,7 @@ struct PatronsSettings: View {
             isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
         ) {
             TextField(PatronsText.nameField, text: $renameText)
-            Button(PatronsText.rename.replacingOccurrences(of: "…", with: "")) {
+            Button(PatronsText.confirmRename) {
                 if let patron = renaming {
                     let name = renameText
                     Task { await model.renamePatron(id: patron.id, to: name) }

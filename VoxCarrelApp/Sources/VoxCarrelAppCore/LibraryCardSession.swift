@@ -119,11 +119,7 @@ public final class LibraryCardSession {
         libraryFigures = stats.library
         years = stats.years
         who = stats.who
-        if case .patron(let id) = stats.who {
-            personName = stats.patrons.first { $0.id == id }?.name
-        } else {
-            personName = nil
-        }
+        personName = stats.patrons.first { !$0.isOwner && $0.readingsOf == stats.who }?.name
         kind = .library
         choices = .init()
         content = LibraryCardContent.library(figures: stats.library, books: [:])

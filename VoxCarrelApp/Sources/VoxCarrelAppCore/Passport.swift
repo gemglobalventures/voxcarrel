@@ -121,7 +121,7 @@ public enum PassportText {
     public static func line(for event: BookEvent, names: [Int64: String] = [:], day: (Date) -> String) -> String {
         let detail = event.detail
         // "by Maya" for a line that is not the owner's; "by someone else" when no name is known.
-        let by = event.patronId.map { " by \(names[$0] ?? "someone else")" } ?? ""
+        let by = event.patronId.map { " by \(names[$0] ?? PatronsText.someoneElse.lowercased())" } ?? ""
         func placed(_ verb: String) -> String {
             let form = form(detail["form"]).map { " (\($0))" } ?? ""
             return "\(verb) \(place(detail))\(form)"

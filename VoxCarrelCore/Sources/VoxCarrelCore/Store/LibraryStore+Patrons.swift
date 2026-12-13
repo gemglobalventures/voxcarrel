@@ -21,6 +21,12 @@ public struct Patron: Equatable, Identifiable, Sendable {
     public var isRemoved: Bool
     /// Always `.everything` for the owner, whatever is stored.
     public var offer: PatronOffer
+
+    /// The id a reading or line of theirs carries: nil for the owner, whose carry none.
+    public var idUnlessOwner: Int64? { isOwner ? nil : id }
+
+    /// Their readings, as the figures pick them.
+    public var readingsOf: ReadingsOf { idUnlessOwner.map(ReadingsOf.patron) ?? .owner }
 }
 
 extension PatronOffer {

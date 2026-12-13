@@ -592,7 +592,7 @@ public actor LibraryWorker {
     }
 
     /// The marks other people made of a book on their devices, by person and then in the order of the book.
-    public func marksOfOthers(forBook bookId: Int64) throws -> [PatronMark] {
+    public func marksOfOthers(ofBook bookId: Int64) throws -> [PatronMark] {
         guard isBookId(bookId) else { return [] }
         return try service.marksOfOthers(ofBook: bookId)
     }
