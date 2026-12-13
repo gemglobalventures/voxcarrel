@@ -5,6 +5,7 @@ import VoxCarrelCore
 /// Bring In Reading History: what would change, in counted lines that each open their
 /// list, and Bring In. Everything said and done is the session's; this only draws.
 struct ReadingHistorySheet: View {
+    @Environment(AppModel.self) private var model
     @Bindable var session: ReadingHistorySession
 
     var body: some View {
@@ -27,6 +28,7 @@ struct ReadingHistorySheet: View {
                     Text(line)
                         .accessibilityIdentifier("readingHistory.message")
                 }
+                if model.patrons.count > 1 { personPicker }
                 if ReadingHistoryText.showsGroups(report) {
                     lists(report)
                 }
@@ -77,9 +79,29 @@ struct ReadingHistorySheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var matchedTitle: String {
+        guard let id = session.patronId, let name = model.patronNames[id] else { return ReadingHistoryText.matchedTitle }
+        return ReadingHistoryText.matchedTitle(for: name)
+    }
+
+    /// Whose readings these are: the owner first.
+    private var personPicker: some View {
+        Picker(
+            ReadingHistoryText.personPicker,
+            selection: Binding(get: { session.patronId }, set: { id in Task { await session.choose(patron: id) } })
+        ) {
+            ForEach(model.patrons) { patron in
+                Text(patron.name).tag(patron.isOwner ? nil : Optional(patron.id))
+            }
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+        .accessibilityIdentifier("readingHistory.person")
+    }
+
     private func lists(_ report: ReadingHistoryReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            group(ReadingHistoryText.matchedTitle, report.matched, id: "matched")
+            group(matchedTitle, report.matched, id: "matched")
             Text("\(ReadingHistoryText.nothingNewTitle): \(report.nothingNew)")
                 .padding(.leading, 18)
                 .accessibilityIdentifier("readingHistory.nothingNew")

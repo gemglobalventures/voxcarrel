@@ -118,8 +118,10 @@ public enum PassportText {
     }
 
     /// The sentence of one event.
-    public static func line(for event: BookEvent, day: (Date) -> String) -> String {
+    public static func line(for event: BookEvent, names: [Int64: String] = [:], day: (Date) -> String) -> String {
         let detail = event.detail
+        // "by Maya" for a line that is not the owner's; "by someone else" when no name is known.
+        let by = event.patronId.map { " by \(names[$0] ?? "someone else")" } ?? ""
         func placed(_ verb: String) -> String {
             let form = form(detail["form"]).map { " (\($0))" } ?? ""
             return "\(verb) \(place(detail))\(form)"
@@ -144,8 +146,8 @@ public enum PassportText {
             }
         case .noLongerHeld:
             return detail["holding"] == Holding.borrowed.rawValue ? placed("Returned to") : placed("No longer held on")
-        case .started: return "Started"
-        case .finished: return event.dateIsUnknown ? "Finished, date unknown" : "Finished"
+        case .started: return "Started\(by)"
+        case .finished: return event.dateIsUnknown ? "Finished\(by), date unknown" : "Finished\(by)"
         case .markedUnread: return "Marked unread"
         case .merged:
             return detail["title"]?.trimmedOrNil.map { "Merged with “\($0)”" } ?? "Merged with another entry"
@@ -191,7 +193,7 @@ extension Passport {
     ///   - first: The edition the passport was asked for: its title heads the page.
     ///   - events: The history of every edition, in any order.
     public static func make(
-        editions: [PassportEdition], first: Int64, events: [BookEvent], now: Date = Date(), calendar: Calendar = .current,
+        editions: [PassportEdition], first: Int64, events: [BookEvent], names: [Int64: String] = [:], now: Date = Date(), calendar: Calendar = .current,
         day: (Date) -> String = PassportText.day
     ) -> Passport? {
         let editions = editions.sorted { ($0.book.id ?? 0) < ($1.book.id ?? 0) }
@@ -282,7 +284,7 @@ extension Passport {
         let ordered = events.sorted { ($0.at, $0.id ?? 0) < ($1.at, $1.id ?? 0) }
         let history = ordered.enumerated().map { index, event in
             PassportEvent(
-                id: index, day: event.kind == .finished && event.dateIsUnknown ? "" : day(event.at), text: PassportText.line(for: event, day: day),
+                id: index, day: event.kind == .finished && event.dateIsUnknown ? "" : day(event.at), text: PassportText.line(for: event, names: names, day: day),
                 edition: editions.count > 1 ? labels[event.bookId] : nil, note: PassportText.note(for: event))
         }
 
@@ -306,7 +308,7 @@ extension AppModel {
     public func beginPassport(for books: Set<Int64>) async {
         guard canShowPassport(for: books), let id = books.first, let worker else { return }
         guard let parts = try? await worker.passportParts(forBook: id), canShowPassport(for: books) else { return }
-        passport = Passport.make(editions: parts.editions, first: id, events: parts.events)
+        passport = Passport.make(editions: parts.editions, first: id, events: parts.events, names: patronNames)
     }
 
     public func closePassport() {

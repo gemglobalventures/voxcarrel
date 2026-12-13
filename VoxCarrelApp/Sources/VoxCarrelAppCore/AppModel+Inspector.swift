@@ -27,7 +27,7 @@ extension AppModel {
     /// what is inspected.
     public var readingsOfSelected: [ReadingLine] {
         guard case .one(let detail, _) = inspecting else { return [] }
-        return detail.readings.map { ReadingLine($0) }
+        return detail.readings.map { ReadingLine($0, names: patronNames) }
     }
 
     /// N3
@@ -258,14 +258,23 @@ public struct ReadingLine: Equatable, Identifiable, Sendable {
     public var text: String
     /// The day, when it is known: what the line's date picker starts at.
     public var date: Date?
+    /// The name for a reading that is not the owner's, a removed person's too; nil for the owner's.
+    public var who: String?
 
-    public init(_ reading: Reading, locale: Locale = .current, timeZone: TimeZone = .current) {
+    public init(
+        _ reading: Reading, names: [Int64: String] = [:], locale: Locale = .current, timeZone: TimeZone = .current
+    ) {
         id = reading.id
+        who = reading.patronId.map { names[$0] ?? Self.someoneElse }
         date = reading.finished
         text = reading.finished.map { Self.dayText($0, locale: locale, timeZone: timeZone) } ?? Self.unknownText
     }
 
     public static let unknownText = "Date unknown"
+    public static let someoneElse = "Someone else"
+
+    /// The line as read out and shown: the day, then "· Maya" for a reading that is not the owner's.
+    public var shown: String { who.map { "\(text) · \($0)" } ?? text }
 
     public static func dayText(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
         date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: timeZone))

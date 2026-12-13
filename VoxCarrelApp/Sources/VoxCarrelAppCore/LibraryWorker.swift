@@ -1251,9 +1251,9 @@ public actor LibraryWorker {
 
     // MARK: Readings
 
-    public func addReading(toBook bookId: Int64, on date: Date?) throws {
+    public func addReading(toBook bookId: Int64, on date: Date?, for patronId: Int64?) throws {
         guard isBookId(bookId) else { throw LibraryError.bookNotFound(bookId) }
-        try store.addReading(toBook: bookId, on: date, basis: .byHand)
+        try store.addReading(toBook: bookId, on: date, basis: .byHand, for: patronId)
     }
 
     public func changeReading(id: Int64, to date: Date?) throws {
@@ -1355,9 +1355,10 @@ public actor LibraryWorker {
 
     /// Brings such a history into the library, or says what doing so would do.
     public func bringInReadingHistory(
-        _ items: [ReadingHistoryItem], from source: ReadingHistoryFile.Source, unreadable: [Int], apply: Bool
+        _ items: [ReadingHistoryItem], from source: ReadingHistoryFile.Source, unreadable: [Int], apply: Bool,
+        for patronId: Int64?
     ) throws -> ReadingHistoryReport {
-        try service.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: apply)
+        try service.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: apply, for: patronId)
     }
 
     /// Says that a book is no longer held in a place. False when that would leave a

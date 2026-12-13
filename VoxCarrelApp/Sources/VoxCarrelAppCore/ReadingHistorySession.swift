@@ -10,6 +10,9 @@ public enum ReadingHistoryText {
     public static let reading = "Reading the file and working out what would change…"
     public static let working = "Bringing in the reading history…"
     public static let matchedTitle = "Books you have, with dates or ratings to add"
+    /// The first list's title when the readings are for someone else.
+    public static func matchedTitle(for name: String) -> String { "Books you have, with readings to add for \(name)" }
+    public static let personPicker = "For"
     public static let nothingNewTitle = "Already here, nothing to add"
     public static let notInLibraryTitle = "Not in your library"
     /// Said under the heading of the books the library does not have.
@@ -59,12 +62,15 @@ public final class ReadingHistorySession {
     public private(set) var notice: String?
     /// Which service the file came from; nil when it is from neither.
     public let source: ReadingHistoryFile.Source?
+    /// Whose readings these are; nil for the owner.
+    public private(set) var patronId: Int64?
 
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private let worker: LibraryWorker
     @ObservationIgnored private let file: URL
     @ObservationIgnored private var items: [ReadingHistoryItem] = []
     @ObservationIgnored private var unreadable: [Int] = []
+    @ObservationIgnored private var readFrom: ReadingHistoryFile.Source?
 
     init(model: AppModel, worker: LibraryWorker, file: URL, source: ReadingHistoryFile.Source?) {
         self.model = model
@@ -79,8 +85,9 @@ public final class ReadingHistorySession {
             let read = try await worker.readingHistory(inFile: file)
             items = read.items
             unreadable = read.unreadable
+            readFrom = read.source
             let report = try await worker.bringInReadingHistory(
-                read.items, from: read.source, unreadable: read.unreadable, apply: false)
+                read.items, from: read.source, unreadable: read.unreadable, apply: false, for: patronId)
             guard model?.readingHistory === self else { return }
             stage = .review(report)
         } catch ReadingHistoryFile.Problem.notAList, ReadingHistoryFile.Problem.notAReadingHistory {
@@ -92,19 +99,37 @@ public final class ReadingHistorySession {
         }
     }
 
+    /// Works the review out again for this person (nil is the owner). Only while reviewing.
+    public func choose(patron id: Int64?) async {
+        guard case .review = stage, let model, let readFrom, model.readingHistory === self, id != patronId else { return }
+        let was = patronId
+        patronId = id
+        notice = nil
+        do {
+            let report = try await worker.bringInReadingHistory(
+                items, from: readFrom, unreadable: unreadable, apply: false, for: id)
+            guard model.readingHistory === self, patronId == id else { return }
+            stage = .review(report)
+        } catch {
+            guard model.readingHistory === self, patronId == id else { return }
+            patronId = was
+            notice = UserMessage.text(for: error)
+        }
+    }
+
     /// Brings it in, as one operation.
     public func confirm() async {
         guard case .review(let shown) = stage, let model, model.readingHistory === self, let source else { return }
         stage = .working
         notice = nil
-        let items = items, unreadable = unreadable
+        let items = items, unreadable = unreadable, patronId = patronId
         var report = shown
         var problem: String?
         var applied = false
         await model.perform(ReadingHistoryText.working) { worker in
             applied = true
             do {
-                report = try await worker.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: true)
+                report = try await worker.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: true, for: patronId)
             } catch {
                 problem = UserMessage.text(for: error)
             }

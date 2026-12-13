@@ -1,5 +1,6 @@
 import SwiftUI
 import VoxCarrelAppCore
+import VoxCarrelCore
 
 /// The "Read" list of the inspector: each time the book was finished, with a date to change,
 /// "Date Unknown" and "Remove" on its line, and "Add a Reading…". A change applies at once,
@@ -8,6 +9,8 @@ struct ReadingsEditor: View {
     @Environment(AppModel.self) private var model
     @State private var adding = false
     @State private var draft = ReadingDraft()
+    /// Whose reading is being added; nil is the owner.
+    @State private var reader: Int64?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -19,17 +22,21 @@ struct ReadingsEditor: View {
             }
             Button("Add a Reading…") {
                 draft = ReadingDraft()
+                reader = nil
                 adding = true
             }
             .help("Record another time you finished this book")
             .accessibilityIdentifier("inspector.addReading")
             .popover(isPresented: $adding) {
-                ReadingPopover(draft: $draft, confirm: "Add", allowsUnknown: true) {
+                ReadingPopover(
+                    draft: $draft, confirm: "Add", allowsUnknown: true,
+                    people: model.patrons.count > 1 ? model.patrons : [], reader: $reader
+                ) {
                     adding = false
                 } done: {
                     adding = false
-                    let day = draft.chosen
-                    Task { await model.addReading(on: day) }
+                    let day = draft.chosen, person = reader
+                    Task { await model.addReading(on: day, for: person) }
                 }
             }
         }
@@ -44,11 +51,22 @@ private struct ReadingPopover: View {
     @Binding var draft: ReadingDraft
     let confirm: String
     let allowsUnknown: Bool
+    /// Who the reading can be for, the owner first; empty when the library has one person.
+    var people: [Patron] = []
+    @Binding var reader: Int64?
     let cancel: () -> Void
     let done: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !people.isEmpty {
+                Picker("For", selection: $reader) {
+                    ForEach(people) { patron in
+                        Text(patron.name).tag(patron.isOwner ? nil : Optional(patron.id))
+                    }
+                }
+                .accessibilityIdentifier("inspector.reading.for")
+            }
             DatePicker("Date finished", selection: $draft.day, displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
@@ -96,7 +114,7 @@ private struct ReadingRow: View {
         }
         .font(.callout)
         .popover(isPresented: $setting) {
-            ReadingPopover(draft: $draft, confirm: "Set", allowsUnknown: false) {
+            ReadingPopover(draft: $draft, confirm: "Set", allowsUnknown: false, reader: .constant(nil)) {
                 setting = false
             } done: {
                 setting = false
@@ -105,11 +123,11 @@ private struct ReadingRow: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(line.text)
+        .accessibilityLabel(line.shown)
     }
 
     private var date: some View {
-        Text(line.text)
+        Text(line.shown)
             .lineLimit(1)
             .fixedSize()
             .foregroundStyle(line.date == nil ? .secondary : .primary)

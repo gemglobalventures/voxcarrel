@@ -322,13 +322,14 @@ extension AppModel {
     // MARK: Readings
 
     /// Adds a reading to the inspected book, on that day or, with no date, of unknown date.
-    /// Applies at once, as the status does.
-    public func addReading(on date: Date?) async {
+    /// Applies at once, as the status does. For someone other than the owner (`patronId`) the
+    /// book's status is left as it is.
+    public func addReading(on date: Date?, for patronId: Int64? = nil) async {
         guard case .one(let detail, _) = inspecting, !holdsMissing([detail.row.id]) else { return }
         let id = detail.row.id
         let day = date.map { Self.noon(of: $0) }
         await perform("Updating…") { worker in
-            try await worker.addReading(toBook: id, on: day)
+            try await worker.addReading(toBook: id, on: day, for: patronId)
         }
     }
 
