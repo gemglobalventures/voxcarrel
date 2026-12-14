@@ -231,15 +231,8 @@ extension LibraryService {
         merged.rating = ([kept] + others).map(\.rating).max() ?? kept.rating
         merged.dateAdded = ([kept] + others).map(\.dateAdded).min() ?? kept.dateAdded
 
-        func rank(_ status: ReadStatus) -> Int {
-            switch status {
-            case .unread: 0
-            case .inProgress: 1
-            case .finished: 2
-            }
-        }
-        if let furthest = others.max(by: { rank($0.readStatus) < rank($1.readStatus) }),
-           rank(furthest.readStatus) > rank(kept.readStatus),
+        if let furthest = others.max(by: { $0.readStatus.rank < $1.readStatus.rank }),
+           furthest.readStatus.rank > kept.readStatus.rank,
            // Of several as far along, the first chosen.
            let source = others.first(where: { $0.readStatus == furthest.readStatus }) {
             merged.readStatus = source.readStatus

@@ -150,14 +150,7 @@ extension LibraryService {
 
     /// The status a book moves on to; nil when what Audible says is no further along.
     static func movedOn(_ current: ReadStatus, to audible: ReadStatus) -> ReadStatus? {
-        func rank(_ status: ReadStatus) -> Int {
-            switch status {
-            case .unread: 0
-            case .inProgress: 1
-            case .finished: 2
-            }
-        }
-        return rank(audible) > rank(current) ? audible : nil
+        audible.rank > current.rank ? audible : nil
     }
 
     private static func set(_ status: ReadStatus, on book: inout Book, at now: Date) {

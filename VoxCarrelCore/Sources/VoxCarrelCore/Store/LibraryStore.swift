@@ -856,6 +856,8 @@ public final class LibraryStore: Sendable {
                 book.setReadStatus(status, on: date)
                 try book.update(db)
                 try Self.record(BookEvent.between(before, book, at: date), in: db)
+                // A book given up on leaves the queue; the rest keep their order.
+                if status == .didNotFinish { try db.execute(sql: "DELETE FROM upNext WHERE bookId = ?", arguments: [id]) }
             }
         }
     }

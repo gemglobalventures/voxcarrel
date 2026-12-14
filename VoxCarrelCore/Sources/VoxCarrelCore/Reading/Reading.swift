@@ -106,7 +106,7 @@ extension LibraryStore {
                         at: date ?? Date(), basis: basis, detail: detail)
                 ], in: db)
             let id = db.lastInsertedRowID
-            if patronId == nil { try Self.settle(bookId: bookId, in: db) }
+            if patronId == nil { try Self.settle(bookId: bookId, finishing: true, in: db) }
             return Reading(
                 id: id, bookId: bookId, finished: date, basis: basis, list: list, patronId: patronId)
         }
@@ -280,15 +280,16 @@ extension LibraryStore {
     /// Makes the book agree with the owner's readings, without a history line of its own: its
     /// date is the latest known reading, and an unread book that has a reading is finished. Where
     /// the reader is with a book being read again is theirs: it stays in progress. A book
-    /// that has none is left as it is, but for the date.
-    private static func settle(bookId: Int64, in db: Database) throws {
+    /// that has none is left as it is, but for the date. A reading just added (`finishing`)
+    /// also finishes a book given up on; other changes to readings leave that status alone.
+    private static func settle(bookId: Int64, finishing: Bool = false, in db: Database) throws {
         let readings = Reading.ordered(try events(forBook: bookId, in: db), owner: { _ in bookId })
             .filter { $0.patronId == nil }
         let latest = readings.compactMap(\.finished).max()
         try Book.filter(key: bookId).updateAll(db, Column("dateFinished").set(to: latest))
         guard !readings.isEmpty, var book = try Book.fetchOne(db, key: bookId) else { return }
         let before = book
-        if book.readStatus == .unread { book.readStatus = .finished }
+        if book.readStatus == .unread || (finishing && book.readStatus == .didNotFinish) { book.readStatus = .finished }
         if book != before { try book.update(db) }
     }
 }

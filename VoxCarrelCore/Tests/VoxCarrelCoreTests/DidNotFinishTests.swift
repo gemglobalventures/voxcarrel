@@ -1,0 +1,106 @@
+import Foundation
+import Testing
+@testable import VoxCarrelCore
+
+/// A book given up on: did not finish, the fourth read status.
+@Suite struct DidNotFinishTests {
+    typealias F = LibraryFixture
+    let dayA = Date(timeIntervalSince1970: 1_700_000_000)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func add(
+        _ f: F, _ title: String, series: String? = nil, number: String? = nil, status: ReadStatus = .unread
+    ) throws -> Int64 {
+        var metadata = BookMetadata(title: title, authors: ["Tom Clancy"])
+        metadata.series = series
+        metadata.seriesNumber = number
+        var book = Book(metadata: metadata)
+        book.readStatus = status
+        return try #require(try f.store.insert(book, files: []).id)
+    }
+
+    // MARK: The status
+
+    @Test func rankPutsDidNotFinishBesideInProgress() {
+        #expect(ReadStatus.allCases.map(\.rank) == [0, 1, 2, 1])
+    }
+
+    @Test func markingAnUnreadBookLeavesItsDatesAlone() throws {
+        let f = try F()
+        let id = try add(f, "Gave Up")
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.readStatus == .didNotFinish)
+        #expect(book.dateStarted == nil && book.dateFinished == nil)
+    }
+
+    @Test func markingAFinishedBookKeepsItsFinish() throws {
+        let f = try F()
+        let id = try add(f, "Read Once")
+        try f.service.setReadStatus(.finished, for: [id], on: dayA)
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.readStatus == .didNotFinish && book.dateFinished == dayA)
+    }
+
+    @Test func markingWritesADidNotFinishLine() throws {
+        let f = try F()
+        let id = try add(f, "Gave Up")
+        try f.service.setReadStatus(.inProgress, for: [id], on: dayA)
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        let last = try #require(try f.store.events(forBook: id).max { $0.at < $1.at })
+        #expect(last.kind == .didNotFinish && last.at == now)
+        #expect(BookEventKind.didNotFinish.rawValue == "didNotFinish")
+    }
+
+    @Test func markingTakesTheBookOutOfTheQueue() throws {
+        let f = try F()
+        let a = try add(f, "A"), b = try add(f, "B"), c = try add(f, "C")
+        try f.service.addToUpNext([a, b, c])
+        try f.service.setReadStatus(.didNotFinish, for: [b], on: now)
+        #expect(try f.store.upNextIds() == [a, c])
+    }
+
+    @Test func addingAReadingFinishesADidNotFinishBook() throws {
+        let f = try F()
+        let id = try add(f, "Came Back To It")
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: dayA)
+        try f.store.addReading(toBook: id, on: now, basis: .byHand)
+        #expect(try f.store.book(id: id)?.readStatus == .finished)
+    }
+
+    @Test func removingAnotherReadingLeavesADidNotFinishBookAlone() throws {
+        let f = try F()
+        let id = try add(f, "Re-read, Given Up")
+        let first = try f.store.addReading(toBook: id, on: dayA, basis: .byHand)
+        try f.store.addReading(toBook: id, on: dayA.addingTimeInterval(86_400), basis: .byHand)
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        try f.store.removeReading(id: first.id)
+        #expect(try f.store.book(id: id)?.readStatus == .didNotFinish)
+    }
+
+    // MARK: Up Next
+
+    @Test func aDidNotFinishBookIsNotInProgressInUpNext() throws {
+        let f = try F()
+        let reading = try add(f, "Reading", status: .inProgress)
+        _ = try add(f, "Stopped", status: .didNotFinish)
+        #expect(try f.service.upNext(for: nil).inProgress.map(\.id) == [reading])
+    }
+
+    @Test func stoppingPartWayThroughASeriesSuggestsNothingNext() throws {
+        let f = try F()
+        _ = try add(f, "S One", series: "Saga", number: "1", status: .finished)
+        _ = try add(f, "S Two", series: "Saga", number: "2", status: .didNotFinish)
+        _ = try add(f, "S Three", series: "Saga", number: "3")
+        #expect(try f.service.upNext(for: nil).nextInSeries.isEmpty)
+    }
+
+    @Test func aDidNotFinishBookQueuedByHandStaysQueued() throws {
+        let f = try F()
+        let id = try add(f, "Second Try")
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        try f.service.addToUpNext([id])
+        #expect(try f.service.upNext(for: nil).queued.map(\.id) == [id])
+    }
+}

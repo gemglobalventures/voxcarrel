@@ -18,6 +18,8 @@ public struct BookEventKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let started = BookEventKind(rawValue: "started")
     public static let finished = BookEventKind(rawValue: "finished")
     public static let markedUnread = BookEventKind(rawValue: "markedUnread")
+    /// The book was given up on.
+    public static let didNotFinish = BookEventKind(rawValue: "didNotFinish")
     /// Another entry was merged into this one: `title` and `from` say which.
     public static let merged = BookEventKind(rawValue: "merged")
     /// The book left the library.
@@ -112,6 +114,7 @@ extension BookEvent {
             case .unread: break
             case .inProgress: events.append(event(.started, at: after.dateStarted ?? at))
             case .finished: events.append(event(.finished, at: after.dateFinished ?? at))
+            case .didNotFinish: events.append(event(.didNotFinish))
             }
             return events
         }
@@ -132,6 +135,7 @@ extension BookEvent {
             case .unread: events.append(event(.markedUnread))
             case .inProgress: events.append(event(.started, at: after.dateStarted ?? at))
             case .finished: events.append(event(.finished, at: after.dateFinished ?? at))
+            case .didNotFinish: events.append(event(.didNotFinish))
             }
         }
         return events

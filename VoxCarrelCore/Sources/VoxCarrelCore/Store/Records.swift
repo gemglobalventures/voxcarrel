@@ -6,6 +6,18 @@ public enum ReadStatus: String, Codable, Sendable, CaseIterable {
     case unread
     case inProgress
     case finished
+    /// Given up on. Saved as "didNotFinish", which 1.0 cannot read.
+    case didNotFinish
+
+    /// How far along a status is: unread 0, begun 1, finished 2. Did not finish is begun.
+    /// Where two are equal, the one already held is kept.
+    public var rank: Int {
+        switch self {
+        case .unread: 0
+        case .inProgress, .didNotFinish: 1
+        case .finished: 2
+        }
+    }
 }
 
 /// A place other than the library's own files where a book can be held.
@@ -408,7 +420,8 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
 
     /// Sets the read status and keeps the dates consistent with it:
     /// unread clears both; in progress records when it started and clears the
-    /// finish date; finished records the finish date (and a start date if none).
+    /// finish date; finished records the finish date (and a start date if none); did not
+    /// finish changes neither date.
     public mutating func setReadStatus(_ status: ReadStatus, on date: Date = Date()) {
         readStatus = status
         switch status {
@@ -421,6 +434,9 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         case .finished:
             dateStarted = dateStarted ?? date
             dateFinished = date
+        case .didNotFinish:
+            // Both dates stay: when it was begun, and any earlier finish.
+            break
         }
     }
 
