@@ -297,6 +297,60 @@ import VoxCarrelFixtures
 
     // MARK: The status bar
 
+    // EX7: work nobody asked for (a device's report) runs out of sight: no label, so no
+    // progress sheet comes up over the window, and what only reads reads nothing again.
+    @Test func EX7_quietWorkShowsNothingAndOnlyAChangeIsReadAgain() async throws {
+        let h = try await Harness.demo()
+        let id = try h.id("Quiet Rivers")
+        @Sendable func retitle(_ title: String, _ service: LibraryService) throws {
+            var book = try #require(try service.store.book(id: id))
+            book.metadata.title = title
+            try service.store.update(book)
+        }
+        func shown() -> String? { h.model.rows.first { $0.id == id }?.book.metadata.title }
+
+        // A read: its answer comes back, with nothing shown and nothing read again, so a
+        // change the window has not been told of stays unseen.
+        var labelSeen: String? = "unset"
+        let title = await h.model.performQuietly(changing: false) { worker in
+            labelSeen = h.model.busyLabel
+            return try await worker.withService { service in
+                try retitle("Quieter Rivers", service)
+                return try #require(try service.store.book(id: id)).metadata.title
+            }
+        }
+        #expect(title == "Quieter Rivers")
+        #expect(labelSeen == nil && h.model.progressSheetLabel == nil)
+        #expect(shown() == "Quiet Rivers")
+
+        // A change: read again when it ends, still with nothing shown meanwhile.
+        let changed = await h.model.performQuietly(changing: true) { worker in
+            labelSeen = h.model.busyLabel
+            try await worker.withService { try retitle("Quietest Rivers", $0) }
+            return true
+        }
+        #expect(changed == true && labelSeen == nil)
+        #expect(shown() == "Quietest Rivers")
+        #expect(h.model.busyLabel == nil && h.model.alert == nil)
+    }
+
+    // EX7b: it waits for the owner: not run while an operation of theirs is running, or
+    // with no library open. The caller tries again later.
+    @Test func EX7b_quietWorkIsNotRunWhileTheAppIsBusyOrWithoutALibrary() async throws {
+        let h = try await Harness.demo()
+        var wasRun = false
+        var quiet: Bool?
+        _ = await h.model.performExtensionWork("Joining parts…") { _ in
+            quiet = await h.model.performQuietly(changing: false) { _ in wasRun = true; return true }
+        }
+        #expect(quiet == nil && !wasRun)
+
+        let none = try Harness(root: try makeTempDir(), choose: false)
+        await none.model.start()
+        let answer = await none.model.performQuietly(changing: false) { _ in wasRun = true; return true }
+        #expect(answer == nil && !wasRun)
+    }
+
     @Test func EX_aNoteInTheStatusBarIsShownWhileItHasSomethingToSayAndOpensItsTab() async throws {
         let h = try await Harness.demo()
         #expect(h.model.statusItems.isEmpty && h.model.settingsTab == "general")

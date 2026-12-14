@@ -403,4 +403,28 @@ extension AppModel {
         await finish()
         return succeeded
     }
+
+    /// EX7: runs work nobody asked for (what a device reports, a place to set against a
+    /// book's text) out of sight: `busyLabel` is not set, so no progress sheet comes up
+    /// over the window, and a sheet put up while the app is in the background bounces its
+    /// icon in the Dock. The library still does one thing at a time: the work runs on the
+    /// worker, and is not run while an operation of the owner's is running, with no library
+    /// open, or while a sheet that does its own work is up. The caller tries again later.
+    /// Everything shown is read again afterwards only when `changing`; an error the work
+    /// throws is shown as a sentence, as an operation's is.
+    ///
+    /// - Returns: What the work returned; nil when it was not run or threw.
+    public func performQuietly<T>(changing: Bool, _ work: (LibraryWorker) async throws -> T) async -> T? {
+        guard busyLabel == nil, let worker, layoutPreview == nil,
+              sendSession == nil || sendIsActing, mergeSession == nil || mergeIsActing
+        else { return nil }
+        var result: T?
+        do {
+            result = try await work(worker)
+        } catch {
+            show(error)
+        }
+        if changing { await reloadAll(keepEdits: true) }
+        return result
+    }
 }
