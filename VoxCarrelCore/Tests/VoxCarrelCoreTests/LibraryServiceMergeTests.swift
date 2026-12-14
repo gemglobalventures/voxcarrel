@@ -1153,4 +1153,16 @@ final class EndingFailingFileManager: FileManager, @unchecked Sendable {
         #expect(try f.service.librarySeriesBooks(named: "Dune Chronicles").map(\.id) == [ebook])
         #expect(try f.store.books(where: .series, equals: "Dune Chronicles").map(\.id) == [ebook])
     }
+
+    @Test func aMergeKeepsTheKeptStatusWhenAsFarAlong() {
+        var stopped = Book(metadata: BookMetadata(title: "T", authors: ["A"]))
+        stopped.readStatus = .didNotFinish
+        var reading = stopped
+        reading.readStatus = .inProgress
+        #expect(LibraryService.mergedDetails(kept: stopped, others: [reading]).readStatus == .didNotFinish)
+        #expect(LibraryService.mergedDetails(kept: reading, others: [stopped]).readStatus == .inProgress)
+        var finished = stopped
+        finished.readStatus = .finished
+        #expect(LibraryService.mergedDetails(kept: stopped, others: [finished]).readStatus == .finished)
+    }
 }

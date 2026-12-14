@@ -282,6 +282,9 @@ import Testing
         #expect(two.readStatus == .finished && two.asin == "B000000002")
         #expect(LibraryService.movedOn(.unread, to: .unread) == nil && LibraryService.movedOn(.finished, to: .inProgress) == nil)
         #expect(LibraryService.movedOn(.unread, to: .finished) == .finished)
+        // Given up on here: Audible's "in progress" leaves it, "finished" moves it on.
+        #expect(LibraryService.movedOn(.didNotFinish, to: .inProgress) == nil)
+        #expect(LibraryService.movedOn(.didNotFinish, to: .finished) == .finished)
     }
 
     @Test func AL9_coversAreStoredOnlyForBooksThatHaveNone() throws {

@@ -407,10 +407,13 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         #expect(Plan.changes(here: here(.finished), there: there(.reading)) == [.statusThere(from: .reading, to: .read)])
         #expect(Plan.changes(here: here(.unread), there: there(.read)) == [.statusHere(from: .unread, to: .finished)])
         #expect(Plan.changes(here: here(.inProgress), there: there(.wantToRead)) == [.statusThere(from: .wantToRead, to: .reading)])
-        // Set aside there: left alone, unless it has been finished here.
-        #expect(Plan.changes(here: here(.inProgress), there: there(.didNotFinish)).isEmpty)
-        #expect(Plan.changes(here: here(.unread), there: there(.ignored)).isEmpty)
+        // Did not finish there: it reaches a book unread or begun here, never a finished one.
+        #expect(Plan.changes(here: here(.inProgress), there: there(.didNotFinish)) == [.statusHere(from: .inProgress, to: .didNotFinish)])
+        #expect(Plan.changes(here: here(.unread), there: there(.didNotFinish)) == [.statusHere(from: .unread, to: .didNotFinish)])
         #expect(Plan.changes(here: here(.finished), there: there(.didNotFinish)) == [.statusThere(from: .didNotFinish, to: .read)])
+        #expect(Plan.changes(here: here(.didNotFinish), there: there(.didNotFinish)).isEmpty)
+        // Ignored there: left alone.
+        #expect(Plan.changes(here: here(.unread), there: there(.ignored)).isEmpty)
 
         // Put in step before: the side that has moved since is followed, even backwards.
         let before = Plan.Before(here: .finished, hereRating: 4, there: .read, thereRating: 4)
@@ -420,7 +423,14 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         let begun = Plan.Before(here: .unread, hereRating: 0, there: .wantToRead, thereRating: nil)
         #expect(Plan.changes(here: here(.inProgress), there: there(.read), before: begun) == [.statusHere(from: .inProgress, to: .finished)])
         // Moved there to something this library has no word for: nothing here.
-        #expect(Plan.changes(here: here(.unread), there: there(.didNotFinish), before: begun).isEmpty)
+        #expect(Plan.changes(here: here(.unread), there: there(.ignored), before: begun).isEmpty)
+        // Marked did not finish on Hardcover after finishing: that is the owner's word, so it comes here.
+        #expect(Plan.changes(here: here(.finished, 4), there: there(.didNotFinish, rating: 4), before: before) == [.statusHere(from: .finished, to: .didNotFinish)])
+        // And the other way: given up on here, Hardcover is told.
+        let reading = Plan.Before(here: .inProgress, hereRating: 0, there: .reading, thereRating: nil)
+        #expect(Plan.changes(here: here(.didNotFinish), there: there(.reading), before: reading) == [.statusThere(from: .reading, to: .didNotFinish)])
+        #expect(Plan.there(for: .didNotFinish) == .didNotFinish && Plan.here(for: .didNotFinish) == .didNotFinish)
+        #expect(Plan.here(for: .ignored) == nil)
 
         // Ratings: one side without takes the other's; a half is rounded here and never below one star.
         #expect(Plan.changes(here: here(.finished, 3), there: there(.read)) == [.ratingThere(from: nil, to: 3)])
@@ -435,8 +445,8 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         // A status and a rating at once.
         #expect(Plan.changes(here: here(.finished, 5), there: there(.reading)) == [.statusThere(from: .reading, to: .read), .ratingThere(from: nil, to: 5)])
         // The two ways across.
-        #expect(ReadStatus.allCases.map(Plan.there(for:)) == [.wantToRead, .reading, .read])
-        #expect(HardcoverStatus.allCases.map(Plan.here(for:)) == [.unread, .inProgress, .finished, .inProgress, nil, nil])
+        #expect(ReadStatus.allCases.map(Plan.there(for:)) == [.wantToRead, .reading, .read, .didNotFinish])
+        #expect(HardcoverStatus.allCases.map(Plan.here(for:)) == [.unread, .inProgress, .finished, .inProgress, .didNotFinish, nil])
     }
 
     @Test func HC21_aBooksTieToHardcoverIsKeptInTheCatalogueAndGoesWithTheBook() throws {

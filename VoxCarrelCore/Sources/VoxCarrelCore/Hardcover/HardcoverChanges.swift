@@ -285,7 +285,8 @@ public enum HardcoverPlan {
         case .wantToRead: .unread
         case .reading, .paused: .inProgress
         case .read: .finished
-        case .didNotFinish, .ignored: nil
+        case .didNotFinish: .didNotFinish
+        case .ignored: nil
         }
     }
 
@@ -312,6 +313,11 @@ public enum HardcoverPlan {
                         changes.append(.statusThere(from: there.status, to: Self.there(for: here.status)))
                     } else if thereAsHere.rank > here.status.rank {
                         changes.append(.statusHere(from: here.status, to: thereAsHere))
+                    } else if thereAsHere == .didNotFinish {
+                        // As far along, but given up on says more than being read.
+                        changes.append(.statusHere(from: here.status, to: .didNotFinish))
+                    } else if here.status == .didNotFinish {
+                        changes.append(.statusThere(from: there.status, to: .didNotFinish))
                     }
                 } else if here.status == .finished {
                     // Set aside there, finished here: finished is the later word.
