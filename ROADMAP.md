@@ -33,6 +33,7 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 - [ ] Older ebook formats made into EPUB without calibre installed
 - [ ] Several libraries, with a switcher
 - [ ] Export to a calibre library or a plain folder
+- [ ] Chapters read from a cue sheet that comes with an audiobook
 
 ---
 
