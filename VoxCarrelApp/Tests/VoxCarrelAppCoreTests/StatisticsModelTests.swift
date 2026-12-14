@@ -56,6 +56,24 @@ import VoxCarrelFixtures
         #expect(stats.library.books > 0)
     }
 
+    @Test func theLibrarysSizeOnDiskIsItsFilesFound() async throws {
+        let h = try await Harness.empty()
+        let store = try h.store()
+        let folder = store.libraryRoot.appendingPathComponent("Calloway/Harbour Lights")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(count: 2_000).write(to: folder.appendingPathComponent("Harbour Lights.m4b"))
+        try Data(count: 500).write(to: folder.appendingPathComponent("notes.pdf"))
+        _ = try store.insert(
+            Book(metadata: BookMetadata(title: "Harbour Lights", authors: ["Ines Calloway"]), folderPath: "Calloway/Harbour Lights", needsAttention: false),
+            files: [
+                BookFile(path: "Calloway/Harbour Lights/Harbour Lights.m4b", format: .m4b, role: .audio, position: 0),
+                BookFile(path: "Calloway/Harbour Lights/notes.pdf", format: .pdf, role: .extra, position: 0),
+                BookFile(path: "Calloway/Harbour Lights/gone.m4b", format: .m4b, role: .audio, position: 1),
+            ])
+        let stats = await stats(h)
+        #expect(stats.library.bytes == 2_500)
+    }
+
     @Test func changingTheYearChangesTheFigures() async throws {
         let h = try await Harness.demo()
         let titles = sixTitles(h)
@@ -276,6 +294,7 @@ import VoxCarrelFixtures
     @Test func theWordsOfThePage() {
         #expect(StatisticsText.nothingReadIn(2026) == "Nothing read in 2026.")
         #expect(StatisticsText.withNoDate(12) == "and 12 with no date")
+        #expect(StatisticsText.diskSize(1_200_000_000_000) == ByteCountFormatter.string(fromByteCount: 1_200_000_000_000, countStyle: .file))
         let day = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 12))!
         #expect(StatisticsText.dayText(day, locale: Locale(identifier: "en_US")) == "December 2, 2026")
         #expect(StatisticsText.dayText(day, locale: Locale(identifier: "en_GB")) == "2 December 2026")

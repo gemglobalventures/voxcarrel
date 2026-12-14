@@ -275,16 +275,19 @@ public struct LibraryFigures: Equatable, Sendable {
     public var longest: Int64?
     /// The year the earliest book was added.
     public var since: Int?
+    /// The size of the books' files on disk, in bytes.
+    public var bytes: Int64 = 0
 
     /// The figures for owned books. `formats` gives, for each book, the names of the
-    /// formats of its files ("m4b", "epub").
+    /// formats of its files ("m4b", "epub"), and `bytes` the size of its files on disk.
     ///
     /// Audiobooks, ebooks and comics are counted as the sidebar's lists of them are, so
     /// that each figure is the list it opens: `audioBookIds` the books with an audio file
     /// or copy, `ebookBookIds` those with an ebook file or copy, and `comicBookIds` those
     /// whose ebooks are all comics. A book with both forms is in both counts.
     public static func make(
-        books: [Book], formats: [Int64: Set<String>], audioBookIds: Set<Int64>, ebookBookIds: Set<Int64>,
+        books: [Book], formats: [Int64: Set<String>], bytes: [Int64: Int64] = [:],
+        audioBookIds: Set<Int64>, ebookBookIds: Set<Int64>,
         comicBookIds: Set<Int64>, calendar: Calendar = .current
     ) -> LibraryFigures {
         var figures = LibraryFigures()
@@ -299,6 +302,7 @@ public struct LibraryFigures: Equatable, Sendable {
             guard let id = book.id else { continue }
             figures.books += 1
             let names = formats[id] ?? []
+            figures.bytes += bytes[id] ?? 0
             if audioBookIds.contains(id) { figures.audiobooks += 1 }
             if ebookBookIds.contains(id) {
                 if comicBookIds.contains(id) { figures.comics += 1 } else { figures.ebooks += 1 }

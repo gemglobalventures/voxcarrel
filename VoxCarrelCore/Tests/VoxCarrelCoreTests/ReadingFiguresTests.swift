@@ -303,6 +303,13 @@ import Testing
         #expect(figures.series == 1)
     }
 
+    @Test func sizeOnDiskCountsOnlyTheBooksGiven() {
+        let figures = LibraryFigures.make(
+            books: [book(1), book(2)], formats: [:], bytes: [1: 1_000, 2: 500, 9: 7_000],
+            audioBookIds: [], ebookBookIds: [], comicBookIds: [], calendar: calendar)
+        #expect(figures.bytes == 1_500)
+    }
+
     @Test func audiobooksEbooksAndComicsAreCountedAsTheSidebarCountsThem() {
         let both = book(1), audible = book(2), comic = book(3), ebook = book(4)
         let figures = LibraryFigures.make(

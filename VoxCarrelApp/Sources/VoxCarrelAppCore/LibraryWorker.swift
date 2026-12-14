@@ -188,8 +188,11 @@ public actor LibraryWorker {
                 read.audioBookIds = try store.bookIds(having: .audio)
                 read.ebookBookIds = try store.bookIds(having: .ebook)
                 read.comicBookIds = try store.comicBookIds()
-                for file in try store.allFiles() where file.role != .extra {
-                    if let id = file.bookId { read.formats[id, default: []].insert(file.format.rawValue) }
+                for file in try store.allFiles() {
+                    guard let id = file.bookId else { continue }
+                    if file.role != .extra { read.formats[id, default: []].insert(file.format.rawValue) }
+                    let size = (try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                    read.bytes[id, default: 0] += Int64(size)
                 }
                 read.patrons = try store.patrons()
                 return read

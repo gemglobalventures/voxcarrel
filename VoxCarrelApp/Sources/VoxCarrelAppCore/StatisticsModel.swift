@@ -14,6 +14,8 @@ public struct StatisticsRead: Sendable {
     public var comicBookIds: Set<Int64> = []
     /// The names of the formats of each book's files.
     public var formats: [Int64: Set<String>] = [:]
+    /// The size on disk of each book's files, in bytes; a file not found counts nothing.
+    public var bytes: [Int64: Int64] = [:]
     /// The people of the library who are not removed, the owner first.
     public var patrons: [Patron] = []
 
@@ -53,6 +55,11 @@ public enum StatisticsText {
     /// "Nothing read in 2026.", or for all time "Nothing read in this time."
     public static func nothingReadIn(_ year: Int?) -> String {
         "Nothing read in \(year.map(String.init) ?? "this time")."
+    }
+
+    /// The library's size on disk as Finder writes a file's: "1.2 TB".
+    public static func diskSize(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     /// "and 12 with no date", under the all-time figures.
@@ -274,7 +281,7 @@ public final class StatisticsModel {
     /// Works everything out again from the read: for when the read is new.
     private func work() {
         library = LibraryFigures.make(
-            books: Array(read.books.values), formats: read.formats, audioBookIds: read.audioBookIds,
+            books: Array(read.books.values), formats: read.formats, bytes: read.bytes, audioBookIds: read.audioBookIds,
             ebookBookIds: read.ebookBookIds, comicBookIds: read.comicBookIds, calendar: calendar)
         workReading()
     }

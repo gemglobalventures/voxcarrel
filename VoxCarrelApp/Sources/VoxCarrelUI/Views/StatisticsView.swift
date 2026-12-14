@@ -318,6 +318,7 @@ struct StatisticsView: View {
                     if library.series > 0 { plain("\(library.series)", "series") }
                     if library.authors > 0 { plain("\(library.authors)", "authors") }
                     if library.hours > 0 { plain(Self.number(library.hours), "hours") }
+                    if library.bytes > 0 { plain(StatisticsText.diskSize(library.bytes), "on disk") }
                     if library.unread > 0 { listed("\(library.unread)", "unread", .unread) }
                     if let since = library.since { plain(String(since), "since") }
                 }
