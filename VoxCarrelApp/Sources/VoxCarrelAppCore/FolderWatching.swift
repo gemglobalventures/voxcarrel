@@ -130,15 +130,30 @@ private final class WatchSession: @unchecked Sendable {
 /// Turns a flood of events into calls of `onChange` on the main actor, no two of them less
 /// than `interval` apart: the first event is reported at once, and any that follow within
 /// the interval are reported together when it ends.
-private final class ChangeRelay: @unchecked Sendable {
+///
+/// It keeps the time with `now` and waits with `later`, which run the report on the main
+/// queue; tests give their own, so that what is reported, and when, does not rest on the
+/// file system's events.
+final class ChangeRelay: @unchecked Sendable {
     private let interval: TimeInterval
+    private let now: @Sendable () -> DispatchTime
+    private let later: @Sendable (DispatchTime, @escaping @Sendable () -> Void) -> Void
     private let lock = NSLock()
     private var onChange: (@MainActor () -> Void)?
     private var isScheduled = false
     private var lastReport: DispatchTime?
 
-    init(interval: TimeInterval, onChange: @escaping @MainActor () -> Void) {
+    init(
+        interval: TimeInterval,
+        now: @escaping @Sendable () -> DispatchTime = { .now() },
+        later: @escaping @Sendable (DispatchTime, @escaping @Sendable () -> Void) -> Void = { deadline, work in
+            DispatchQueue.main.asyncAfter(deadline: deadline, execute: work)
+        },
+        onChange: @escaping @MainActor () -> Void
+    ) {
         self.interval = interval
+        self.now = now
+        self.later = later
         self.onChange = onChange
     }
 
@@ -147,12 +162,12 @@ private final class ChangeRelay: @unchecked Sendable {
         let deadline = lock.withLock { () -> DispatchTime? in
             guard onChange != nil, !isScheduled else { return nil }
             isScheduled = true
-            let now = DispatchTime.now()
+            let now = now()
             guard let lastReport else { return now }
             return max(now, lastReport + interval)
         }
         guard let deadline else { return }
-        DispatchQueue.main.asyncAfter(deadline: deadline) { [self] in
+        later(deadline) { [self] in
             MainActor.assumeIsolated { report() }
         }
     }
@@ -160,7 +175,7 @@ private final class ChangeRelay: @unchecked Sendable {
     @MainActor private func report() {
         let action = lock.withLock { () -> (@MainActor () -> Void)? in
             isScheduled = false
-            lastReport = .now()
+            lastReport = now()
             return onChange
         }
         action?()
