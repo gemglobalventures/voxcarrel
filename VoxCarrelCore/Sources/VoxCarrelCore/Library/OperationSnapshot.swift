@@ -57,6 +57,10 @@ struct OperationSnapshot: Codable, Equatable {
     /// it, and leaves them there.
     var upNextAdded: [Int64] = []
 
+    /// Books the operation took out of Up Next: undo puts them back at the end. Older code
+    /// ignores it, and leaves them out.
+    var upNextRemoved: [Int64] = []
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -74,6 +78,7 @@ struct OperationSnapshot: Codable, Equatable {
         restoresReading = try c.decodeIfPresent(Bool.self, forKey: .restoresReading) ?? false
         readingLinesBefore = try c.decodeIfPresent([ReadingLineBefore].self, forKey: .readingLinesBefore) ?? []
         upNextAdded = try c.decodeIfPresent([Int64].self, forKey: .upNextAdded) ?? []
+        upNextRemoved = try c.decodeIfPresent([Int64].self, forKey: .upNextRemoved) ?? []
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.

@@ -187,11 +187,72 @@ import VoxCarrelFixtures
         #expect(readings.filter { $0.finished == nil }.count == 2)
     }
 
-    @Test func didNotFinishIsSkipped() throws {
+    private func stopped(_ title: String, _ author: String, readOn: [Date] = [], started: Date? = nil) -> ReadingHistoryItem {
+        ReadingHistoryItem(title: title, authors: [author], shelf: .didNotFinish, readOn: readOn, started: started)
+    }
+
+    private func stopLine(_ f: F, _ id: Int64) throws -> BookEvent? {
+        try f.store.events(forBook: id).first { $0.kind == .didNotFinish }
+    }
+
+    @Test func aDidNotFinishRowForABookNotHereIsListedAsNotInTheLibrary() throws {
         let f = try F()
-        let report = try bringIn(f, [ReadingHistoryItem(title: "Kim", authors: ["Rudyard Kipling"], shelf: .didNotFinish)])
-        #expect(report.skipped.map(\.title) == ["Kim"])
+        let report = try bringIn(f, [stopped("Kim", "Rudyard Kipling")])
+        #expect(report.notInLibrary.map(\.title) == ["Kim"])
         #expect(try f.store.books().isEmpty)
+    }
+
+    @Test func aDidNotFinishRowMarksAnUnreadBook() throws {
+        let f = try F()
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        let report = try bringIn(f, [stopped("Kim", "Rudyard Kipling", readOn: [day(2025, 3, 1)])])
+        #expect(report.matched.map(\.note) == ["Did not finish"])
+        #expect(try f.store.book(id: id)?.readStatus == .didNotFinish)
+        let line = try #require(try stopLine(f, id))
+        #expect(line.at == day(2025, 3, 1) && !line.dateIsUnknown && line.basis == .source)
+    }
+
+    @Test func aDidNotFinishRowMarksAnInProgressBookOnTheDayItStartedWhenThatIsAllItSays() throws {
+        let f = try F()
+        let id = try add(f, "Kim", "Rudyard Kipling") { $0.readStatus = .inProgress }
+        try bringIn(f, [stopped("Kim", "Rudyard Kipling", started: day(2024, 6, 2))])
+        #expect(try f.store.book(id: id)?.readStatus == .didNotFinish)
+        #expect(try stopLine(f, id)?.at == day(2024, 6, 2))
+    }
+
+    @Test func aDidNotFinishRowWithNoDateIsOfUnknownDate() throws {
+        let f = try F()
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        try bringIn(f, [stopped("Kim", "Rudyard Kipling")])
+        #expect(try stopLine(f, id)?.dateIsUnknown == true)
+    }
+
+    @Test func aDidNotFinishRowLeavesAFinishedBook() throws {
+        let f = try F()
+        let id = try add(f, "Kim", "Rudyard Kipling") { $0.readStatus = .finished }
+        let report = try bringIn(f, [stopped("Kim", "Rudyard Kipling")])
+        #expect(report.nothingNew == 1 && report.changesNothing)
+        #expect(try f.store.book(id: id)?.readStatus == .finished)
+    }
+
+    @Test func aDidNotFinishRowTakesTheBookOutOfUpNextAndUndoPutsItBack() throws {
+        let f = try F()
+        let other = try add(f, "Emma", "Jane Austen")
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        try f.service.addToUpNext([id, other])
+        try bringIn(f, [stopped("Kim", "Rudyard Kipling")])
+        #expect(try f.store.upNextIds() == [other])
+        _ = try f.service.undoLast()
+        #expect(try f.store.book(id: id)?.readStatus == .unread)
+        #expect(Set(try f.store.upNextIds()) == [id, other])
+        #expect(try stopLine(f, id) == nil)
+    }
+
+    @Test func aReadRowFinishesADidNotFinishBook() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert") { $0.readStatus = .didNotFinish }
+        try bringIn(f, [dune()])
+        #expect(try f.store.book(id: id)?.readStatus == .finished)
     }
 
     @Test func bringingItInTwiceAddsNothing() throws {

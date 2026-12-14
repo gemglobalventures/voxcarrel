@@ -97,6 +97,16 @@ import VoxCarrelFixtures
         #expect(try f.store.upNextIds().isEmpty)
     }
 
+    @Test func didNotFinishIsLeftOutAndListedSinceItIsTheOwners() throws {
+        let f = try F()
+        let id = try add(f)
+        let amy = try amy(f)
+        let report = try bringIn(f, [ReadingHistoryItem(title: "Dune", authors: ["Frank Herbert"], shelf: .didNotFinish)], for: amy)
+        #expect(report.skipped.map(\.note) == ["Did not finish: left out when bringing in for someone else"])
+        #expect(report.changesNothing)
+        #expect(try f.store.book(id: id)?.readStatus != .didNotFinish)
+    }
+
     @Test func onlyTheirOwnUndatedReadingTakesTheDate() throws {
         let f = try F()
         let id = try add(f)

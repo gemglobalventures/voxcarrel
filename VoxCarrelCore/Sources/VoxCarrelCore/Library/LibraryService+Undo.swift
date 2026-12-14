@@ -223,6 +223,8 @@ extension LibraryService {
         change.readingLinesPutBack = snapshot?.readingLinesBefore ?? []
         // Books it put in Up Next leave it again.
         change.upNextRemoved = snapshot?.upNextAdded ?? []
+        // Books it took out of Up Next go back, at the end.
+        change.upNextAdded = snapshot?.upNextRemoved ?? []
         // The entries a merge removed come back under their own ids, with their file
         // rows, their collections and their sent records; and the kept book leaves the
         // collections the merge put it in.

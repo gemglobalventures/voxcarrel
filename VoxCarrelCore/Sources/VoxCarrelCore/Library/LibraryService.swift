@@ -756,6 +756,8 @@ public final class LibraryService {
         var readingLinesBefore: [ReadingLineBefore] = []
         /// Books the operation puts at the end of Up Next, which undo takes out again.
         var upNextAdded: [Int64] = []
+        /// Books the operation takes out of Up Next, which undo puts back at the end.
+        var upNextRemoved: [Int64] = []
 
         mutating func add(
             _ write: LibraryChange.BookWrite, snapshot: BookSnapshot, storedCover: CoverChange,
@@ -783,6 +785,7 @@ public final class LibraryService {
         change.sentRecordMoves = operation.sentRecordMoves
         change.membershipsAdded = operation.membershipsAdded
         change.upNextAdded = operation.upNextAdded
+        change.upNextRemoved = operation.upNextRemoved
         if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
@@ -795,6 +798,7 @@ public final class LibraryService {
                 snapshot.restoresReading = operation.restoresReading
                 snapshot.readingLinesBefore = operation.readingLinesBefore
                 snapshot.upNextAdded = operation.upNextAdded
+                snapshot.upNextRemoved = operation.upNextRemoved
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }

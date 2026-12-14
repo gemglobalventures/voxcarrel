@@ -54,6 +54,18 @@ public struct LibraryChange: Sendable {
         /// When set, these replace the started and finished lines `apply` would write for
         /// this book: each is one finished line, written with the change's batch.
         public var readings: [PlannedReading]?
+        /// When set, the did-not-finish line `apply` writes for this book takes this day
+        /// (nil: of unknown date) and list, as a line from a source.
+        public var stopLine: StopLine?
+
+        public struct StopLine: Sendable, Equatable {
+            public var at: Date?
+            public var list: String?
+            public init(at: Date?, list: String?) {
+                self.at = at
+                self.list = list
+            }
+        }
 
         public init(book: Book, files: [BookFile]) {
             self.book = book
@@ -282,6 +294,14 @@ extension LibraryStore {
                             lines.append(BookEvent(
                                 bookId: id, title: book.title, authors: book.authors, kind: .finished,
                                 at: reading.finished ?? now, basis: reading.basis, detail: detail))
+                        }
+                    }
+                    if let stop = write.stopLine {
+                        for index in lines.indices where lines[index].kind == .didNotFinish {
+                            lines[index].at = stop.at ?? now
+                            lines[index].basis = .source
+                            if stop.at == nil { lines[index].detail[BookEvent.dateUnknownKey] = "1" }
+                            if let list = stop.list { lines[index].detail[BookEvent.listKey] = list }
                         }
                     }
                     events += lines

@@ -87,8 +87,9 @@ extension LibraryService {
 
         for item in items {
             let line = ReadingHistoryReport.Line(title: item.title, authors: item.authors, note: "")
-            if item.shelf == .didNotFinish {
-                report.skipped.append(with(line) { $0.note = "Did not finish" })
+            // Whether a book was given up on is the owner's.
+            if item.shelf == .didNotFinish, patronId != nil {
+                report.skipped.append(with(line) { $0.note = "Did not finish: left out when bringing in for someone else" })
                 continue
             }
             if item.shelf == .unknown {
@@ -146,6 +147,7 @@ extension LibraryService {
         operation.restoresReading = patronId == nil
         // In the order of the export.
         operation.upNextAdded = plans.filter(\.queued).compactMap(\.book.id)
+        operation.upNextRemoved = plans.filter(\.leavesUpNext).compactMap(\.book.id)
         for plan in plans where plan.changesBook {
             guard let id = plan.book.id else { continue }
             let files = try store.files(bookId: id)
@@ -155,6 +157,7 @@ extension LibraryService {
             write.restoresFileIds = true
             // A started line is written as `apply` writes it, only when there is a date for it.
             write.readings = plan.readings.isEmpty && plan.startedOn != nil ? nil : plan.readings
+            if plan.stopped { write.stopLine = .init(at: plan.stoppedOn, list: source.rawValue) }
             for reading in plan.readings {
                 guard let id = reading.replacing, let line = try store.finishedLine(id) else { continue }
                 operation.readingLinesBefore.append(ReadingLineBefore(line))
@@ -230,6 +233,9 @@ private struct HistoryPlan {
     let inUpNext: Bool
     /// Whether a row has it on the want-to-read shelf.
     private var wanted = false
+    /// Whether a row made it a book given up on, and the day it says, if any.
+    private(set) var stopped = false
+    private(set) var stoppedOn: Date?
 
     init(existing book: Book, readings: [Reading], replaceable: [Int64], inUpNext: Bool, for patronId: Int64?) {
         self.book = book
@@ -244,6 +250,9 @@ private struct HistoryPlan {
     /// Whether the book is to be put in Up Next: it is wanted, not there yet, and has not
     /// been begun, by the rows or before.
     var queued: Bool { wanted && !inUpNext && book.readStatus == .unread }
+
+    /// Whether the book leaves Up Next: it was given up on and is there.
+    var leavesUpNext: Bool { stopped && inUpNext }
 
     var changesBook: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
     var changed: Bool { changesBook || queued }
@@ -271,8 +280,9 @@ private struct HistoryPlan {
         if gainedRating { parts.append("a rating") }
         if gainedPages { parts.append("a page count") }
         if queued { parts.append("to Up Next") }
-        guard let last = parts.popLast() else { return "" }
-        return "Adds " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
+        guard let last = parts.popLast() else { return stopped ? "Did not finish" : "" }
+        let adds = "Adds " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
+        return stopped ? "Did not finish; " + adds.prefix(1).lowercased() + adds.dropFirst() : adds
     }
 
     /// Takes what a row says into the plan, filling only what is empty. False when the
@@ -322,7 +332,14 @@ private struct HistoryPlan {
             guard patronId == nil, !inUpNext, !wanted, book.readStatus == .unread else { return false }
             wanted = true
             return true
-        case .didNotFinish, .unknown:
+        case .didNotFinish:
+            // Only a book not finished is given up on, and only by its owner.
+            guard patronId == nil, book.readStatus == .unread || book.readStatus == .inProgress else { return false }
+            book.readStatus = .didNotFinish
+            stopped = true
+            stoppedOn = item.readOn.last ?? item.started
+            startedReading = false
+        case .unknown:
             return false
         }
         // The rating and the page count are the owner's.
