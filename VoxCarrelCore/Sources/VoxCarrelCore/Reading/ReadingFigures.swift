@@ -266,6 +266,8 @@ public struct LibraryFigures: Equatable, Sendable {
     public var authors = 0
     public var hours = 0.0
     public var unread = 0
+    /// The books given up on.
+    public var notFinished = 0
     /// By each book's main genre, most first.
     public var byGenre: [Counted] = []
     /// By the names of the formats of the books' files; a book with files of two formats is in both.
@@ -318,6 +320,7 @@ public struct LibraryFigures: Equatable, Sendable {
                 if longest == nil || seconds > longest!.seconds { longest = (seconds, id) }
             }
             if book.readStatus == .unread { figures.unread += 1 }
+            if book.readStatus == .didNotFinish { figures.notFinished += 1 }
             if earliest == nil || book.dateAdded < earliest! { earliest = book.dateAdded }
         }
         figures.series = series.count

@@ -230,7 +230,8 @@ struct EditionBadge: View {
     }
 }
 
-/// A half-filled circle for in progress, a tick for finished, nothing for unread.
+/// A half-filled circle for in progress, a tick for finished, a cross for did not finish,
+/// nothing for unread.
 struct StatusMarker: View {
     let status: ReadStatus
 
@@ -246,6 +247,10 @@ struct StatusMarker: View {
         case .finished:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
+                .help(status.title)
+                .accessibilityLabel(status.title)        case .didNotFinish:
+            Image(systemName: "xmark.circle")
+                .foregroundStyle(.secondary)
                 .help(status.title)
                 .accessibilityLabel(status.title)
         }

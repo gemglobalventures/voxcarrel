@@ -296,6 +296,7 @@ import VoxCarrelCore
         #expect(try status([.finished, .finished, .unread, .inProgress, .unread]) == "2 of 5 finished")
         #expect(try status([.finished, .finished]) == "All finished")
         #expect(try status([.unread, .unread, .unread]) == "None started")
+        #expect(try status([.didNotFinish, .unread]) == "0 of 2 finished", "given up on is begun")
         #expect(try status([.unread, .inProgress]) == "0 of 2 finished")
     }
 
@@ -459,7 +460,7 @@ import VoxCarrelCore
         #expect(saga.formatsSortKey == 3)
         #expect(saga.lengthSortKey == 1000)
         #expect(saga.dateAddedSortKey == Date(timeIntervalSinceReferenceDate: 40))
-        #expect(saga.statusSortKey == ReadStatus.inProgress.rawValue)
+        #expect(saga.statusSortKey == String(BookSort.statusRank(.inProgress)))
         #expect(saga.editionSortKey == EditionKind.abridged.rawValue)
     }
 

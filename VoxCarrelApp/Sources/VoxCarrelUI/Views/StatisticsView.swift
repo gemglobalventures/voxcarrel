@@ -320,6 +320,7 @@ struct StatisticsView: View {
                     if library.hours > 0 { plain(Self.number(library.hours), "hours") }
                     if library.bytes > 0 { plain(StatisticsText.diskSize(library.bytes), "on disk") }
                     if library.unread > 0 { listed("\(library.unread)", "unread", .unread) }
+                    if library.notFinished > 0 { plain("\(library.notFinished)", "not finished") }
                     if let since = library.since { plain(String(since), "since") }
                 }
                 if let id = library.longest { bookRow("Longest", id) }

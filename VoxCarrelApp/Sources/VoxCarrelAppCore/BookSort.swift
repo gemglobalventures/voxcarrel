@@ -187,12 +187,13 @@ public struct BookSort: Equatable, Sendable {
         }
     }
 
-    /// Unread, in progress, finished.
+    /// Unread, in progress, did not finish, finished.
     static func statusRank(_ status: ReadStatus) -> Int {
         switch status {
         case .unread: 0
         case .inProgress: 1
-        case .finished: 2
+        case .didNotFinish: 2
+        case .finished: 3
         }
     }
 
@@ -336,7 +337,8 @@ extension BookRow {
     public var lengthSortKey: Double { book.durationSeconds ?? 0 }
     public var pagesSortKey: Int { book.pageCount ?? 0 }
     public var dateAddedSortKey: Date { book.dateAdded }
-    public var statusSortKey: String { book.readStatus.rawValue }
+    /// In the order of `BookSort.statusRank`, not of the raw words.
+    public var statusSortKey: String { String(BookSort.statusRank(book.readStatus)) }
     public var editionSortKey: String {
         guard let kind = book.editionKind?.kind, kind != .notKnown else { return "" }
         return kind.rawValue

@@ -106,6 +106,7 @@ public enum HardcoverSyncText {
         case .unread: "Unread"
         case .inProgress: "In Progress"
         case .finished: "Finished"
+        case .didNotFinish: "Did Not Finish"
         }
     }
 

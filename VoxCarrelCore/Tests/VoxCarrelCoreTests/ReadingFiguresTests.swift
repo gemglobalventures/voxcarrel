@@ -227,11 +227,14 @@ import Testing
         b.dateAdded = day(2022, 5, 1)
         var c = book(3, authors: ["Cy"], hours: 2, genres: ["Fantasy"], status: .unread)
         c.dateAdded = day(2023, 5, 1)
+        var d = book(4, authors: ["Cy"], status: .didNotFinish)
+        d.dateAdded = day(2023, 6, 1)
         let figures = LibraryFigures.make(
-            books: [a, b, c],
+            books: [a, b, c, d],
             formats: [1: ["m4b"], 2: ["epub", "pdf"], 3: ["cbz"]], audioBookIds: [1], ebookBookIds: [2, 3],
             comicBookIds: [3], calendar: calendar)
-        #expect(figures.books == 3)
+        #expect(figures.books == 4)
+        #expect(figures.notFinished == 1)
         #expect(figures.audiobooks == 1)
         #expect(figures.ebooks == 1)
         #expect(figures.comics == 1)
