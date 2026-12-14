@@ -43,6 +43,10 @@ import VoxCarrelCore
         #expect(line(.started) == "Started" && line(.finished) == "Finished" && line(.markedUnread) == "Marked unread")
         #expect(line(.merged, ["title": "The Long Road (copy)", "from": "9"]) == "Merged with “The Long Road (copy)”")
         #expect(line(.merged) == "Merged with another entry" && line(.removed) == "Removed from the library")
+        #expect(line(.didNotFinish) == "Did not finish")
+        #expect(line(.didNotFinish, [BookEvent.dateUnknownKey: "1"]) == "Did not finish, date unknown")
+        // A given-up line from a list says where its date came from, as a finish does.
+        #expect(PassportText.note(for: event(.didNotFinish, basis: .source, [BookEvent.listKey: "StoryGraph"])) == "date from StoryGraph")
     }
 
     @Test func BP2_aKindOrPlaceThisVersionDoesNotKnowIsSaidInPlainWords() {

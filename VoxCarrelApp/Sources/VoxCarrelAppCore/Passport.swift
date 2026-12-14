@@ -149,6 +149,7 @@ public enum PassportText {
         case .started: return "Started\(by)"
         case .finished: return event.dateIsUnknown ? "Finished\(by), date unknown" : "Finished\(by)"
         case .markedUnread: return "Marked unread"
+        case .didNotFinish: return event.dateIsUnknown ? "Did not finish, date unknown" : "Did not finish"
         case .merged:
             return detail["title"]?.trimmedOrNil.map { "Merged with “\($0)”" } ?? "Merged with another entry"
         case .removed: return "Removed from the library"
@@ -165,7 +166,7 @@ public enum PassportText {
         case .seen: return nil
         case .recovered: return "date from the book’s record"
         case .source:
-            if event.kind == .finished, let list = event.detail[BookEvent.listKey]?.trimmedOrNil { return "date from \(list)" }
+            if event.kind == .finished || event.kind == .didNotFinish, let list = event.detail[BookEvent.listKey]?.trimmedOrNil { return "date from \(list)" }
             return "date from where it is held"
         case .byHand: return "date as entered"
         }
@@ -284,7 +285,7 @@ extension Passport {
         let ordered = events.sorted { ($0.at, $0.id ?? 0) < ($1.at, $1.id ?? 0) }
         let history = ordered.enumerated().map { index, event in
             PassportEvent(
-                id: index, day: event.kind == .finished && event.dateIsUnknown ? "" : day(event.at), text: PassportText.line(for: event, names: names, day: day),
+                id: index, day: (event.kind == .finished || event.kind == .didNotFinish) && event.dateIsUnknown ? "" : day(event.at), text: PassportText.line(for: event, names: names, day: day),
                 edition: editions.count > 1 ? labels[event.bookId] : nil, note: PassportText.note(for: event))
         }
 

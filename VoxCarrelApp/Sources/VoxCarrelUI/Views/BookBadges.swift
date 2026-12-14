@@ -248,7 +248,8 @@ struct StatusMarker: View {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
                 .help(status.title)
-                .accessibilityLabel(status.title)        case .didNotFinish:
+                .accessibilityLabel(status.title)
+        case .didNotFinish:
             Image(systemName: "xmark.circle")
                 .foregroundStyle(.secondary)
                 .help(status.title)
