@@ -53,6 +53,10 @@ struct OperationSnapshot: Codable, Equatable {
     /// back their date, basis and detail. Older code ignores it, and leaves the new date.
     var readingLinesBefore: [ReadingLineBefore] = []
 
+    /// Books the operation put in Up Next: undo takes them out again. Older code ignores
+    /// it, and leaves them there.
+    var upNextAdded: [Int64] = []
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -69,6 +73,7 @@ struct OperationSnapshot: Codable, Equatable {
         genreList = try c.decodeIfPresent(GenreListSnapshot.self, forKey: .genreList)
         restoresReading = try c.decodeIfPresent(Bool.self, forKey: .restoresReading) ?? false
         readingLinesBefore = try c.decodeIfPresent([ReadingLineBefore].self, forKey: .readingLinesBefore) ?? []
+        upNextAdded = try c.decodeIfPresent([Int64].self, forKey: .upNextAdded) ?? []
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.

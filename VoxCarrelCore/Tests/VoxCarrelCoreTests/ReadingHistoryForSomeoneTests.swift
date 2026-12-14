@@ -87,6 +87,16 @@ import VoxCarrelFixtures
         #expect(try f.store.book(id: id) == before)
     }
 
+    @Test func wantedIsLeftOutAndListedSinceUpNextIsTheOwners() throws {
+        let f = try F()
+        _ = try add(f)
+        let amy = try amy(f)
+        let report = try bringIn(f, [ReadingHistoryItem(title: "Dune", authors: ["Frank Herbert"], shelf: .wanted)], for: amy)
+        #expect(report.skipped.map(\.note) == ["Want to read: left out when bringing in for someone else"])
+        #expect(report.changesNothing)
+        #expect(try f.store.upNextIds().isEmpty)
+    }
+
     @Test func onlyTheirOwnUndatedReadingTakesTheDate() throws {
         let f = try F()
         let id = try add(f)

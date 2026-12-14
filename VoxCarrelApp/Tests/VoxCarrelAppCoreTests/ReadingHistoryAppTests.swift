@@ -75,6 +75,25 @@ import Testing
         #expect(h.model.canUndo)
     }
 
+    @Test func aWantedBookYouHaveGoesInUpNextAndUndoTakesItOut() async throws {
+        let h = try await Harness.empty()
+        try await kimAndDracula(h)
+        var emma = Book(metadata: BookMetadata(title: "Emma", authors: ["Jane Austen"]), folderPath: nil, needsAttention: false)
+        emma.externalCopies = [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)]
+        try h.store().insert(emma, files: [])
+        await h.model.reloadAll()
+        let before = h.model.upNextCount
+
+        await h.model.beginReadingHistory(fromFile: try file(Self.goodreads, in: h))
+        let report = try review(h)
+        #expect(report.matched.first { $0.title == "Emma" }?.note == "Adds to Up Next")
+        await try #require(h.model.readingHistory).confirm()
+        #expect(h.model.upNextCount == before + 1)
+
+        await h.model.undo()
+        #expect(h.model.upNextCount == before)
+    }
+
     @Test func cancelChangesNothing() async throws {
         let h = try await Harness.empty()
         try await kimAndDracula(h)

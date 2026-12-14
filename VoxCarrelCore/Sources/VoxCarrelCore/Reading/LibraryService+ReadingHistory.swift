@@ -83,6 +83,7 @@ extension LibraryService {
         let readings = try store.allReadings().filter { $0.patronId == patronId }
         let readingsOfBook = Dictionary(grouping: readings, by: \.bookId)
         let crowded = Set(CrowdedDays.find(in: readings).flatMap(\.readingIds))
+        let inUpNext = Set(try store.upNextIds())
 
         for item in items {
             let line = ReadingHistoryReport.Line(title: item.title, authors: item.authors, note: "")
@@ -96,6 +97,11 @@ extension LibraryService {
             }
             if item.shelf == .reading, patronId != nil {
                 report.skipped.append(with(line) { $0.note = "Being read: left out when bringing in for someone else" })
+                continue
+            }
+            // Up Next is the owner's list.
+            if item.shelf == .wanted, patronId != nil {
+                report.skipped.append(with(line) { $0.note = "Want to read: left out when bringing in for someone else" })
                 continue
             }
             var metadata = BookMetadata(title: item.title, authors: item.authors)
@@ -115,7 +121,7 @@ extension LibraryService {
                     plans.append(HistoryPlan(
                         existing: book, readings: own,
                         replaceable: own.filter { $0.finished == nil || crowded.contains($0.id) }.map(\.id),
-                        for: patronId))
+                        inUpNext: inUpNext.contains(id), for: patronId))
                     planIndex = plans.count - 1
                     planOfBook[id] = planIndex
                 }
@@ -138,7 +144,9 @@ extension LibraryService {
         var operation = PendingOperation()
         // The status and dates are the owner's: an import for someone else never set them.
         operation.restoresReading = patronId == nil
-        for plan in plans where plan.changed {
+        // In the order of the export.
+        operation.upNextAdded = plans.filter(\.queued).compactMap(\.book.id)
+        for plan in plans where plan.changesBook {
             guard let id = plan.book.id else { continue }
             let files = try store.files(bookId: id)
             let storedCover = try saveStoredCoverForUndo(bookId: id, token: operation.token)
@@ -218,17 +226,27 @@ private struct HistoryPlan {
     /// The person the readings are for; nil for the owner. For anyone else the book itself
     /// is left as it is.
     let patronId: Int64?
+    /// Whether the book is in Up Next already.
+    let inUpNext: Bool
+    /// Whether a row has it on the want-to-read shelf.
+    private var wanted = false
 
-    init(existing book: Book, readings: [Reading], replaceable: [Int64], for patronId: Int64?) {
+    init(existing book: Book, readings: [Reading], replaceable: [Int64], inUpNext: Bool, for patronId: Int64?) {
         self.book = book
         before = book
         line = .init(title: book.title, authors: book.authors, note: "")
         days = readings.map { Day(readingId: $0.id, day: $0.finished) }
         self.replaceable = replaceable
         self.patronId = patronId
+        self.inUpNext = inUpNext
     }
 
-    var changed: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
+    /// Whether the book is to be put in Up Next: it is wanted, not there yet, and has not
+    /// been begun, by the rows or before.
+    var queued: Bool { wanted && !inUpNext && book.readStatus == .unread }
+
+    var changesBook: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
+    var changed: Bool { changesBook || queued }
 
     /// The readings added, not counting those that give a reading the book has its date.
     private var added: Int { readings.filter { $0.replacing == nil }.count }
@@ -252,6 +270,7 @@ private struct HistoryPlan {
         if startedReading { parts.append("being read") }
         if gainedRating { parts.append("a rating") }
         if gainedPages { parts.append("a page count") }
+        if queued { parts.append("to Up Next") }
         guard let last = parts.popLast() else { return "" }
         return "Adds " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
     }
@@ -298,7 +317,12 @@ private struct HistoryPlan {
             } else if book.readStatus == .inProgress, book.dateStarted == nil, let started = item.started {
                 book.dateStarted = started
             }
-        case .wanted, .didNotFinish, .unknown:
+        case .wanted:
+            // Up Next is the owner's; only a book not yet begun goes in.
+            guard patronId == nil, !inUpNext, !wanted, book.readStatus == .unread else { return false }
+            wanted = true
+            return true
+        case .didNotFinish, .unknown:
             return false
         }
         // The rating and the page count are the owner's.

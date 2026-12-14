@@ -9,7 +9,7 @@ public enum ReadingHistoryText {
     public static let heading = "Bring In Reading History"
     public static let reading = "Reading the file and working out what would change…"
     public static let working = "Bringing in the reading history…"
-    public static let matchedTitle = "Books you have, with dates or ratings to add"
+    public static let matchedTitle = "Books you have, with something to add"
     /// The first list's title when the readings are for someone else.
     public static func matchedTitle(for name: String) -> String { "Books you have, with readings to add for \(name)" }
     public static let personPicker = "For"

@@ -106,16 +106,75 @@ import VoxCarrelFixtures
         #expect(try f.store.books().isEmpty)
     }
 
-    @Test func aWantedRowForABookInTheLibraryIsAlreadyHere() throws {
+    private func wanted(_ title: String, _ author: String, rating: Int = 0) -> ReadingHistoryItem {
+        ReadingHistoryItem(title: title, authors: [author], shelf: .wanted, rating: rating)
+    }
+
+    @Test func aWantedBookTheLibraryHasGoesToTheEndOfUpNext() throws {
+        let f = try F()
+        let first = try add(f, "Emma", "Jane Austen")
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        try f.service.addToUpNext([first])
+        let before = try f.store.book(id: id)
+
+        let dryRun = try bringIn(f, [wanted("Kim", "Rudyard Kipling", rating: 4)], apply: false)
+        #expect(dryRun.matched.map(\.note) == ["Adds to Up Next"])
+        #expect(try f.store.upNextIds() == [first])
+
+        let report = try bringIn(f, [wanted("Kim", "Rudyard Kipling", rating: 4)])
+        #expect(report.matched.map(\.title) == ["Kim"])
+        #expect(try f.store.upNextIds() == [first, id])
+        #expect(try f.store.book(id: id) == before, "the book itself is left as it is, rating too")
+    }
+
+    @Test func aWantedBookAlreadyInUpNextIsAlreadyHere() throws {
         let f = try F()
         let id = try add(f, "Kim", "Rudyard Kipling")
-        let before = try f.store.book(id: id)
-        let report = try bringIn(f, [ReadingHistoryItem(
-            title: "Kim", authors: ["Rudyard Kipling"], shelf: .wanted, rating: 4)])
+        try f.service.addToUpNext([id])
+        let report = try bringIn(f, [wanted("Kim", "Rudyard Kipling")])
         #expect(report.nothingNew == 1)
-        #expect(report.notInLibrary.isEmpty && report.changesNothing)
-        #expect(try f.store.book(id: id) == before)
+        #expect(report.changesNothing)
         #expect(try f.store.lastBatch() == nil)
+        #expect(try f.store.upNextIds() == [id])
+    }
+
+    @Test func aWantedBookThatIsReadOrBeingReadIsNotQueued() throws {
+        let f = try F()
+        try add(f, "Kim", "Rudyard Kipling") { $0.readStatus = .finished }
+        try add(f, "Emma", "Jane Austen") { $0.readStatus = .inProgress }
+        let report = try bringIn(f, [wanted("Kim", "Rudyard Kipling"), wanted("Emma", "Jane Austen")])
+        #expect(report.nothingNew == 2)
+        #expect(report.changesNothing)
+        #expect(try f.store.upNextIds().isEmpty)
+    }
+
+    @Test func aBookReadAndWantedAgainIsNotQueued() throws {
+        let f = try F()
+        let id = try add(f, "Dune", "Frank Herbert")
+        try bringIn(f, [dune(), wanted("Dune", "Frank Herbert")])
+        #expect(try f.store.book(id: id)?.readStatus == .finished)
+        #expect(try f.store.upNextIds().isEmpty)
+    }
+
+    @Test func undoTakesTheWantedBooksOutOfUpNextAgain() throws {
+        let f = try F()
+        let kept = try add(f, "Emma", "Jane Austen")
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        try add(f, "Dune", "Frank Herbert")
+        try f.service.addToUpNext([kept])
+        try bringIn(f, [wanted("Kim", "Rudyard Kipling"), dune()])
+        #expect(try f.store.upNextIds() == [kept, id])
+        #expect(try f.service.undoLast() == "Bring in reading history")
+        #expect(try f.store.upNextIds() == [kept], "what was in Up Next before stays")
+    }
+
+    @Test func onlyUpNextChangingIsStillOneOperationToUndo() throws {
+        let f = try F()
+        let id = try add(f, "Kim", "Rudyard Kipling")
+        try bringIn(f, [wanted("Kim", "Rudyard Kipling")])
+        #expect(try f.store.upNextIds() == [id])
+        #expect(try f.service.undoLast() == "Bring in reading history")
+        #expect(try f.store.upNextIds().isEmpty)
     }
 
     @Test func readThreeTimesOneDate() throws {

@@ -117,6 +117,11 @@ public struct LibraryChange: Sendable {
     /// Books taken out of collections.
     var membershipsRemoved: [Membership] = []
 
+    /// Books put at the end of Up Next, in this order. One already there stays where it is.
+    var upNextAdded: [Int64] = []
+    /// Books taken out of Up Next.
+    var upNextRemoved: [Int64] = []
+
     struct Membership: Sendable {
         var collectionId: Int64
         var bookId: Int64
@@ -209,6 +214,18 @@ extension LibraryStore {
                 try db.execute(
                     sql: "DELETE FROM collectionBook WHERE collectionId = ? AND bookId = ?",
                     arguments: [membership.collectionId, membership.bookId])
+            }
+            for id in change.upNextAdded {
+                try db.execute(
+                    sql: """
+                        INSERT INTO upNext (bookId, position)
+                        SELECT ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM upNext)
+                        WHERE NOT EXISTS (SELECT 1 FROM upNext WHERE bookId = ?)
+                        """,
+                    arguments: [id, id])
+            }
+            for id in change.upNextRemoved {
+                try db.execute(sql: "DELETE FROM upNext WHERE bookId = ?", arguments: [id])
             }
 
             if !change.deletedBookIds.isEmpty {
