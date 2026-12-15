@@ -95,3 +95,66 @@ import VoxCarrelFixtures
         #expect(AppModel.highlightsFile(in: other) == other)
     }
 }
+
+/// A Kindle on USB as Import Highlights finds and reads it, without a real one.
+struct FakeUSBKindles: USBKindleReading {
+    var name: String? = "Kindle Paperwhite"
+    var result: Result<Data, KindleOverUSBError> = .success(Data(DeviceHighlightsImportTests.clippings.utf8))
+    func connectedKindle() -> String? { name }
+    func readClippings() throws -> Data { try result.get() }
+}
+
+/// Import Highlights from a Kindle that speaks MTP only and shows no disk: it is read
+/// straight off USB, and reviewed as a chosen file is.
+@MainActor
+@Suite struct USBKindleHighlightsImportTests {
+    @Test func aKindleOnUSBIsFoundByName() async throws {
+        let h = try await Harness.demo()
+        h.model.usbKindles = FakeUSBKindles()
+        #expect(h.model.connectedUSBKindle() == "Kindle Paperwhite")
+        h.model.usbKindles = FakeUSBKindles(name: nil)
+        #expect(h.model.connectedUSBKindle() == nil)
+    }
+
+    @Test func aKindleOnUSBIsReviewedThenBroughtIn() async throws {
+        let h = try await Harness.demo()
+        h.model.usbKindles = FakeUSBKindles()
+        let quiet = try h.id("Quiet Rivers")
+        let before = try LibraryStore(libraryRoot: h.root).highlights(forBook: quiet).count
+
+        await h.model.beginHighlightsImport(fromUSBKindle: "Kindle Paperwhite")
+        let session = try #require(h.model.highlightsImport)
+        await session.reading?.value
+        #expect(session.phase == .review)
+        #expect(session.sources == ["A Kindle's clippings file, read from Kindle Paperwhite over USB"])
+        #expect(try LibraryStore(libraryRoot: h.root).highlights(forBook: quiet).count == before)
+
+        await session.apply()
+        let now = try LibraryStore(libraryRoot: h.root).highlights(forBook: quiet)
+        #expect(now.count == before + 1 && now.contains { $0.text == "Rivers do not hurry." && $0.source == .kindle })
+    }
+
+    @Test(arguments: [
+        (KindleOverUSBError.busy, "Another program"),
+        (.showsNoFiles, "Unlock"),
+        (.noClippingsFile, "first highlight"),
+        (.stoppedAnswering, "stopped answering"),
+        (.refused(0x2002), "refused"),
+    ])
+    func whatStopsTheReadingIsSaid(_ problem: KindleOverUSBError, _ words: String) async throws {
+        let h = try await Harness.demo()
+        h.model.usbKindles = FakeUSBKindles(result: .failure(problem))
+        await h.model.beginHighlightsImport(fromUSBKindle: "Kindle Paperwhite")
+        #expect(h.model.highlightsImport == nil)
+        #expect(h.model.alert?.contains(words) == true)
+    }
+
+    @Test func aKindleWithOnlyBookmarksHasNothingToBringIn() async throws {
+        let h = try await Harness.demo()
+        let bookmark = "Quiet Rivers (Okafor, Amara)\r\n- Your Bookmark on page 3 | Location 40 | Added on Friday, 12 December 2026 09:00:00\r\n\r\n\r\n==========\r\n"
+        h.model.usbKindles = FakeUSBKindles(result: .success(Data(bookmark.utf8)))
+        await h.model.beginHighlightsImport(fromUSBKindle: "Kindle Paperwhite")
+        #expect(h.model.highlightsImport == nil)
+        #expect(h.model.alert == HighlightsImportText.nothingInFile)
+    }
+}

@@ -39,6 +39,18 @@ enum HighlightsImportText {
     static let notADeviceFile =
         "This is not a Kindle's clippings file (My Clippings.txt), a Kobo's database (KoboReader.sqlite) or a file of marks from Gleeman."
     static let nothingInFile = "No highlights were found there."
+    static func kindleUSBSource(_ name: String) -> String { "A Kindle's clippings file, read from \(name) over USB" }
+    static func usbProblem(_ problem: KindleOverUSBError, _ name: String) -> String {
+        switch problem {
+        case .busy:
+            "Another program is using the \(name) (calibre, perhaps). Quit it, or unplug the Kindle and plug it in again, then try again."
+        case .showsNoFiles: "The \(name) shows no files. Unlock it, then try again."
+        case .noClippingsFile:
+            "The \(name) has no clippings file yet. The Kindle makes it with your first highlight."
+        case .stoppedAnswering: "The \(name) stopped answering. Check that it is plugged in and unlocked, then try again."
+        case .refused(let code): "The \(name) refused to be read (MTP code \(String(format: "0x%04X", code))). Unplug it and plug it in again, then try again."
+        }
+    }
     static let fileNotRead = "The file could not be read."
     static let noSource = "Add a Readwise token or link your Audible account in Settings first."
     static let readingReadwise = "Reading from Readwise…"
@@ -553,10 +565,40 @@ extension AppModel {
             catch GleemanMarks.Problem.newerVersion { return .failure(.init(HighlightsImportText.newerGleemanFile)) }
             catch { return .failure(.init(HighlightsImportText.notADeviceFile)) }
         }
+        return kindleHighlights(in: data, source: HighlightsImportText.kindleFileSource)
+    }
+
+    /// A Kindle's clippings, from a file or straight off the device.
+    nonisolated static func kindleHighlights(in data: Data, source: String) -> Result<(books: [HighlightedBook], source: String), UserMessageError> {
         guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16),
               KindleClippings.looksLikeClippings(text)
         else { return .failure(.init(HighlightsImportText.notADeviceFile)) }
-        return .success((KindleClippings.books(from: text), HighlightsImportText.kindleFileSource))
+        return .success((KindleClippings.books(from: text), source))
+    }
+
+    /// The name of a Kindle on USB that shows no disk (a Kindle Scribe, or one from 2024
+    /// on), which Import Highlights reads in place of asking for a file.
+    public func connectedUSBKindle() -> String? {
+        usbKindles.connectedKindle()
+    }
+
+    /// Opens Import Highlights on the clippings of the Kindle on USB, read straight off it
+    /// and reviewed as a chosen file is. Nothing is written to the Kindle.
+    public func beginHighlightsImport(fromUSBKindle name: String) async {
+        guard canImportHighlights, let worker else { return }
+        let reader = usbKindles
+        let read = await Task.detached { () -> Result<(books: [HighlightedBook], source: String), UserMessageError> in
+            do {
+                let data = try reader.readClippings()
+                return Self.kindleHighlights(in: data, source: HighlightsImportText.kindleUSBSource(name))
+            } catch let problem as KindleOverUSBError {
+                return .failure(.init(HighlightsImportText.usbProblem(problem, name)))
+            } catch {
+                return .failure(.init(HighlightsImportText.usbProblem(.stoppedAnswering, name)))
+            }
+        }.value
+        guard canImportHighlights, self.worker === worker else { return }
+        open(read, with: worker)
     }
 
     /// Opens Import Highlights on what a Kindle's clippings file or a Kobo's database
@@ -567,6 +609,11 @@ extension AppModel {
         let url = Self.highlightsFile(in: chosen)
         let read = await Task.detached { Self.highlights(inFile: url) }.value
         guard canImportHighlights, self.worker === worker else { return }
+        open(read, with: worker)
+    }
+
+    /// Shows what was read in Import Highlights, or why nothing could be.
+    private func open(_ read: Result<(books: [HighlightedBook], source: String), UserMessageError>, with worker: LibraryWorker) {
         switch read {
         case .failure(let problem):
             alert = problem.message

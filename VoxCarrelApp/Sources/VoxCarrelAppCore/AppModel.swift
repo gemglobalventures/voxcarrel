@@ -76,6 +76,8 @@ public final class AppModel {
     @ObservationIgnored let opener: FileOpener
     /// The acknowledgements this copy of the app carries; nil when it carries none. A test gives its own.
     @ObservationIgnored public var acknowledgementsFile: URL? = Acknowledgements.file()
+    /// Where Import Highlights looks for a Kindle on USB that shows no disk; a made-up one in tests.
+    @ObservationIgnored public var usbKindles: any USBKindleReading = USBKindleReader()
     @ObservationIgnored let defaults: UserDefaults
     /// What has been added to the app by a package that adds features; empty when the
     /// app was started by itself.

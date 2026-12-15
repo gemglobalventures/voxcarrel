@@ -123,13 +123,19 @@ enum Panels {
     /// Asks for a Kindle's clippings file or a Kobo's database, or the device itself,
     /// and opens Import Highlights on what it holds.
     static func importHighlightsFile(into model: AppModel) {
+        // A Kindle on USB that shows no disk (a Kindle Scribe, or one from 2024 on) is read
+        // straight off it; the review names it. Without one, a file or device is asked for.
+        if let kindle = model.connectedUSBKindle() {
+            Task { await model.beginHighlightsImport(fromUSBKindle: kindle) }
+            return
+        }
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("panel.importHighlightsFile")
         panel.title = "Import Highlights from a Kindle, Kobo or Gleeman"
-        // A Kindle Scribe or a Kindle from 2024 on shows no disk (it speaks MTP only), so
-        // its file is copied off first with Amazon's own app.
+        // A Kindle Scribe or a Kindle from 2024 on shows no disk (it speaks MTP only): it is
+        // read without this panel when it is plugged in and unlocked.
         panel.message = "Choose the device itself, a Kindle's My Clippings.txt, a Kobo's KoboReader.sqlite, or a file of marks sent from Gleeman. It is only read.\n"
-            + "A Kindle Scribe or a Kindle from 2024 on does not show up here: copy My Clippings.txt from its Documents folder with Tools ▸ USB File Manager in Amazon's Send to Kindle app, then choose the copy."
+            + "A Kindle Scribe or a Kindle from 2024 on does not show up here: plug it in and unlock it, then choose this command again, and it is read straight off the Kindle."
         panel.prompt = "Choose"
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
