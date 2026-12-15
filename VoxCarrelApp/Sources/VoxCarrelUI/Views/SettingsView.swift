@@ -203,6 +203,9 @@ private struct FieldsSettings: View {
     @State private var renaming: Int64?
     @State private var renamed = ""
     @State private var removing: CustomField?
+    /// The choice field whose list is being edited, and the list as typed.
+    @State private var editingChoices: Int64?
+    @State private var choicesTyped = ""
 
     var body: some View {
         Form {
@@ -269,6 +272,19 @@ private struct FieldsSettings: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { finishRenaming(field) }
                 Button("Done") { finishRenaming(field) }
+            } else if editingChoices == field.id {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        TextField("Choices, separated by semicolons", text: $choicesTyped)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { finishEditingChoices(field) }
+                            .accessibilityIdentifier("settings.fields.choicesText")
+                        Button("Done") { finishEditingChoices(field) }
+                    }
+                    Text("A book keeps its value when that choice is taken off the list.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(field.name)
@@ -283,8 +299,17 @@ private struct FieldsSettings: View {
                 Button { move(field, up: false) } label: { Image(systemName: "chevron.down") }
                     .help("Move down")
                     .accessibilityLabel("Move \(field.name) down")
+                if field.kind == .choice {
+                    Button("Edit Choices") {
+                        choicesTyped = AppModel.choicesText(of: field)
+                        renaming = nil
+                        editingChoices = field.id
+                    }
+                    .accessibilityIdentifier("settings.fields.editChoices.\(field.key)")
+                }
                 Button("Rename") {
                     renamed = field.name
+                    editingChoices = nil
                     renaming = field.id
                 }
                 Button("Remove…") { removing = field }
@@ -304,6 +329,13 @@ private struct FieldsSettings: View {
     private func move(_ field: CustomField, up: Bool) {
         guard let id = field.id else { return }
         Task { await model.moveCustomField(id: id, up: up) }
+    }
+
+    private func finishEditingChoices(_ field: CustomField) {
+        let typed = choicesTyped
+        editingChoices = nil
+        guard let id = field.id else { return }
+        Task { await model.setChoices(AppModel.choices(fromText: typed), ofCustomField: id) }
     }
 
     private func finishRenaming(_ field: CustomField) {
