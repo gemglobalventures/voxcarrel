@@ -62,6 +62,15 @@ import VoxCarrelFixtures
         #expect(empty.canSearch)
     }
 
+    /// A title that ends "(Unabridged)" is searched for without it: the sources find nothing with it.
+    @Test func editionWordsAreLeftOutOfTheSearch() {
+        let session = LookupSession(
+            target: .book(7), current: BookMetadata(title: "The Housemaid's Secret (Unabridged)", authors: ["Freida McFadden"]),
+            hasCover: false, hasAudio: true)
+        #expect(session.query.title == "The Housemaid's Secret")
+        #expect(AppModel.editionQuery(for: bareBook(title: "Salt Road [Unabridged]")).title == "Salt Road")
+    }
+
     /// V2: a search that found nothing, or that a source failed to answer, can be made again.
     @Test func V2_aSearchThatFellShortCanBeRepeated() {
         var nothing = LookupSession(target: .book(7), current: BookMetadata(title: "Salt Road"), hasCover: false, hasAudio: true)

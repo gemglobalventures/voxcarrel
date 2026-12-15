@@ -192,7 +192,7 @@ public struct LookupSession: Equatable, Sendable {
         self.partsAppearMissing = partsAppearMissing
         let adding = target == .newAudibleBook
         query = LookupQuery(
-            title: current.title.trimmed, author: current.authors.lazy.compactMap(\.trimmedOrNil).first ?? "",
+            title: LookupQuery.searchTitle(current.title), author: current.authors.lazy.compactMap(\.trimmedOrNil).first ?? "",
             isbn: current.isbn?.trimmedOrNil, asin: current.asin?.trimmedOrNil,
             // "Full Cast" is a credit, not someone to search for.
             narrator: hasAudio
