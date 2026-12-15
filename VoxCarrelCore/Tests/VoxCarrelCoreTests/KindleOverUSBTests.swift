@@ -170,14 +170,25 @@ final class FakeMTPKindle: MTPTransport, @unchecked Sendable {
         #expect(names.contains("Café — notes.txt"))
     }
 
+    /// MT8: Kindles that share a name are numbered, so a chooser can tell them apart;
+    /// a name of its own is left as it is.
+    @Test func kindlesWithTheSameNameAreNumbered() {
+        let found = USBKindleReader.numbered([
+            USBKindle(id: 7, name: "Kindle Paperwhite"), USBKindle(id: 3, name: "Kindle Scribe"),
+            USBKindle(id: 9, name: "Kindle Paperwhite"),
+        ])
+        #expect(found.map(\.name) == ["Kindle Paperwhite (1)", "Kindle Scribe", "Kindle Paperwhite (2)"])
+        #expect(found.map(\.id) == [7, 3, 9])
+    }
+
     /// MT7: a real Kindle on USB, read only. Runs only when asked
     /// (`VOXCARREL_REAL_KINDLE=1 swift test --filter aRealKindle`), with one plugged in and unlocked.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VOXCARREL_REAL_KINDLE"] == "1"))
     func aRealKindleOnUSBIsFoundAndItsClippingsRead() throws {
         let reader = USBKindleReader()
-        let name = try #require(reader.connectedKindle())
-        print("Kindle on USB:", name)
-        let data = try reader.readClippings()
+        let kindle = try #require(reader.connectedKindles().first)
+        print("Kindle on USB:", kindle.name)
+        let data = try reader.readClippings(from: kindle)
         let text = try #require(String(data: data, encoding: .utf8))
         #expect(KindleClippings.looksLikeClippings(text))
         print("clippings:", data.count, "bytes,", KindleClippings.books(from: text).count, "books")

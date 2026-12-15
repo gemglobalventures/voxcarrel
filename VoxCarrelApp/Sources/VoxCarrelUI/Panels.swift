@@ -1,6 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 import VoxCarrelAppCore
+import VoxCarrelCore
 
 /// The open panels, and handing what was chosen in them to the model.
 @MainActor
@@ -125,10 +126,46 @@ enum Panels {
     static func importHighlightsFile(into model: AppModel) {
         // A Kindle on USB that shows no disk (a Kindle Scribe, or one from 2024 on) is read
         // straight off it; the review names it. Without one, a file or device is asked for.
-        if let kindle = model.connectedUSBKindle() {
-            Task { await model.beginHighlightsImport(fromUSBKindle: kindle) }
+        let kindles = model.connectedUSBKindles()
+        if kindles.count == 1 {
+            Task { await model.beginHighlightsImport(fromUSBKindle: kindles[0]) }
             return
         }
+        if kindles.count > 1 {
+            switch whichKindle(of: kindles) {
+            case .kindle(let kindle): Task { await model.beginHighlightsImport(fromUSBKindle: kindle) }
+            case .file: importHighlightsFromPanel(into: model)
+            case .cancel: break
+            }
+            return
+        }
+        importHighlightsFromPanel(into: model)
+    }
+
+    private enum KindleChoice { case kindle(USBKindle), file, cancel }
+
+    /// With more than one Kindle on USB, asks which to read, or for a file instead.
+    private static func whichKindle(of kindles: [USBKindle]) -> KindleChoice {
+        let alert = NSAlert()
+        alert.messageText = "Which Kindle?"
+        alert.informativeText = "\(kindles.count) Kindles are connected by USB. Choose the one to read highlights from. It is only read."
+        let list = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26), pullsDown: false)
+        list.addItems(withTitles: kindles.map(\.name))
+        list.setAccessibilityIdentifier("alert.whichKindle.list")
+        alert.accessoryView = list
+        alert.addButton(withTitle: "Read")
+        alert.addButton(withTitle: "Choose a File…")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .kindle(kindles[max(0, list.indexOfSelectedItem)])
+        case .alertSecondButtonReturn: return .file
+        default: return .cancel
+        }
+    }
+
+    /// Asks for a Kindle's clippings file, a Kobo's database or Gleeman's marks, or a device
+    /// that shows as a disk.
+    private static func importHighlightsFromPanel(into model: AppModel) {
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("panel.importHighlightsFile")
         panel.title = "Import Highlights from a Kindle, Kobo or Gleeman"

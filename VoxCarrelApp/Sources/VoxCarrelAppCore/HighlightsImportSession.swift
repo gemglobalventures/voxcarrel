@@ -580,20 +580,22 @@ extension AppModel {
         return .success((KindleClippings.books(from: text), source))
     }
 
-    /// The name of a Kindle on USB that shows no disk (a Kindle Scribe, or one from 2024
-    /// on), which Import Highlights reads in place of asking for a file.
-    public func connectedUSBKindle() -> String? {
-        usbKindles.connectedKindle()
+    /// The Kindles on USB that show no disk (a Kindle Scribe, or one from 2024 on), which
+    /// Import Highlights reads in place of asking for a file. Ones that share a name are
+    /// numbered.
+    public func connectedUSBKindles() -> [USBKindle] {
+        usbKindles.connectedKindles()
     }
 
     /// Opens Import Highlights on the clippings of the Kindle on USB, read straight off it
     /// and reviewed as a chosen file is. Nothing is written to the Kindle.
-    public func beginHighlightsImport(fromUSBKindle name: String) async {
+    public func beginHighlightsImport(fromUSBKindle kindle: USBKindle) async {
         guard canImportHighlights, let worker else { return }
         let reader = usbKindles
+        let name = kindle.name
         let read = await Task.detached { () -> Result<(books: [HighlightedBook], source: String), UserMessageError> in
             do {
-                let data = try reader.readClippings()
+                let data = try reader.readClippings(from: kindle)
                 return Self.kindleHighlights(in: data, source: HighlightsImportText.kindleUSBSource(name))
             } catch let problem as KindleOverUSBError {
                 return .failure(.init(HighlightsImportText.usbProblem(problem, name)))

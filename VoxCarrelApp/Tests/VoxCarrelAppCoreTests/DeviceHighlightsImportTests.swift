@@ -98,10 +98,19 @@ import VoxCarrelFixtures
 
 /// A Kindle on USB as Import Highlights finds and reads it, without a real one.
 struct FakeUSBKindles: USBKindleReading {
-    var name: String? = "Kindle Paperwhite"
+    var kindles = [USBKindle(id: 1, name: "Kindle Paperwhite")]
     var result: Result<Data, KindleOverUSBError> = .success(Data(DeviceHighlightsImportTests.clippings.utf8))
-    func connectedKindle() -> String? { name }
-    func readClippings() throws -> Data { try result.get() }
+    /// What each Kindle holds, where it differs from `result`.
+    var byKindle: [UInt64: Data] = [:]
+    init(name: String? = "Kindle Paperwhite", result: Result<Data, KindleOverUSBError>? = nil) {
+        kindles = name.map { [USBKindle(id: 1, name: $0)] } ?? []
+        if let result { self.result = result }
+    }
+    func connectedKindles() -> [USBKindle] { kindles }
+    func readClippings(from kindle: USBKindle) throws -> Data {
+        if let data = byKindle[kindle.id] { return data }
+        return try result.get()
+    }
 }
 
 /// Import Highlights from a Kindle that speaks MTP only and shows no disk: it is read
@@ -111,9 +120,9 @@ struct FakeUSBKindles: USBKindleReading {
     @Test func aKindleOnUSBIsFoundByName() async throws {
         let h = try await Harness.demo()
         h.model.usbKindles = FakeUSBKindles()
-        #expect(h.model.connectedUSBKindle() == "Kindle Paperwhite")
+        #expect(h.model.connectedUSBKindles().map(\.name) == ["Kindle Paperwhite"])
         h.model.usbKindles = FakeUSBKindles(name: nil)
-        #expect(h.model.connectedUSBKindle() == nil)
+        #expect(h.model.connectedUSBKindles().isEmpty)
     }
 
     @Test func aKindleOnUSBIsReviewedThenBroughtIn() async throws {
@@ -122,7 +131,7 @@ struct FakeUSBKindles: USBKindleReading {
         let quiet = try h.id("Quiet Rivers")
         let before = try LibraryStore(libraryRoot: h.root).highlights(forBook: quiet).count
 
-        await h.model.beginHighlightsImport(fromUSBKindle: "Kindle Paperwhite")
+        await h.model.beginHighlightsImport(fromUSBKindle: USBKindle(id: 1, name: "Kindle Paperwhite"))
         let session = try #require(h.model.highlightsImport)
         await session.reading?.value
         #expect(session.phase == .review)
@@ -144,16 +153,32 @@ struct FakeUSBKindles: USBKindleReading {
     func whatStopsTheReadingIsSaid(_ problem: KindleOverUSBError, _ words: String) async throws {
         let h = try await Harness.demo()
         h.model.usbKindles = FakeUSBKindles(result: .failure(problem))
-        await h.model.beginHighlightsImport(fromUSBKindle: "Kindle Paperwhite")
+        await h.model.beginHighlightsImport(fromUSBKindle: USBKindle(id: 1, name: "Kindle Paperwhite"))
         #expect(h.model.highlightsImport == nil)
         #expect(h.model.alert?.contains(words) == true)
+    }
+
+    /// With two Kindles on USB, the one chosen is read and named.
+    @Test func theKindleChosenIsTheOneRead() async throws {
+        let h = try await Harness.demo()
+        var fake = FakeUSBKindles()
+        let scribe = USBKindle(id: 2, name: "Kindle Scribe")
+        fake.kindles.append(scribe)
+        fake.byKindle[1] = Data("not clippings".utf8)
+        h.model.usbKindles = fake
+        #expect(h.model.connectedUSBKindles().count == 2)
+
+        await h.model.beginHighlightsImport(fromUSBKindle: scribe)
+        let session = try #require(h.model.highlightsImport)
+        await session.reading?.value
+        #expect(session.sources == ["A Kindle's clippings file, read from Kindle Scribe over USB"])
     }
 
     @Test func aKindleWithOnlyBookmarksHasNothingToBringIn() async throws {
         let h = try await Harness.demo()
         let bookmark = "Quiet Rivers (Okafor, Amara)\r\n- Your Bookmark on page 3 | Location 40 | Added on Friday, 12 December 2026 09:00:00\r\n\r\n\r\n==========\r\n"
         h.model.usbKindles = FakeUSBKindles(result: .success(Data(bookmark.utf8)))
-        await h.model.beginHighlightsImport(fromUSBKindle: "Kindle Paperwhite")
+        await h.model.beginHighlightsImport(fromUSBKindle: USBKindle(id: 1, name: "Kindle Paperwhite"))
         #expect(h.model.highlightsImport == nil)
         // Said to have been read, and why nothing came of it.
         #expect(h.model.alert == HighlightsImportText.nothingOnUSBKindle("Kindle Paperwhite"))

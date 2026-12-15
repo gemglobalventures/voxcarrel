@@ -52,12 +52,24 @@ public enum KindleOverUSB {
     }
 }
 
-/// A Kindle on USB, as Import Highlights looks for one and reads it. Made-up ones stand in
-/// for it in tests.
+/// A Kindle on USB that speaks MTP: the registry's id for its interface, and the name it
+/// is shown by (numbered when another has the same).
+public struct USBKindle: Equatable, Sendable, Identifiable {
+    public var id: UInt64
+    public var name: String
+
+    public init(id: UInt64, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// Kindles on USB, as Import Highlights looks for them and reads one. Made-up ones stand in
+/// for them in tests.
 public protocol USBKindleReading: Sendable {
-    /// The name of a Kindle connected by USB that speaks MTP, or nil when there is none.
-    func connectedKindle() -> String?
-    func readClippings() throws -> Data
+    /// The Kindles connected by USB that speak MTP, in the order macOS lists them.
+    func connectedKindles() -> [USBKindle]
+    func readClippings(from kindle: USBKindle) throws -> Data
 }
 
 /// The Kindles on this Mac's USB ports, found and read through Apple's IOUSBHost: no
@@ -68,20 +80,23 @@ public struct USBKindleReader: USBKindleReading {
 
     public init() {}
 
-    public func connectedKindle() -> String? {
-        let service = Self.interfaceService()
-        guard service != 0 else { return nil }
-        defer { IOObjectRelease(service) }
-        var device: io_registry_entry_t = 0
-        guard IORegistryEntryGetParentEntry(service, kIOServicePlane, &device) == KERN_SUCCESS else { return "Kindle" }
-        defer { IOObjectRelease(device) }
-        let name = IORegistryEntryCreateCFProperty(device, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?
-            .takeRetainedValue() as? String
-        return name?.isEmpty == false ? name : "Kindle"
+    public func connectedKindles() -> [USBKindle] {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, Self.matching(), &iterator) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(iterator) }
+        var found: [USBKindle] = []
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            var id: UInt64 = 0
+            if IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS {
+                found.append(USBKindle(id: id, name: Self.name(of: service)))
+            }
+            IOObjectRelease(service)
+        }
+        return Self.numbered(found)
     }
 
-    public func readClippings() throws -> Data {
-        let service = Self.interfaceService()
+    public func readClippings(from kindle: USBKindle) throws -> Data {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(kindle.id))
         guard service != 0 else { throw KindleOverUSBError.stoppedAnswering }
         defer { IOObjectRelease(service) }
         let transport: USBKindleTransport
@@ -90,14 +105,37 @@ public struct USBKindleReader: USBKindleReading {
         return try KindleOverUSB.clippings(over: transport)
     }
 
-    /// The Kindle's MTP interface: Amazon's, of the vendor's own class and subclass (255;
+    /// Kindles that share a name get "(1)", "(2)" and so on after it, in the order found;
+    /// the rest keep theirs.
+    public static func numbered(_ kindles: [USBKindle]) -> [USBKindle] {
+        var counts: [String: Int] = [:]
+        kindles.forEach { counts[$0.name, default: 0] += 1 }
+        var seen: [String: Int] = [:]
+        return kindles.map { kindle in
+            guard counts[kindle.name, default: 0] > 1 else { return kindle }
+            seen[kindle.name, default: 0] += 1
+            return USBKindle(id: kindle.id, name: "\(kindle.name) (\(seen[kindle.name]!))")
+        }
+    }
+
+    /// The product name of the device the interface belongs to, or "Kindle".
+    private static func name(of service: io_service_t) -> String {
+        var device: io_registry_entry_t = 0
+        guard IORegistryEntryGetParentEntry(service, kIOServicePlane, &device) == KERN_SUCCESS else { return "Kindle" }
+        defer { IOObjectRelease(device) }
+        let name = IORegistryEntryCreateCFProperty(device, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String
+        return name?.isEmpty == false ? name! : "Kindle"
+    }
+
+    /// A Kindle's MTP interface: Amazon's, of the vendor's own class and subclass (255;
     /// matching on the class alone finds nothing).
-    private static func interfaceService() -> io_service_t {
-        let matching = IOUSBHostInterface.__createMatchingDictionary(
+    private static func matching() -> CFMutableDictionary {
+        IOUSBHostInterface.__createMatchingDictionary(
             withVendorID: NSNumber(value: amazon), productID: nil, bcdDevice: nil, interfaceNumber: nil,
             configurationValue: nil, interfaceClass: 255, interfaceSubclass: 255, interfaceProtocol: nil,
-            speed: nil, productIDArray: nil)
-        return IOServiceGetMatchingService(kIOMainPortDefault, matching.takeRetainedValue())
+            speed: nil, productIDArray: nil
+        ).takeRetainedValue()
     }
 }
 
