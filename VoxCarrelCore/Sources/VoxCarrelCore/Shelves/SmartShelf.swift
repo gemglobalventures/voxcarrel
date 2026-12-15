@@ -90,6 +90,12 @@ public enum ShelfCondition: Codable, Equatable, Hashable, Sendable {
     /// Something asked of the book's value for one of the owner's own fields, by the
     /// field's id. A field that is no longer there is met by no book.
     case custom(field: Int64, test: CustomTest)
+    /// Whether the book has a description: one of only spaces is none.
+    case hasDescription(Bool)
+    /// Met exactly when the condition inside is not: "genre is not Horror". A book with
+    /// no genre at all is not Horror. A version before 1.2 cannot read it, and lists the
+    /// shelf as holding nothing.
+    indirect case not(ShelfCondition)
 }
 
 /// A saved set of conditions. The books on it are worked out when it is looked at.
@@ -105,6 +111,12 @@ public struct SmartShelf: Codable, Equatable, Identifiable, Sendable {
         self.name = name
         self.matchesAll = matchesAll
         self.conditions = conditions
+    }
+
+    /// True when one of its conditions is turned round ("is not"), so that a book that
+    /// is new or not yet tagged can be on it.
+    public var hasNegatedRule: Bool {
+        conditions.contains { if case .not = $0 { true } else { false } }
     }
 
     /// The shelves a library begins with. They can be changed and deleted like any other.
@@ -188,6 +200,9 @@ extension ShelfCondition {
         case .custom(let field, let test):
             if let fields = item.fields, !fields.contains(field) { return false }
             return test.isMet(by: book.customValues[String(field)])
+        case .hasDescription(let wanted):
+            return !(book.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == wanted
+        case .not(let inner): return !inner.isMet(by: item, now: now)
         }
     }
 }
