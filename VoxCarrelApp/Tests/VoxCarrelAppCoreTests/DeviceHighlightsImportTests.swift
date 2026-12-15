@@ -155,6 +155,9 @@ struct FakeUSBKindles: USBKindleReading {
         h.model.usbKindles = FakeUSBKindles(result: .success(Data(bookmark.utf8)))
         await h.model.beginHighlightsImport(fromUSBKindle: "Kindle Paperwhite")
         #expect(h.model.highlightsImport == nil)
-        #expect(h.model.alert == HighlightsImportText.nothingInFile)
+        // Said to have been read, and why nothing came of it.
+        #expect(h.model.alert == HighlightsImportText.nothingOnUSBKindle("Kindle Paperwhite"))
+        #expect(h.model.alert?.contains("Kindle Paperwhite was read") == true)
+        #expect(h.model.alert?.contains("not bookmarks") == true)
     }
 }

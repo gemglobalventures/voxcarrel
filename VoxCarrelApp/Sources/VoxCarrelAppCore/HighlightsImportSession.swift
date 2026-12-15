@@ -39,6 +39,10 @@ enum HighlightsImportText {
     static let notADeviceFile =
         "This is not a Kindle's clippings file (My Clippings.txt), a Kobo's database (KoboReader.sqlite) or a file of marks from Gleeman."
     static let nothingInFile = "No highlights were found there."
+    static func nothingOnUSBKindle(_ name: String) -> String {
+        "The \(name) was read, but its clippings file holds no highlights or notes. "
+            + "VoxCarrel brings in highlights and notes, not bookmarks: highlight a passage on the Kindle, then try again."
+    }
     static func kindleUSBSource(_ name: String) -> String { "A Kindle's clippings file, read from \(name) over USB" }
     static func usbProblem(_ problem: KindleOverUSBError, _ name: String) -> String {
         switch problem {
@@ -598,7 +602,7 @@ extension AppModel {
             }
         }.value
         guard canImportHighlights, self.worker === worker else { return }
-        open(read, with: worker)
+        open(read, with: worker, nothingFound: HighlightsImportText.nothingOnUSBKindle(name))
     }
 
     /// Opens Import Highlights on what a Kindle's clippings file or a Kobo's database
@@ -613,13 +617,16 @@ extension AppModel {
     }
 
     /// Shows what was read in Import Highlights, or why nothing could be.
-    private func open(_ read: Result<(books: [HighlightedBook], source: String), UserMessageError>, with worker: LibraryWorker) {
+    private func open(
+        _ read: Result<(books: [HighlightedBook], source: String), UserMessageError>, with worker: LibraryWorker,
+        nothingFound: String = HighlightsImportText.nothingInFile
+    ) {
         switch read {
         case .failure(let problem):
             alert = problem.message
         case .success(let found):
             guard found.books.contains(where: { !$0.highlights.isEmpty }) else {
-                alert = HighlightsImportText.nothingInFile
+                alert = nothingFound
                 return
             }
             let session = HighlightsImportSession(model: self, worker: worker, prepared: found.books, source: found.source)
