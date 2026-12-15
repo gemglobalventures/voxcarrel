@@ -49,6 +49,28 @@ import VoxCarrelFixtures
         #expect(try h.store().readings(forBook: book).contains { $0.patronId == maya })
     }
 
+    /// Typing a removed person's name again offers them back, readings and all.
+    @Test func aRemovedPersonIsFoundAndBroughtBack() async throws {
+        let h = try await Harness.demo()
+        await h.model.addPatron(named: "Maya")
+        let maya = try #require(h.model.patrons.last).id
+        await h.model.removePatron(id: maya)
+        #expect(await h.model.removedPatron(named: " maya ")?.id == maya)
+        #expect(await h.model.removedPatron(named: "Zed") == nil)
+        await h.model.restorePatron(id: maya)
+        #expect(h.model.patrons.map(\.id).contains(maya))
+        #expect(await h.model.removedPatron(named: "Maya") == nil)
+    }
+
+    /// Devices belong to Pro, so the free app's warnings say nothing of them.
+    @Test func theWarningsNameDevicesOnlyWhereThereAreAny() {
+        #expect(!PatronsText.removalWarning("Maya", devices: false).contains("device"))
+        #expect(PatronsText.removalWarning("Maya", devices: true).contains(PatronsText.devicesNote))
+        #expect(!PatronsText.restoreMessage("Maya", devices: false).contains("device"))
+        #expect(PatronsText.restoreMessage("Maya", devices: true).contains("device"))
+        #expect(!AppExtensions().peopleHaveDevices)
+    }
+
     @Test func theOwnerCannotBeRemoved() async throws {
         let h = try await Harness.demo()
         let owner = try #require(h.model.patrons.first).id

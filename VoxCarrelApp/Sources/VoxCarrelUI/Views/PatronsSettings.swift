@@ -9,6 +9,8 @@ struct PatronsSettings: View {
     @State private var renaming: Patron?
     @State private var renameText = ""
     @State private var removing: Patron?
+    /// A removed person whose name was typed again, offered back.
+    @State private var restoring: Patron?
 
     var body: some View {
         Form {
@@ -77,7 +79,29 @@ struct PatronsSettings: View {
             }
             Button(PatronsText.cancel, role: .cancel) { removing = nil }
         } message: {
-            if let patron = removing { Text(PatronsText.removalWarning(patron.name)) }
+            if let patron = removing {
+                Text(PatronsText.removalWarning(patron.name, devices: model.extensions.peopleHaveDevices))
+            }
+        }
+        .confirmationDialog(
+            restoring.map { PatronsText.restoreTitle($0.name) } ?? "",
+            isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(PatronsText.confirmRestore) {
+                if let patron = restoring {
+                    Task {
+                        await model.restorePatron(id: patron.id)
+                        if model.patrons.contains(where: { $0.id == patron.id }) { newName = "" }
+                    }
+                }
+                restoring = nil
+            }
+            Button(PatronsText.cancel, role: .cancel) { restoring = nil }
+        } message: {
+            if let patron = restoring {
+                Text(PatronsText.restoreMessage(patron.name, devices: model.extensions.peopleHaveDevices))
+            }
         }
     }
 
@@ -86,6 +110,12 @@ struct PatronsSettings: View {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         // What was typed stays until the person is added, so a refused name can be mended.
         Task {
+            // Someone removed under this name is brought back, if wanted, rather than
+            // made again empty.
+            if let removed = await model.removedPatron(named: name) {
+                restoring = removed
+                return
+            }
             if await model.addPatron(named: name), newName == name { newName = "" }
         }
     }

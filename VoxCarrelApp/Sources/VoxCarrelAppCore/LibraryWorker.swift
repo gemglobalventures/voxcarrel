@@ -216,6 +216,14 @@ public actor LibraryWorker {
         try store.removePatron(id: id)
     }
 
+    public func removedPatron(named name: String) throws -> Patron? {
+        try store.removedPatron(named: name)
+    }
+
+    public func restorePatron(id: Int64) throws {
+        try store.restorePatron(id: id)
+    }
+
     /// The stored covers of these books, as the bytes of their pictures. A book with no
     /// stored cover is not in it.
     public func coverData(for ids: [Int64]) -> [Int64: Data] {

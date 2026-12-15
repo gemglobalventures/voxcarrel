@@ -118,6 +118,40 @@ import VoxCarrelFixtures
         #expect(again.id != amy.id)
     }
 
+    /// Settings offers to bring back the person last removed under a name typed again.
+    @Test func aRemovedPersonIsFoundByTheirName() throws {
+        let f = try F()
+        let first = try f.store.addPatron(named: "Amy")
+        try f.store.removePatron(id: first.id)
+        let second = try f.store.addPatron(named: "Amy")
+        try f.store.removePatron(id: second.id)
+        #expect(try f.store.removedPatron(named: " amy ")?.id == second.id)
+        #expect(try f.store.removedPatron(named: "Zed") == nil)
+        try f.store.addPatron(named: "Amy")
+        #expect(try f.store.removedPatron(named: "Amy") == nil)
+    }
+
+    @Test func aRemovedPersonIsBroughtBackWithTheirReadings() throws {
+        let f = try F()
+        let amy = try f.store.addPatron(named: "Amy")
+        let book = try #require(try f.store.insert(Book(metadata: BookMetadata(title: "Dune")), files: []).id)
+        try f.store.addReading(toBook: book, on: Date(), basis: .byHand, for: amy.id)
+        try f.store.removePatron(id: amy.id)
+        try f.store.restorePatron(id: amy.id)
+        #expect(try f.store.patrons().contains { $0.id == amy.id })
+        #expect(try f.store.checkedPatronId(amy.id) == amy.id)
+        #expect(try f.store.readings(forBook: book).contains { $0.patronId == amy.id })
+    }
+
+    @Test func aPersonIsNotBroughtBackOverSomeoneWithTheName() throws {
+        let f = try F()
+        let old = try f.store.addPatron(named: "Amy")
+        try f.store.removePatron(id: old.id)
+        try f.store.addPatron(named: "AMY")
+        #expect(throws: LibraryError.self) { try f.store.restorePatron(id: old.id) }
+        #expect(try f.store.patron(id: old.id)?.isRemoved == true)
+    }
+
     @Test func aPersonCannotBeRenamedToAnotherOnesName() throws {
         let f = try F()
         try f.store.addPatron(named: "Amy")

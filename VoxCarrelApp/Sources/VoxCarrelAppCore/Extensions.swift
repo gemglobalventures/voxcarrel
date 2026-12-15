@@ -214,6 +214,9 @@ public final class AppExtensions {
 
     /// Which features may be used.
     public var entitlements: any Entitlements = NoEntitlements()
+    /// Whether devices can be given to the library's people, so that what Settings says
+    /// about removing or bringing back a person speaks of them. False in the free app.
+    public var peopleHaveDevices = false
     /// The commands added to the Book menu and to a book's context menu, in this order.
     public var bookCommands: [any BookCommandExtension] = []
     /// What is offered above the books of a check of the library's tidiness, in this order.

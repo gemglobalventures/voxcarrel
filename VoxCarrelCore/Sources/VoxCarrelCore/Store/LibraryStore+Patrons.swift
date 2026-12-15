@@ -137,6 +137,39 @@ extension LibraryStore {
         }
     }
 
+    /// The person last removed under this name (trimmed, any case), so that typing it
+    /// again can bring them back with their readings. Nil when no one removed has it, or
+    /// when someone in the library has it now.
+    public func removedPatron(named name: String) throws -> Patron? {
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        guard !clean.isEmpty else { return nil }
+        return try dbQueue.read { db in
+            let live = try Bool.fetchOne(
+                db, sql: "SELECT EXISTS(SELECT 1 FROM patron WHERE isRemoved = 0 AND name = ? COLLATE NOCASE)",
+                arguments: [clean])
+            if live == true { return nil }
+            return try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT \(Self.patronColumns) FROM patron
+                    WHERE isRemoved = 1 AND name = ? COLLATE NOCASE ORDER BY id DESC LIMIT 1
+                    """,
+                arguments: [clean]
+            ).map(Self.patron)
+        }
+    }
+
+    /// Brings a removed person back, with everything kept for them.
+    /// - Throws: `LibraryError.invalidDetails` when someone in the library now has the name.
+    public func restorePatron(id: Int64) throws {
+        try dbQueue.write { db in
+            guard let name = try String.fetchOne(db, sql: "SELECT name FROM patron WHERE id = ?", arguments: [id])
+            else { throw LibraryError.invalidDetails("No one here has that id") }
+            _ = try Self.cleanName(name, excluding: id, in: db)
+            try db.execute(sql: "UPDATE patron SET isRemoved = 0 WHERE id = ?", arguments: [id])
+        }
+    }
+
     public func setOffer(_ offer: PatronOffer, forPatron id: Int64) throws {
         try dbQueue.write { db in
             if try Bool.fetchOne(db, sql: "SELECT isOwner FROM patron WHERE id = ?", arguments: [id]) == true {

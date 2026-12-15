@@ -18,10 +18,20 @@ public enum PatronsText {
     public static let noLibrary = "Open a library to see its people."
     public static let devicesNote = "A device of theirs is offered no books until you give it to someone else."
 
+    public static let confirmRestore = "Bring Back"
+
     public static func removeTitle(_ name: String) -> String { "Remove \(name)?" }
     public static func renamePrompt(_ name: String) -> String { "Write “\(name)” as:" }
-    public static func removalWarning(_ name: String) -> String {
-        "\(name)'s readings stay in the books' histories, with the name. \(name) leaves Statistics.\n\n\(devicesNote)"
+    /// - Parameter devices: whether devices can be given to people here (Pro); the free
+    ///   app has none to speak of.
+    public static func removalWarning(_ name: String, devices: Bool) -> String {
+        let readings = "\(name)'s readings stay in the books' histories, with the name. \(name) leaves Statistics."
+        return devices ? "\(readings)\n\n\(devicesNote)" : readings
+    }
+    public static func restoreTitle(_ name: String) -> String { "Bring back \(name)?" }
+    public static func restoreMessage(_ name: String, devices: Bool) -> String {
+        let readings = "\(name) was removed before. The readings kept for \(name) come back, and \(name) is in Statistics again."
+        return devices ? "\(readings) A device given to \(name) is offered books again, as before." : readings
     }
 }
 
@@ -44,5 +54,14 @@ extension AppModel {
 
     public func removePatron(id: Int64) async {
         await perform("Updating…") { try await $0.removePatron(id: id) }
+    }
+
+    /// The person last removed under this name, whom adding it again can bring back.
+    public func removedPatron(named name: String) async -> Patron? {
+        await performQuietly(changing: false) { try await $0.removedPatron(named: name) } ?? nil
+    }
+
+    public func restorePatron(id: Int64) async {
+        await perform("Updating…") { try await $0.restorePatron(id: id) }
     }
 }
