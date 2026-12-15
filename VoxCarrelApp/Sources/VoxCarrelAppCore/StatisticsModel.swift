@@ -18,6 +18,10 @@ public struct StatisticsRead: Sendable {
     public var bytes: [Int64: Int64] = [:]
     /// The people of the library who are not removed, the owner first.
     public var patrons: [Patron] = []
+    /// The goal of the owner and of each person, where one is set.
+    public var goals: [ReadingsOf: ReadingGoal] = [:]
+    /// When each mark of the owner and of each person was made.
+    public var markDates: [ReadingsOf: [Date?]] = [:]
 
     public init() {}
 }
@@ -137,6 +141,19 @@ public final class StatisticsModel {
     public private(set) var marked: Marked?
     /// Whether the figures have been read yet.
     public private(set) var isLoaded = false
+    /// The badges of the person picked; none for everyone together.
+    public private(set) var badges: [Badge: EarnedBadge] = [:]
+    /// How far the person picked is towards the badges they have not got, in the year
+    /// shown (this year for all years).
+    public private(set) var progress: [Badge: BadgeProgress] = [:]
+    /// The goal of the person picked, if they have one.
+    public private(set) var goal: ReadingGoal?
+    /// What Quill says about the year shown.
+    public private(set) var fact = ""
+    /// The books the person picked has finished this year, which the goal counts.
+    public private(set) var booksThisYear = 0
+    /// Whether the person picked has badges and a goal: not everyone together.
+    public var showsBadges: Bool { who != .everyone }
 
     public struct Marked: Equatable {
         public var readingIds: [Int64]
@@ -292,6 +309,7 @@ public final class StatisticsModel {
         reading = ReadingFigures.make(
             year: year, readings: read.readings, books: read.books, audioBookIds: read.audioBookIds,
             comicBookIds: read.comicBookIds, of: who, calendar: calendar)
+        workBadges()
         // A day is crowded for one person: under Everyone none is offered.
         guard who != .everyone else {
             crowded = []
@@ -300,6 +318,48 @@ public final class StatisticsModel {
         let done = doneDays
         crowded = CrowdedDays.find(in: countedReadings, calendar: calendar)
             .filter { !done.contains(dayKey($0.day, of: who)) }
+    }
+
+    /// Works out Quill's fact, the badges and the goal of the person picked, for the year shown.
+    private func workBadges() {
+        fact = QuillFacts.year(seconds: reading.hours.total * 3600, pages: reading.pages.total, year: year)
+        guard showsBadges else {
+            badges = [:]
+            progress = [:]
+            goal = nil
+            return
+        }
+        goal = read.goals[who]
+        let thisYear = calendar.component(.year, from: .now)
+        booksThisYear = countedReadings.filter { $0.finished.map { calendar.component(.year, from: $0) } == thisYear }.count
+        let marks = read.markDates[who] ?? []
+        badges = Badges.earned(
+            readings: read.readings, books: read.books, audioBookIds: read.audioBookIds, markDates: marks, goal: goal,
+            of: who, calendar: calendar)
+        progress = Badges.progress(
+            readings: read.readings, books: read.books, audioBookIds: read.audioBookIds, markDates: marks, goal: goal,
+            of: who, year: year ?? calendar.component(.year, from: .now), calendar: calendar)
+    }
+
+    /// A book's title, for the book that earned a badge.
+    public func title(of bookId: Int64) -> String? { read.books[bookId]?.title }
+
+    /// What Quill says on the Badges page: how many so far, and what the goal still needs.
+    public var badgesSummary: String {
+        BadgeText.summary(earned: badges.count, booksToGoal: goal.map { max(0, $0.books - booksThisYear) })
+    }
+
+    /// Sets the goal of the person picked to so many books a year; nil takes it away. A
+    /// goal already set keeps the year it was first set, so Goal Met counts from then.
+    public func setGoal(books: Int?) async {
+        guard showsBadges, let worker = model?.worker else { return }
+        let since = goal?.since ?? calendar.component(.year, from: .now)
+        let new = books.flatMap { $0 > 0 ? ReadingGoal(books: $0, since: since) : nil }
+        let who = who
+        try? await worker.setReadingGoal(new, for: who)
+        read.goals[who] = new
+        workBadges()
+        await model?.reloadAll()
     }
 
     /// What the figures were worked out from, for the library card to be made from the
@@ -427,7 +487,7 @@ extension AppModel {
     /// Whether the Statistics page, or a list of books one of its figures opened, is shown:
     /// then `reloadAll` reads its figures again too.
     var showsStatistics: Bool {
-        sidebarSelection == .statistics || sidebarSelection == .statisticsBooks
+        sidebarSelection == .statistics || sidebarSelection == .statisticsBooks || sidebarSelection == .badges
     }
 
     /// Shows the books of one figure of the Statistics page in the book list, with a way

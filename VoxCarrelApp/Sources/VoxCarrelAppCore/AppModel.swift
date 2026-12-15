@@ -944,6 +944,7 @@ public final class AppModel {
         // The Statistics page, while it is shown, follows the library: an import, an undo
         // or a change of a reading counts at once.
         if showsStatistics { await statistics.reload() }
+        await checkBadges()
         // Books that have just come in are counted too, once the library has been checked.
         if libraryWasChecked { countWordsBehind() }
     }
@@ -1209,6 +1210,12 @@ public final class AppModel {
     }
     /// A plain sentence, dismissed by the view.
     public var alert: String?
+
+    /// Badges just earned, said once in a strip at the top of the window; nil when there
+    /// are none to say.
+    public internal(set) var newBadges: NewBadges?
+    /// How many of the nine badges the owner has, for the sidebar.
+    public internal(set) var earnedBadgeCount = 0
     /// Shown as a sheet when not clean.
     public var result: ResultSummary?
 

@@ -11,10 +11,11 @@ struct LibraryView: View {
         @Bindable var model = model
         // The Statistics page has no book to inspect. The inspector is closed there, and
         // the closing is not the person's: it is as they left it on the other lists.
-        let onStatistics = model.sidebarSelection == .statistics
+        // So has the Badges page.
+        let onStatistics = model.sidebarSelection == .statistics || model.sidebarSelection == .badges
         let inspectorIsOpen = Binding(
-            get: { inspectorShown && model.sidebarSelection != .statistics },
-            set: { if model.sidebarSelection != .statistics { inspectorShown = $0 } })
+            get: { inspectorShown && !onStatistics },
+            set: { if !onStatistics { inspectorShown = $0 } })
 
         NavigationSplitView {
             SidebarView()
@@ -53,7 +54,7 @@ private struct LibraryToolbar: ToolbarContent {
     @Binding var inspectorShown: Bool
 
     /// The Statistics page has no books to show as a grid or a list, to sort, or to inspect.
-    private var onStatistics: Bool { model.sidebarSelection == .statistics }
+    private var onStatistics: Bool { model.sidebarSelection == .statistics || model.sidebarSelection == .badges }
 
     var body: some ToolbarContent {
         ToolbarItem {
@@ -251,6 +252,10 @@ private struct BooksView: View {
                 DemoBannerStrip(model: model, banner: banner)
                 Divider()
             }
+            if let notice = model.newBadges {
+                NewBadgeStrip(model: model, notice: notice)
+                Divider()
+            }
             if let message = model.calibreTrialBanner {
                 CalibreTrialStrip(model: model, message: message)
                 Divider()
@@ -349,6 +354,8 @@ private struct BooksView: View {
             InboxView()
         case .statistics:
             StatisticsView(stats: model.statistics)
+        case .badges:
+            BadgesView(stats: model.statistics)
         }
     }
 }

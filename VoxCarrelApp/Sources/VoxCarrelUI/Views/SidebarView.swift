@@ -39,6 +39,7 @@ struct SidebarView: View {
         case .onKindle: Text("\(model.onKindleCount)")
         case .hidden: Text("\(model.hiddenBookCount)")
         case .statistics, .statisticsBooks: nil
+        case .badges: Text(model.badgeCountText)
         default: Text("\(model.sidebar.counts[item] ?? 0)")
         }
     }
@@ -50,6 +51,15 @@ struct SidebarView: View {
                 // turned off in Settings, in the order the model gives.
                 ForEach(model.libraryEntries, id: \.self) { item in
                     libraryRow(item)
+                }
+            }
+
+            // What has been read, in figures, and Quill's badges.
+            if !model.readingEntries.isEmpty {
+                Section("Reading") {
+                    ForEach(model.readingEntries, id: \.self) { item in
+                        libraryRow(item)
+                    }
                 }
             }
 

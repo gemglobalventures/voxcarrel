@@ -195,9 +195,46 @@ public actor LibraryWorker {
                     read.bytes[id, default: 0] += Int64(size)
                 }
                 read.patrons = try store.patrons()
+                try addBadgeSettings(to: &read)
                 return read
             }
         }
+    }
+
+    /// The goals and the dates of the marks of the owner and of each person.
+    private func addBadgeSettings(to read: inout StatisticsRead) throws {
+        for who in [ReadingsOf.owner] + read.patrons.filter { !$0.isOwner }.map(\.readingsOf) {
+            read.goals[who] = try store.readingGoal(for: who)
+            read.markDates[who] = try store.markDates(for: who)
+        }
+    }
+
+    /// What the badges of everyone are worked out from, without the files Statistics
+    /// also reads: light enough to read after every change.
+    public func badgeRead() throws -> (read: StatisticsRead, announced: [ReadingsOf: Set<Badge>]) {
+        try BookScope.readingOnce {
+            try BookScope.visible {
+                var read = StatisticsRead()
+                read.readings = try store.allReadings()
+                for book in try store.books() { if let id = book.id { read.books[id] = book } }
+                read.audioBookIds = try store.bookIds(having: .audio)
+                read.patrons = try store.patrons()
+                try addBadgeSettings(to: &read)
+                var announced: [ReadingsOf: Set<Badge>] = [:]
+                for who in read.markDates.keys {
+                    if let got = try store.announcedBadges(for: who) { announced[who] = got }
+                }
+                return (read, announced)
+            }
+        }
+    }
+
+    public func setAnnouncedBadges(_ badges: Set<Badge>, for who: ReadingsOf) throws {
+        try store.setAnnouncedBadges(badges, for: who)
+    }
+
+    public func setReadingGoal(_ goal: ReadingGoal?, for who: ReadingsOf) throws {
+        try store.setReadingGoal(goal, for: who)
     }
 
     public func patrons(includingRemoved: Bool) throws -> [Patron] {
@@ -892,7 +929,7 @@ public actor LibraryWorker {
         // What one check of the library's tidiness finds.
         case .tidy(let check): try books(withIds: try service.tidyFindings(including: tidyChecksActedOn)[check] ?? [])
         // The inbox lists arrivals, which are not yet books.
-        case .inbox, .statistics: []
+        case .inbox, .statistics, .badges: []
         // The books a figure of the Statistics page opened.
         case .statisticsBooks: try books(withIds: statisticsBookIds)
         // Asked for by name: these are the books every other list leaves out.

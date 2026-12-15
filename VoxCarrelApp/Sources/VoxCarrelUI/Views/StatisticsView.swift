@@ -89,6 +89,7 @@ struct StatisticsView: View {
             } else {
                 picker
             }
+            QuillCard(stats: stats)
             if figures.books > 0 {
                 tiles(figures)
                 chart(figures)

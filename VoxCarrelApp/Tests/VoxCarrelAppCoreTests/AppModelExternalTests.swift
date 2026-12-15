@@ -91,7 +91,8 @@ private let glassASIN = "B0GLASSTID"
         // Everything is on to begin with, in the sidebar's order; the lists that have
         // nothing (no watch folder, no Kindle book, no hidden book shown) are not there.
         let all = h.model.libraryEntries
-        #expect(all.first == .allBooks && all.last == .statistics && all.contains(.upNext) && all.contains(.notDownloaded))
+        #expect(all.first == .allBooks && all.last == .needsAttention && all.contains(.upNext) && all.contains(.notDownloaded))
+        #expect(h.model.readingEntries == [.statistics, .badges])
         #expect(all.firstIndex(of: .onAudible)! + 1 == all.firstIndex(of: .notDownloaded)!)
         #expect(!all.contains(.inbox) && !all.contains(.hidden))
         #expect(SidebarItem.choices.allSatisfy { h.model.isInSidebar($0) })

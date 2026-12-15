@@ -69,6 +69,7 @@ extension AppModel {
         case .hidden: "Hidden"
         case .upNext: "Up Next"
         case .statistics: "Statistics"
+        case .badges: "Badges"
         case .statisticsBooks: statisticsPick?.title ?? "Statistics"
         case .missingFromSeries: "Missing Books"
         case .shelf(let id): sidebar.shelves.first { $0.id == id }?.name ?? "Shelf"
@@ -84,7 +85,7 @@ extension AppModel {
     /// How many books are shown: "128 books".
     public var windowSubtitle: String {
         if sidebarSelection == .inbox { return inboxSubtitle }
-        if sidebarSelection == .statistics { return "" }
+        if sidebarSelection == .statistics || sidebarSelection == .badges { return "" }
         // None of these lines is a book of the library: they are counted as what they are.
         if sidebarSelection == .missingFromSeries {
             return rows.count == 1 ? "1 book your series lack" : "\(rows.count) books your series lack"
@@ -229,6 +230,7 @@ extension AppModel {
         // WF24
         if sidebarSelection == .inbox { return .inbox }
         if sidebarSelection == .statistics { return .statistics }
+        if sidebarSelection == .badges { return .badges }
         return emptyState.map(BooksContent.empty) ?? .books
     }
 
@@ -272,6 +274,8 @@ public enum BooksContent: Equatable, Sendable {
     case inbox
     /// The Statistics page: figures, no books.
     case statistics
+    /// The Badges page: Quill, the badges and the goal, no books.
+    case badges
 }
 
 /// Why the grid or the list has nothing in it.

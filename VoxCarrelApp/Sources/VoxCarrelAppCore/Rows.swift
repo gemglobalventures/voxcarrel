@@ -55,10 +55,13 @@ public enum SidebarItem: Hashable, Sendable {
     /// The books one figure of the Statistics page opens (`AppModel.statisticsPick`). Never
     /// a line of the sidebar, where Statistics stays marked while it is shown.
     case statisticsBooks
+    /// Quill, the badges and the book goal, of the person picked. A place of its own, as
+    /// Statistics is: no book rows, no inspector. Right after Statistics.
+    case badges
 
     /// Whether the middle of the window shows no book rows for this item: the Inbox's
-    /// arrivals, or the Statistics page.
-    public var showsNoBookRows: Bool { self == .inbox || self == .statistics }
+    /// arrivals, the Statistics page or the Badges page.
+    public var showsNoBookRows: Bool { self == .inbox || self == .statistics || self == .badges }
 
     /// The eight items every library has, in sidebar order.
     public static let fixed: [SidebarItem] = [

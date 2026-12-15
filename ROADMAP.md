@@ -10,6 +10,7 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 - [ ] A Statistics page: the books and hours you finished, by month and year, and by genre, author and narrator
 - [ ] Your library in figures: books by form and format, size on disk, how much is unread
 - [ ] A library card: one picture of your year or your library, made to be shared
+- [ ] Quill, Gleeman's raven, on the Statistics page with an odd fact about your year, nine badges, and a goal of books a year, for each reader
 
 ## Then: a collection in many places
 

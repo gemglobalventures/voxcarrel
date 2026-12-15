@@ -18,7 +18,7 @@ extension SidebarItem {
     /// and Hidden, which are there by settings of their own.
     public static let choices: [SidebarItem] = [
         .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible, .notDownloaded,
-        .onKindle, .unread, .inProgress, .finished, .needsAttention, .statistics,
+        .onKindle, .unread, .inProgress, .finished, .needsAttention, .statistics, .badges,
     ]
 
     /// The name a turned-off list is remembered by; nil for one that cannot be turned off.
@@ -65,8 +65,14 @@ extension AppModel {
     public var libraryEntries: [SidebarItem] {
         let order: [SidebarItem] = [
             .inbox, .allBooks, .upNext, .missingFromSeries, .highlights, .audiobooks, .ebooks, .comics, .onAudible,
-            .notDownloaded, .onKindle, .unread, .inProgress, .finished, .needsAttention, .hidden, .statistics,
+            .notDownloaded, .onKindle, .unread, .inProgress, .finished, .needsAttention, .hidden,
         ]
         return order.filter { hasSomething($0) && isInSidebar($0) }
+    }
+
+    /// The lines of the sidebar's Reading section, after the Library's lists: Statistics
+    /// and Badges, those not turned off.
+    public var readingEntries: [SidebarItem] {
+        [SidebarItem.statistics, .badges].filter { hasSomething($0) && isInSidebar($0) }
     }
 }
