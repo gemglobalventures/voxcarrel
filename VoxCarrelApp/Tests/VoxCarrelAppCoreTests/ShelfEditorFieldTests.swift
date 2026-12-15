@@ -45,7 +45,7 @@ import VoxCarrelCore
         let ids = try h.model.customFields.map { try #require($0.id) }
 
         // Text: some words to look for, or whether there is a value at all.
-        #expect(rows[0].choices.map(\.title) == ["Contains", "Has a value", "Has no value"])
+        #expect(rows[0].choices.map(\.title) == ["Contains", "Does not contain", "Has a value", "Has no value"])
         #expect(rows[0].showsText && !rows[0].showsNumber && rows[0].textPrompt == "Translator" && rows[0].condition == nil)
         editor.setText(" gold ", for: rows[0].id)
         #expect(editor.conditions[0].condition == .custom(field: ids[0], test: .contains("gold")))
