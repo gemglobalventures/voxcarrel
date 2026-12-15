@@ -22,7 +22,6 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 
 ## Later
 
-- [ ] A suggested next read: the next unread book of a series you are in
 - [ ] Highlights from Apple Books, from the notes in a PDF, and from more readers
 - [ ] A list of the books with no description, to fill in
 - [ ] More for comics: details written into the file, manga, reading orders
