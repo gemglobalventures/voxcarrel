@@ -126,7 +126,10 @@ enum Panels {
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("panel.importHighlightsFile")
         panel.title = "Import Highlights from a Kindle, Kobo or Gleeman"
-        panel.message = "Choose the device itself, a Kindle's My Clippings.txt, a Kobo's KoboReader.sqlite, or a file of marks sent from Gleeman. It is only read."
+        // A Kindle Scribe or a Kindle from 2024 on shows no disk (it speaks MTP only), so
+        // its file is copied off first with Amazon's own app.
+        panel.message = "Choose the device itself, a Kindle's My Clippings.txt, a Kobo's KoboReader.sqlite, or a file of marks sent from Gleeman. It is only read.\n"
+            + "A Kindle Scribe or a Kindle from 2024 on does not show up here: copy My Clippings.txt from its Documents folder with Tools ▸ USB File Manager in Amazon's Send to Kindle app, then choose the copy."
         panel.prompt = "Choose"
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
