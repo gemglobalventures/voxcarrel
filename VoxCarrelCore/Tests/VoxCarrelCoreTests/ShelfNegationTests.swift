@@ -21,6 +21,19 @@ import Testing
         #expect(ShelfCondition.not(.not(.tag("x"))).isMet(by: item { $0.tags = ["x"] }, now: now))
     }
 
+    /// A rule on a field the library no longer has is met by no book, turned round or not:
+    /// deleting a field never widens a shelf to the whole library.
+    @Test func aTurnedRuleOnAGoneFieldHoldsNothing() {
+        var gone = item()
+        gone.fields = [1]
+        let rule = ShelfCondition.custom(field: 9, test: .contains("Smith"))
+        #expect(!ShelfCondition.not(rule).isMet(by: gone, now: now))
+        #expect(!ShelfCondition.not(.not(rule)).isMet(by: gone, now: now))
+        var known = item()
+        known.fields = [9]
+        #expect(ShelfCondition.not(rule).isMet(by: known, now: now))
+    }
+
     @Test func descriptionRule() {
         let has = ShelfCondition.hasDescription(true), hasNone = ShelfCondition.hasDescription(false)
         #expect(has.isMet(by: item { $0.summary = "A tale" }, now: now))

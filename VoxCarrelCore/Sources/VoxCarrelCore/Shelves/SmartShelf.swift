@@ -202,7 +202,19 @@ extension ShelfCondition {
             return test.isMet(by: book.customValues[String(field)])
         case .hasDescription(let wanted):
             return !(book.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == wanted
-        case .not(let inner): return !inner.isMet(by: item, now: now)
+        case .not(let inner):
+            // A rule on a field that is gone is met by no book, turned round or not:
+            // deleting a field never widens a shelf to the whole library.
+            return !inner.namesGoneField(for: item) && !inner.isMet(by: item, now: now)
+        }
+    }
+
+    /// Whether the condition, or one inside it, is on a field the library no longer has.
+    private func namesGoneField(for item: ShelfBook) -> Bool {
+        switch self {
+        case .custom(let field, _): if let fields = item.fields { !fields.contains(field) } else { false }
+        case .not(let inner): inner.namesGoneField(for: item)
+        default: false
         }
     }
 }
