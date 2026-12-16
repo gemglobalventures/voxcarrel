@@ -1032,8 +1032,7 @@ public actor LibraryWorker {
         _ urls: [URL], progress: (@Sendable (_ done: Int, _ total: Int) -> Void)? = nil
     ) throws -> ImportScan {
         let scan = service.scan(urls, progress: progress)
-        let reader = FileMetadataIO()
-        let seeds = try scan.candidates.map { try seed(for: $0, reader: reader) }
+        let seeds = try seeds(for: scan.candidates)
         return ImportScan(seeds: seeds, skipped: scan.skipped, alreadyInLibrary: scan.alreadyInLibrary)
     }
 
@@ -1042,8 +1041,7 @@ public actor LibraryWorker {
     /// or there. Hidden books are seen too, so that one of them is not brought in twice.
     public func prepareCalibreImport(_ folder: URL) throws -> CalibreImportScan {
         let read = try service.scanCalibreLibrary(folder)
-        let reader = FileMetadataIO()
-        let seeds = try read.scan.candidates.map { try seed(for: $0, reader: reader) }
+        let seeds = try seeds(for: read.scan.candidates)
         return CalibreImportScan(
             scan: ImportScan(seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary),
             extras: read.extras, withoutFiles: read.withoutFiles, formatsLeftOut: read.formatsLeftOut,
@@ -1058,8 +1056,16 @@ public actor LibraryWorker {
         try service.apply(extras, toBook: bookId, choices: choices)
     }
 
+    /// The candidates with what the review shows beside each. The library is read once
+    /// to match them all.
+    private func seeds(for candidates: [CandidateBook]) throws -> [ImportSeed] {
+        let reader = FileMetadataIO()
+        let matches = try importMatches(for: candidates.map(\.metadata))
+        return zip(candidates, matches).map { seed(for: $0, match: $1, reader: reader) }
+    }
+
     /// The candidate with what the review shows beside it.
-    private func seed(for candidate: CandidateBook, reader: FileMetadataIO) throws -> ImportSeed {
+    private func seed(for candidate: CandidateBook, match: ImportMatch?, reader: FileMetadataIO) -> ImportSeed {
         // A file kept in iCloud and not fetched is not read here: that would fetch it.
         let embedded = candidate.files.lazy
             .filter { $0.role != .extra && BookScanner.isOnThisMac($0.url) }
@@ -1068,7 +1074,7 @@ public actor LibraryWorker {
         // Failing a cover in the files, the picture found beside the book.
         let beside = embedded == nil ? Self.picture(at: candidate.coverBeside) : nil
         var seed = ImportSeed(
-            candidate: candidate, cover: embedded ?? beside, match: try importMatch(for: candidate.metadata),
+            candidate: candidate, cover: embedded ?? beside, match: match,
             measuredAudio: Self.measuredAudio(of: candidate, reader: reader))
         seed.coverIsFromBeside = beside != nil
         return seed
@@ -1123,7 +1129,17 @@ public actor LibraryWorker {
     /// or only possible (`LibraryService.existingMatches(for:)`), with what the review
     /// needs to know of that book's files; nil when there is none.
     public func importMatch(for metadata: BookMetadata) throws -> ImportMatch? {
-        guard let match = try service.existingMatches(for: metadata) else { return nil }
+        try importMatches(for: [metadata])[0]
+    }
+
+    /// `importMatch(for:)` for many sets of details at once, in their order. The library
+    /// is read once for all of them, not once for each.
+    public func importMatches(for list: [BookMetadata]) throws -> [ImportMatch?] {
+        try service.existingMatches(for: list).map { try $0.map(importMatch(describing:)) }
+    }
+
+    /// What the review needs to know of a matched book's files.
+    private func importMatch(describing match: ExistingMatch) throws -> ImportMatch {
         let files = try match.book.id.map { try store.files(bookId: $0) } ?? []
         var found = ImportMatch(
             book: match.book, strength: match.strength,
@@ -1582,10 +1598,7 @@ public actor LibraryWorker {
     /// scanned again, so that a folder of parts stays one book. A candidate with a
     /// file that is no longer there is left out.
     public func prepareImport(candidates: [CandidateBook]) throws -> [ImportSeed] {
-        let reader = FileMetadataIO()
-        return try candidates
-            .filter { $0.files.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) } }
-            .map { try seed(for: $0, reader: reader) }
+        try seeds(for: candidates.filter { $0.files.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) } })
     }
 
     // MARK: Smart shelves and Up Next

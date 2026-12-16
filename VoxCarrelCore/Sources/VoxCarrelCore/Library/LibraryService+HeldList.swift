@@ -295,6 +295,8 @@ extension LibraryService {
     ) throws -> HeldListReport {
         var report = HeldListReport()
         var handled = Set<Int64>()
+        // Kept up to date with every book this call stores or changes.
+        let index = try matchIndex()
         for item in items {
             // The row's own word for what it is, where it has one; its ISBN is the place's
             // number for the edition, and the book's own only when the book is new here.
@@ -310,7 +312,7 @@ extension LibraryService {
             metadata.narrators = item.narrators
             metadata.year = item.year
             metadata.isbn = item.isbn
-            if let match = try existingMatch(for: metadata), let id = match.id {
+            if let match = existingMatch(for: metadata, in: index), let id = match.id {
                 if match.externalCopies.contains(where: { $0.identity == copy.identity }) || handled.contains(id) {
                     report.alreadyThere += 1
                     continue
@@ -318,14 +320,16 @@ extension LibraryService {
                 handled.insert(id)
                 report.marked.append(match.title)
                 guard apply else { continue }
-                try store.modifyBook(id: id) { stored, _ in stored.externalCopies.append(copy) }
+                index.update(try store.modifyBook(id: id) { stored, _ in stored.externalCopies.append(copy) })
             } else {
                 report.added.append(item.title)
                 guard apply else { continue }
                 copy.asOf = now
                 var book = Book(metadata: metadata, folderPath: nil, needsAttention: false, dateAdded: now)
                 book.externalCopies = [copy]
-                if let id = try store.insert(book, files: []).id { handled.insert(id) }
+                let stored = try store.insert(book, files: [])
+                index.update(stored)
+                if let id = stored.id { handled.insert(id) }
             }
         }
         return report
