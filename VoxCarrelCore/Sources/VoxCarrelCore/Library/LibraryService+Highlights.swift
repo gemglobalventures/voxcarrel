@@ -155,6 +155,8 @@ extension LibraryService {
         }
         var pendingBooks: [Int64: Book] = [:]
         var copiesToGive: [Int64: ExternalCopy] = [:]
+        // Nothing is stored until every book has been looked at: one reading does for all.
+        let index = try matchIndex()
 
         for incoming in books {
             let live = incoming.highlights.filter { !$0.isDeleted }
@@ -162,7 +164,7 @@ extension LibraryService {
             let item = incoming.itemId?.trimmingCharacters(in: .whitespaces)
             let copy = incoming.ownedOn.map { ExternalCopy(kind: $0, form: $0 == .audible ? .audio : .ebook, itemId: item) }
             var bookKey = item.flatMap { byItem[$0.uppercased()] }
-            if bookKey == nil { bookKey = try existingMatch(for: metadata)?.id }
+            if bookKey == nil { bookKey = existingMatch(for: metadata, in: index)?.id }
 
             let isNewBook = bookKey == nil
             if isNewBook {

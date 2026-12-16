@@ -30,10 +30,11 @@ extension LibraryService {
     /// by Audible ID, or by the same title and first author.
     public func audiobookshelfMatches(_ listed: [AudiobookshelfListed]) throws -> [String: Int64] {
         var found: [String: Int64] = [:]
+        let index = try matchIndex()
         for book in listed {
             var metadata = BookMetadata(title: book.title, authors: Self.names(in: book.author))
             metadata.asin = book.asin
-            if let id = try existingMatch(for: metadata)?.id { found[book.id] = id }
+            if let id = existingMatch(for: metadata, in: index)?.id { found[book.id] = id }
         }
         return found
     }

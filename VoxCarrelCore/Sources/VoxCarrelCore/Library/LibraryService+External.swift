@@ -170,7 +170,20 @@ extension LibraryService {
     /// returned. Books flagged as needing attention are never matched. Different first
     /// authors never match without an Audible ID.
     public func existingMatches(for metadata: BookMetadata) throws -> ExistingMatch? {
-        LibraryMatchIndex(books: try store.books(needsAttention: false)).match(for: metadata)
+        try matchIndex().match(for: metadata)
+    }
+
+    /// `existingMatches(for:)` for many sets of details at once, in their order. The
+    /// library is read once for all of them, not once for each.
+    public func existingMatches(for list: [BookMetadata]) throws -> [ExistingMatch?] {
+        guard !list.isEmpty else { return [] }
+        let index = try matchIndex()
+        return list.map { index.match(for: $0) }
+    }
+
+    /// The books `existingMatches(for:)` matches against, read now.
+    func matchIndex() throws -> LibraryMatchIndex {
+        LibraryMatchIndex(books: try store.books(needsAttention: false))
     }
 
     /// The library book a set of details is, when that is sure enough to join it without
@@ -178,6 +191,12 @@ extension LibraryService {
     /// possible match is none.
     public func existingMatch(for metadata: BookMetadata) throws -> Book? {
         guard let match = try existingMatches(for: metadata), match.strength != .possible else { return nil }
+        return match.book
+    }
+
+    /// `existingMatch(for:)` against an index read once for many sets of details.
+    func existingMatch(for metadata: BookMetadata, in index: LibraryMatchIndex) -> Book? {
+        guard let match = index.match(for: metadata), match.strength != .possible else { return nil }
         return match.book
     }
 
@@ -243,14 +262,38 @@ extension LibraryService {
 }
 
 /// The books of a library arranged for `LibraryService.existingMatches(for:)`, so that
-/// many sets of details can be matched against one reading of the library. Each way of
-/// matching is arranged the first time it is needed. Built from the books not flagged
-/// as needing attention; it does not see changes made after it was built.
+/// many sets of details can be matched against one reading of the library instead of
+/// a reading for each. Built from the books not flagged as needing attention. A book
+/// stored or changed after it was built is taken in with `update(_:)`; otherwise the
+/// index does not see it.
 final class LibraryMatchIndex {
-    private let books: [Book]
+    /// Each book's title as compared, with the key of its first author.
+    private struct Titled {
+        var book: Book
+        var author: String
+        var title: TitleMatch.Parts
+    }
+
+    /// Books by their ASIN and by the item IDs of their Audible copies.
+    private var byAudibleId: [String: [Book]] = [:]
+    private var byISBN: [String: [Book]] = [:]
+    /// Books by the core of their title.
+    private var byCore: [String: [Titled]] = [:]
+    /// Books by the core of what stands before their subtitle.
+    private var byHead: [String: [Titled]] = [:]
+    /// Each book as it was taken in, by its id.
+    private var held: [Int64: Book] = [:]
 
     init(books: [Book]) {
-        self.books = books
+        for book in books { add(book) }
+    }
+
+    /// Takes in a book as it now is, in place of what the index had of it. A book
+    /// flagged as needing attention is left out, as it is from a fresh reading.
+    func update(_ book: Book) {
+        if let id = book.id, let old = held.removeValue(forKey: id) { remove(old) }
+        guard !book.needsAttention else { return }
+        add(book)
     }
 
     private static func key(_ text: String?) -> String {
@@ -261,54 +304,38 @@ final class LibraryMatchIndex {
         books.min { ($0.dateAdded, $0.id ?? .max) < ($1.dateAdded, $1.id ?? .max) }
     }
 
-    /// Books by their ASIN and by the item IDs of their Audible copies.
-    private lazy var byAudibleId: [String: [Book]] = {
-        var found: [String: [Book]] = [:]
-        for book in books {
-            var keys: Set<String> = []
-            let own = Self.key(book.asin)
-            if !own.isEmpty { keys.insert(own) }
-            for copy in book.externalCopies where copy.kind == .audible {
-                let id = Self.key(copy.itemId)
-                if !id.isEmpty { keys.insert(id) }
-            }
-            for key in keys { found[key, default: []].append(book) }
+    /// A book's ASIN and the item IDs of its Audible copies, each once.
+    private static func audibleIds(of book: Book) -> Set<String> {
+        var keys: Set<String> = []
+        let own = key(book.asin)
+        if !own.isEmpty { keys.insert(own) }
+        for copy in book.externalCopies where copy.kind == .audible {
+            let id = key(copy.itemId)
+            if !id.isEmpty { keys.insert(id) }
         }
-        return found
-    }()
-
-    private lazy var byISBN: [String: [Book]] = {
-        var found: [String: [Book]] = [:]
-        for book in books { if let isbn = HardcoverMatching.isbn13(book.isbn) { found[isbn, default: []].append(book) } }
-        return found
-    }()
-
-    /// Each book's title as compared, with the key of its first author.
-    private struct Titled {
-        var book: Book
-        var author: String
-        var title: TitleMatch.Parts
+        return keys
     }
 
-    private lazy var titled: [Titled] = books.map {
-        Titled(book: $0, author: KnownNames.authorKey($0.authors.first ?? ""), title: TitleMatch.parts($0.title))
+    private func add(_ book: Book) {
+        if let id = book.id { held[id] = book }
+        for key in Self.audibleIds(of: book) { byAudibleId[key, default: []].append(book) }
+        if let isbn = HardcoverMatching.isbn13(book.isbn) { byISBN[isbn, default: []].append(book) }
+        let entry = Titled(
+            book: book, author: KnownNames.authorKey(book.authors.first ?? ""), title: TitleMatch.parts(book.title))
+        // A title with nothing to compare is never the same as another.
+        guard !entry.title.core.isEmpty else { return }
+        byCore[entry.title.core, default: []].append(entry)
+        if let head = entry.title.head { byHead[head, default: []].append(entry) }
     }
 
-    /// Books by the core of their title.
-    private lazy var byCore: [String: [Titled]] = {
-        var found: [String: [Titled]] = [:]
-        for entry in titled where !entry.title.core.isEmpty { found[entry.title.core, default: []].append(entry) }
-        return found
-    }()
-
-    /// Books by the core of what stands before their subtitle.
-    private lazy var byHead: [String: [Titled]] = {
-        var found: [String: [Titled]] = [:]
-        for entry in titled where !entry.title.core.isEmpty {
-            if let head = entry.title.head { found[head, default: []].append(entry) }
-        }
-        return found
-    }()
+    private func remove(_ book: Book) {
+        guard let id = book.id else { return }
+        for key in Self.audibleIds(of: book) { byAudibleId[key]?.removeAll { $0.id == id } }
+        if let isbn = HardcoverMatching.isbn13(book.isbn) { byISBN[isbn]?.removeAll { $0.id == id } }
+        let title = TitleMatch.parts(book.title)
+        byCore[title.core]?.removeAll { $0.book.id == id }
+        if let head = title.head { byHead[head]?.removeAll { $0.book.id == id } }
+    }
 
     /// The books with the same first author and the same title, edition words aside: the
     /// `.sure` matches of `match(for:)`, all of them.
