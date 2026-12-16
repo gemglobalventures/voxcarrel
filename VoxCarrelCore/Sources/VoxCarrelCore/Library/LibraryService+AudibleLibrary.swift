@@ -61,9 +61,9 @@ extension LibraryService {
     /// The book of this library that an Audible library book is: one with that Audible
     /// ID, as its own or as an Audible copy's; failing that one that is surely the same
     /// by title and first author.
-    private func bookId(for owned: AudibleOwnedBook, byASIN: [String: Int64]) throws -> Int64? {
+    private func bookId(for owned: AudibleOwnedBook, byASIN: [String: Int64], index: LibraryMatchIndex) -> Int64? {
         if let id = byASIN[owned.asin.uppercased()] { return id }
-        return try existingMatch(for: metadata(for: owned))?.id
+        return existingMatch(for: metadata(for: owned), in: index)?.id
     }
 
     /// Brings an Audible account's library into this one, or says what doing so would
@@ -91,20 +91,22 @@ extension LibraryService {
             }
         }
 
+        // Kept up to date with every book this call stores or changes.
+        let index = try matchIndex()
         for owned in books {
             let copy = ExternalCopy(kind: .audible, form: .audio, store: audibleStore.rawValue, itemId: owned.asin)
-            if let id = try bookId(for: owned, byASIN: byASIN), var book = try store.book(id: id) {
+            if let id = bookId(for: owned, byASIN: byASIN, index: index), var book = try store.book(id: id) {
                 let wasMarked = Self.give(copy, to: &book)
                 let moved = Self.movedOn(book.readStatus, to: owned.status)
                 if wasMarked { report.alreadyThere += 1 } else { report.marked.append(book.title) }
                 if moved != nil { report.statusChanged += 1 }
                 if try keepPlace(of: owned, for: id, apply: apply, now: now) { report.placesKept += 1 }
                 guard apply, !wasMarked || moved != nil else { continue }
-                try self.store.modifyBook(id: id) { stored, fileCount in
+                index.update(try self.store.modifyBook(id: id) { stored, fileCount in
                     Self.give(copy, to: &stored)
                     Self.fillASIN(of: &stored, hasFiles: fileCount > 0)
                     if let moved { Self.set(moved, on: &stored, at: now) }
-                }
+                })
             } else {
                 report.added.append(owned.title)
                 if owned.status != .unread { report.statusChanged += 1 }
@@ -115,7 +117,9 @@ extension LibraryService {
                     dateAdded: owned.purchased ?? now)
                 book.externalCopies = [copy]
                 if owned.status != .unread { Self.set(owned.status, on: &book, at: now) }
-                if let id = try self.store.insert(book, files: []).id {
+                let stored = try self.store.insert(book, files: [])
+                index.update(stored)
+                if let id = stored.id {
                     byASIN[owned.asin.uppercased()] = id
                     _ = try keepPlace(of: owned, for: id, apply: true, now: now)
                 }

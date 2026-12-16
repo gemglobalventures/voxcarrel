@@ -35,6 +35,8 @@ extension LibraryService {
         }
 
         var addedHere = Set<Int64>()
+        // Kept up to date with every book this call stores or changes.
+        let index = try matchIndex()
         for owned in books {
             let copy = ExternalCopy(kind: .kindle, form: .ebook, itemId: owned.asin)
             var metadata = BookMetadata(title: owned.title, authors: owned.authors)
@@ -43,7 +45,7 @@ extension LibraryService {
             // Two editions in the Kindle library are two books: one added here is not
             // taken for the next by its title.
             var known = byItem[owned.asin.uppercased()]
-            if known == nil, let match = try existingMatch(for: metadata)?.id, !addedHere.contains(match) { known = match }
+            if known == nil, let match = existingMatch(for: metadata, in: index)?.id, !addedHere.contains(match) { known = match }
             if let id = known, var book = try store.book(id: id) {
                 if Self.give(copy, to: &book) {
                     report.alreadyThere += 1
@@ -52,13 +54,15 @@ extension LibraryService {
                 report.marked.append(book.title)
                 byItem[owned.asin.uppercased()] = id
                 guard apply else { continue }
-                try store.modifyBook(id: id) { stored, _ in Self.give(copy, to: &stored) }
+                index.update(try store.modifyBook(id: id) { stored, _ in Self.give(copy, to: &stored) })
             } else {
                 report.added.append(owned.title)
                 guard apply else { continue }
                 var book = Book(metadata: metadata, folderPath: nil, needsAttention: false, dateAdded: now)
                 book.externalCopies = [copy]
-                if let id = try store.insert(book, files: []).id {
+                let stored = try store.insert(book, files: [])
+                index.update(stored)
+                if let id = stored.id {
                     byItem[owned.asin.uppercased()] = id
                     addedHere.insert(id)
                 }

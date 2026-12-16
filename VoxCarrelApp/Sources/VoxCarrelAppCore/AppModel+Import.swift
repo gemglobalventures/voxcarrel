@@ -171,18 +171,25 @@ extension AppModel {
         }
         var ids = review?.entriesNeedingMatch ?? []
         var entries = entriesById(ids)
-        for id in ids {
-            guard let entry = entries[id] else { continue }
-            let metadata = entry.candidate.metadata
-            // IH2: a possible match is offered too, and the review decides where the
-            // switch stands. Ignored by the review if the entry's details have changed
-            // again meanwhile.
+        // The library is read once for each batch of entries, not once for each entry.
+        var start = 0
+        while start < ids.count {
+            let chunk = ids[start..<min(start + batch, ids.count)].compactMap { id in entries[id].map { (id, $0) } }
+            start += batch
             // A comic is never a form of a book the library has, whatever it is called.
-            let match = entry.kind == .comic ? nil : try? await worker.importMatch(for: metadata)
-            matches.append((id, match, metadata))
-            if matches.count >= batch { putMatches() }
+            let asked = chunk.filter { $0.1.kind != .comic }
+            let found = (try? await worker.importMatches(for: asked.map(\.1.candidate.metadata)))
+                ?? Array(repeating: nil, count: asked.count)
+            var byId: [UUID: ImportMatch] = [:]
+            for (entry, match) in zip(asked, found) { if let match { byId[entry.0] = match } }
+            for (id, entry) in chunk {
+                // IH2: a possible match is offered too, and the review decides where the
+                // switch stands. Ignored by the review if the entry's details have changed
+                // again meanwhile.
+                matches.append((id, byId[id], entry.candidate.metadata))
+            }
+            putMatches()
         }
-        putMatches()
 
         var folders: [(id: UUID, folder: String?, metadata: BookMetadata, kind: BookKind, refusal: String?)] = []
         func putFolders() {
