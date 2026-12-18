@@ -4,15 +4,7 @@ Planned roughly in order (subject to feedback from real libraries). This is a di
 
 This file is the one public roadmap. The [README](README.md) points here, and the roadmap page on [voxcarrel.com](https://voxcarrel.com/roadmap/) is built from it.
 
-## Next: what you have read
-
-- [ ] Reading history from a Goodreads or StoryGraph export: the dates you read, your ratings, and the books you want to read that the library has, put in Up Next
-- [ ] A Statistics page: the books and hours you finished, by month and year, and by genre, author and narrator
-- [ ] Your library in figures: books by form and format, size on disk, how much is unread
-- [ ] A library card: one picture of your year or your library, made to be shared
-- [ ] Quill, Gleeman's raven, on the Statistics page with an odd fact about your year, nine badges, and a goal of books a year, for each reader
-
-## Then: a collection in many places
+## Next: a collection in many places
 
 - [ ] Find scattered books across your Mac and network drives
 - [ ] See books by place: which drive or folder each is kept on

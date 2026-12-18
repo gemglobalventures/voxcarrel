@@ -15,7 +15,7 @@ A modern replacement for Calibre that treats audiobooks and ebooks as equals—w
 
 VoxCarrel organizes your files into a tidy folder layout, writes metadata and covers directly into the files, and looks books up online. It manages files you already own; it is not a store or a downloader.
 
-> **Version 1.0:** Everything described below works today, verified by ~3,800 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
+> **Version 1.1:** Everything described below works today, verified by ~4,400 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
 
 [![A 30-second demo: a folder of 130 loose files is dropped on VoxCarrel, reviewed, and becomes a sorted library with covers](Screenshots/demo.jpg)](https://voxcarrel.com/)
 
@@ -117,12 +117,21 @@ brew install --cask gemglobalventures/tap/voxcarrel
 ### Metadata, Series & Discovery
 - **Online lookup:** Fetch metadata and covers from **Open Library**, **Audible** (multi-region), and optionally **Library of Congress**. Comics look up via **Grand Comics Database** and **Metron**.
 - **Audio & ebook inspection:** View audiobook chapters, measure/repair inaccurate MP3 duration headers, count EPUB words/pages, and generate clean typographic covers for coverless books.
-- **Series & missing books:** Group series in order across local files, Audible, and Kindle—and check **Audible** or **Wikidata** to reveal books you're missing.
+- **Series & missing books:** Group series in order across local files, Audible, and Kindle, and check **Audible**, **[Hardcover](https://hardcover.app)** (once connected) or **Wikidata** to reveal books you're missing. Books are matched to a series list by ISBN first, then by title and author.
 - **Up Next & smart shelves:** Automatically queues in-progress reads and the next book in started series, plus live-updating smart shelves (e.g., *unread audiobooks under 6 hours*).
 - **Author & narrator pages:** Totals, listening hours, completion stats, and one-click global renaming to merge spelling variants.
 
+### Reading History, Statistics & People
+- **Reading history:** **File ▸ Import From ▸ Reading History…** takes your Goodreads or StoryGraph export and adds the dates you read your books, your ratings and page counts, and puts the books you want to read that you own in Up Next. You see every change first, ratings and dates you already have are never replaced, and **Edit ▸ Undo** takes it all back. Books you don't have are listed, not added.
+- **Every reading kept:** Each book has a Read list in the inspector, so a book read twice counts twice. Dates can be changed or marked unknown.
+- **Did not finish:** A fourth status beside Unread, In Progress and Finished. A book you gave up on leaves Up Next, and nothing after it in its series is suggested.
+- **Statistics:** A year or all time at a glance: books read and listened to, the longest and shortest, five-star books, books by month, by genre, author, narrator and form, and your library as it stands. Every figure opens the books behind it. Worked out on your Mac, and can be turned off in Settings.
+- **Library card:** **File ▸ Make a Library Card…** draws a 1600 × 900 PNG of your year or your library, with a few figures and five covers, to copy, save or share.
+- **Quill, badges & a goal:** Quill, the raven from Gleeman, tells you an odd fact about your year. Nine badges to earn, and a goal of books a year with a ring that counts toward it.
+- **People:** **Settings ▸ People** adds everyone who reads or listens from the library. Each reading belongs to someone, a history can be imported for someone else without touching your own books, and Statistics, the card, badges and goal can be shown for each person or for everyone. Nothing about a person leaves your Mac.
+
 ### Highlights, Sync & Devices
-- **Highlights hub:** Import from **Readwise**, **Audible**, **Kindle** (`My Clippings.txt`), and **Kobo** (directly from the device, offline), deduplicated automatically. Optionally search inside highlights, and export to Markdown, **Obsidian**, or **Bear**.
+- **Highlights hub:** Import from **Readwise**, **Audible**, **Kindle** (`My Clippings.txt`, read straight off a Kindle Scribe or a 2024-or-later Kindle over USB, which show no disk on a Mac), and **Kobo** (directly from the device, offline), deduplicated automatically. Optionally search inside highlights, and export to Markdown, **Obsidian**, or **Bear**.
 - **Two-way [Hardcover](https://hardcover.app) sync:** Review a diff of status, ratings, dates, and progress before applying changes. Choose specific books, non-hidden books, or all books.
 - **Send to Phone & Kindle:** Send audiobooks (plus optional EPUB/PDF companions) via AirDrop, generate a local QR code for **[BookPlayer](https://github.com/TortugaPower/BookPlayer)**, or hand ebooks to Amazon's Send to Kindle app/email.
 
@@ -165,7 +174,7 @@ Have a real-world library edge case or feature idea? [Open an issue](https://git
 | Service | Default | Data Sent | Notes |
 |---|---|---|---|
 | **Open Library & Audible** | On | Title, author, narrator, ISBN, or Audible ID | Encrypted. Audible search is unofficial and may change. |
-| **Wikidata** | On (fallback) | Series name (or one book title) | Used for Check Series when Audible has no list or you choose it. |
+| **Wikidata** | On (fallback) | Series name (or one book title) | Used for Check Series when Audible or Hardcover has no list, or you choose it. |
 | **Grand Comics Database** | Off | Series name and issue number | Comics only; no account required; no covers fetched. |
 | **Metron** | Off | Series name, issue number, start year + your API token | Comics only; fetches covers; never contacted if token is removed. |
 | **Library of Congress** | Off | Title, author, or ISBN | **Unencrypted HTTP** (the only unencrypted external service). |
@@ -173,8 +182,9 @@ Have a real-world library edge case or feature idea? [Open an issue](https://git
 | **Send to Phone (QR)** | On demand | Single chosen book over LAN | Unencrypted HTTP on your local network only; expires after 10 min or 1 download. |
 | **Audible & Kindle Link** | Opt-in | Browser sign-in on Amazon; reads library lists & covers | Registers an Audible device (removable via Unlink or Amazon Content & Devices). Kindle uses a temporary web-reader session (not stored) and is unofficial. Read-only. |
 | **Readwise** | Opt-in | Your access token (stored locally) | Read-only highlight import. |
-| **Hardcover** | Opt-in | Browser OAuth; ISBN/Audible ID or title/author | Writes status, rating, dates, and progress only for chosen books after you click Apply. Self-built apps require your own Hardcover client ID in Settings. |
+| **Hardcover** | Opt-in | Browser OAuth; ISBN/Audible ID or title/author; a series name for Check Series | Writes status, rating, dates, and progress only for chosen books after you click Apply. Check Series sends the series' name and nothing else of your library. Self-built apps require your own Hardcover client ID in Settings. |
 | **Audiobookshelf import** | On demand | Your sign-in, to the server address you type | Read-only: nothing on the server is changed. The password is used once and not kept; no token or key is stored. A server reached by plain `http` on your own network gets the sign-in unencrypted. |
+| **Reading history, Statistics & People** | Never contacted | None | The export is a file you save yourself and is only read; figures and the library card are worked out on your Mac. |
 | **Libro.fm & other places a book is held** | Never contacted | None | The Libro.fm list is a file you save yourself and is only read; everything else is what you enter by hand. |
 
 </details>
