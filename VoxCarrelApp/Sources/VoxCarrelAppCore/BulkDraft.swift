@@ -74,14 +74,27 @@ public struct BulkDraft: Equatable, Sendable {
     /// G21: the genres of the selected books as they would be once the draft is saved,
     /// in the order the books first have them, each plain or mixed.
     public var genres: [BulkGenre] {
-        var names: [String] = []
-        for name in books.flatMap(\.genres) + genreAdds where !names.contains(where: { GenreName.same($0, name) }) {
-            names.append(name)
+        // Each name's key made once, and the books counted in one pass: the inspector
+        // asks on every redraw, with as many books as are selected.
+        var names: [(name: String, key: String)] = []
+        var seen = Set<String>()
+        var books: [String: Int] = [:]
+        for book in self.books {
+            var keys = Set<String>()
+            for name in book.genres {
+                let key = GenreName.key(name)
+                if seen.insert(key).inserted { names.append((name, key)) }
+                keys.insert(key)
+            }
+            for key in keys { books[key, default: 0] += 1 }
         }
-        return names.compactMap { name in
-            guard !Self.holds(genreRemoves, name) else { return nil }
-            let count = Self.holds(genreAdds, name) ? books.count : books.filter { Self.holds($0.genres, name) }.count
-            return BulkGenre(name: name, count: count, of: books.count)
+        for name in genreAdds where seen.insert(GenreName.key(name)).inserted { names.append((name, GenreName.key(name))) }
+        let removed = Set(genreRemoves.map(GenreName.key))
+        let added = Set(genreAdds.map(GenreName.key))
+        return names.compactMap { name, key in
+            guard !removed.contains(key) else { return nil }
+            let count = added.contains(key) ? self.books.count : books[key] ?? 0
+            return BulkGenre(name: name, count: count, of: self.books.count)
         }
     }
 
