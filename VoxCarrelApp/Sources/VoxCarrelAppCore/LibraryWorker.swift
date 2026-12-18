@@ -849,8 +849,7 @@ public actor LibraryWorker {
     /// layout is shown with. Nil when no book is in one. Reads the catalogue only.
     /// Never a hidden book.
     public func layoutSample() throws -> LayoutSample? {
-        let books = try BookScope.visible { try store.books() }
-        guard let book = books.first(where: { $0.series?.trimmedOrNil != nil }), let id = book.id
+        guard let book = try BookScope.visible({ try store.firstBookInASeries() }), let id = book.id
         else { return nil }
         return LayoutSample(
             metadata: book.metadata, hasAudio: try store.files(bookId: id).contains { $0.role == .audio })

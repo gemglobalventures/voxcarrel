@@ -39,4 +39,47 @@ struct BigLibrarySelectionTests {
         #expect(details[0].otherEditions == ["Title 1"])
         #expect(took < .seconds(2))
     }
+
+    /// After every change the window reads the sidebar, the undo label, the folder
+    /// layout's sample book and the rows shown: together, quick in a big library.
+    @Test(.timeLimit(.minutes(3)))
+    func BLS2_aReloadOfABigLibraryIsQuick() async throws {
+        let root = try makeTempDir()
+        let store = try LibraryStore.opening(root)
+        try store.insert((0..<5_000).map { index in
+            let author = "Author \(index % 800)"
+            var book = Book(metadata: BookMetadata(title: "Title \(index)", authors: [author]))
+            book.folderPath = "\(author)/Title \(index)"
+            // The one book with a series is the last by title.
+            if index == 999 { book.series = "Late Series" }
+            return (book, [BookFile(path: "\(author)/Title \(index)/Part 1.mp3", format: .mp3, role: .audio, position: 0)])
+        })
+        // The last change moved every file of the library: an import of all of it.
+        _ = try store.recordBatch(label: "Import 5,000 books", moves: (0..<50_000).map { index in
+            MoveRecord(
+                from: "/Volumes/Inbox/Book \(index / 10)/Part \(index % 10).mp3",
+                to: root.appendingPathComponent("Author \(index / 10 % 800)/Title \(index / 10)/Part \(index % 10).mp3").path,
+                wasCopy: true)
+        })
+        let worker = try LibraryWorker(libraryRoot: root)
+        // The first reload after the change works out what Undo would do; those after
+        // it, as the owner goes on, do not again.
+        #expect(try await worker.undoLabel() == "Import 5,000 books")
+        let clock = ContinuousClock()
+        var parts: [(String, Duration)] = []
+        func time<T>(_ name: String, _ body: () async throws -> T) async rethrows -> T {
+            var result: T?
+            let took = try await clock.measure { result = try await body() }
+            parts.append((name, took))
+            return result!
+        }
+        _ = try await time("sidebar") { try await worker.sidebar() }
+        _ = try await time("undoLabel") { try await worker.undoLabel() }
+        let sample = try await time("layoutSample") { try await worker.layoutSample() }
+        _ = try await time("rows") { try await worker.shownBooks(for: .allBooks, search: "") }
+        print("BLS2", parts.map { "\($0.0) \($0.1)" }.joined(separator: ", "))
+        #expect(sample?.metadata.series == "Late Series")
+        #expect(try await worker.undoLabel() == "Import 5,000 books")
+        #expect(parts.reduce(Duration.zero) { $0 + $1.1 } < .seconds(2))
+    }
 }

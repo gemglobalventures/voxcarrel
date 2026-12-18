@@ -1071,6 +1071,21 @@ public final class LibraryStore: Sendable {
         return found
     }
 
+    /// The first book by title, of those `books()` gives, that names a series: read
+    /// until it is found, not the whole library.
+    public func firstBookInASeries() throws -> Book? {
+        let visibleOnly = BookScope.visibleOnly
+        return try dbQueue.read { db in
+            let cursor = try Self.request(having: nil, needsAttention: nil, readStatus: nil, visibleOnly: visibleOnly)
+                .filter(sql: "series IS NOT NULL AND series <> ''")
+                .order(Column("title").collating(.nocase)).fetchCursor(db)
+            while let book = try cursor.next() {
+                if book.series?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { return book }
+            }
+            return nil
+        }
+    }
+
     /// How many books `books(having:needsAttention:readStatus:)` would give, without
     /// reading them.
     public func bookCount(
@@ -1481,6 +1496,15 @@ extension LibraryStore {
         return batchId
     }
 
+    /// The newest batch, by id and when it was made, without its moves; nil when the
+    /// journal is empty.
+    public func newestBatchStamp() throws -> BatchStamp? {
+        try dbQueue.read { db in
+            try Row.fetchOne(db, sql: "SELECT id, createdAt FROM operationBatch ORDER BY id DESC LIMIT 1")
+                .map { BatchStamp(id: $0["id"], createdAt: $0["createdAt"]) }
+        }
+    }
+
     /// The recorded batch, or nil when the journal is empty.
     public func lastBatch() throws -> OperationBatch? {
         try dbQueue.read { db in
@@ -1757,4 +1781,10 @@ private final class RefusesWrites: TransactionObserver {
     func databaseWillCommit() throws { if changed { throw Refused() } }
     func databaseDidCommit(_ db: Database) { changed = false }
     func databaseDidRollback(_ db: Database) { changed = false }
+}
+
+/// Which batch of the journal is meant: its id, and when it was made.
+public struct BatchStamp: Equatable, Sendable {
+    public var id: Int64
+    public var createdAt: Date
 }

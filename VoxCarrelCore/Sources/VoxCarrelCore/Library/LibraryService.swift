@@ -34,6 +34,9 @@ public final class LibraryService {
     /// catalogue has them: set while changes that were held are caught up with.
     var forcedWrites: Set<Int64> = []
 
+    /// What the newest batch of the journal allows: `undoLabel`.
+    var keptUndo: KeptUndo?
+
     /// Test seam: called immediately before every `store.apply`. Throwing from it stands
     /// in for a failed commit.
     var beforeCommit: (() throws -> Void)?
