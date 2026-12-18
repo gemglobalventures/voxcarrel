@@ -818,28 +818,32 @@ public actor LibraryWorker {
         service.plannedFolder(for: metadata, firstFiles: firstFiles)
     }
 
-    /// FL14: where the first files of a book that has none would be filed, or why the
-    /// import would refuse them: a book is never filed into another book's folder.
-    public func plannedFirstFiling(for book: Book, firstFiles: [CandidateFile]) -> PlannedFirstFiling {
-        guard let folder = service.plannedFolder(for: book.metadata, firstFiles: firstFiles) else {
-            return PlannedFirstFiling(folder: nil, refusal: nil)
-        }
-        if service.isFolderOfAnotherBook(folder, than: book.id, kind: BookKind(of: firstFiles)) {
-            return PlannedFirstFiling(folder: nil, refusal: LibraryService.folderTakenReason)
-        }
-        return PlannedFirstFiling(folder: folder, refusal: nil)
+    /// FL14: where the first files of each book that has none would be filed, or why
+    /// the import would refuse them: a book is never filed into another book's folder.
+    /// In their order; the library's folders are read once for all of them.
+    public func plannedFirstFilings(for asked: [(book: Book, firstFiles: [CandidateFile])]) -> [PlannedFirstFiling] {
+        let planned = asked.map { (folder: service.plannedFolder(for: $0.book.metadata, firstFiles: $0.firstFiles), book: $0.book, kind: BookKind(of: $0.firstFiles)) }
+        return refused(planned.map { ($0.folder, $0.book.id, $0.kind) }, reason: LibraryService.folderTakenReason)
     }
 
-    /// FP41: where a new book with these details would be filed, or why the import
-    /// would refuse it: a new book is never filed into another book's folder.
-    public func plannedNewFiling(for metadata: BookMetadata, kind: BookKind) -> PlannedFirstFiling {
-        guard let folder = service.plannedFolder(for: metadata, kind: kind) else {
-            return PlannedFirstFiling(folder: nil, refusal: nil)
+    /// FP41: where a new book with each set of details would be filed, or why the
+    /// import would refuse it: a new book is never filed into another book's folder.
+    /// In their order; the library's folders are read once for all of them.
+    public func plannedNewFilings(for asked: [(metadata: BookMetadata, kind: BookKind)]) -> [PlannedFirstFiling] {
+        refused(asked.map { (service.plannedFolder(for: $0.metadata, kind: $0.kind), nil, $0.kind) },
+                reason: LibraryService.newBookFolderTakenReason)
+    }
+
+    /// Each planned folder, or `reason` where it is another book's.
+    private func refused(_ planned: [(folder: String?, than: Int64?, kind: BookKind)], reason: String) -> [PlannedFirstFiling] {
+        let named = planned.compactMap { entry in entry.folder.map { (folder: $0, than: entry.than, kind: entry.kind) } }
+        var taken = service.areFoldersOfAnotherBook(named).makeIterator()
+        return planned.map { entry in
+            guard let folder = entry.folder else { return PlannedFirstFiling(folder: nil, refusal: nil) }
+            return taken.next() == true
+                ? PlannedFirstFiling(folder: nil, refusal: reason)
+                : PlannedFirstFiling(folder: folder, refusal: nil)
         }
-        if service.isFolderOfAnotherBook(folder, than: nil, kind: kind) {
-            return PlannedFirstFiling(folder: nil, refusal: LibraryService.newBookFolderTakenReason)
-        }
-        return PlannedFirstFiling(folder: folder, refusal: nil)
     }
 
     /// Whether the library's stored folder pattern is one this version cannot read.

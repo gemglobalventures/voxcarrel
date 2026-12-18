@@ -205,16 +205,18 @@ extension AppModel {
         }
         ids = review?.entriesNeedingDestination ?? []
         entries = entriesById(ids)
-        for id in ids {
-            guard let entry = entries[id] else { continue }
-            let metadata = entry.candidate.metadata
-            let kind = entry.kind
+        // The library's folders are read once for each batch of entries, not once for each entry.
+        start = 0
+        while start < ids.count {
+            let chunk = ids[start..<min(start + batch, ids.count)].compactMap { id in entries[id].map { (id, $0) } }
+            start += batch
             // FP41: a folder that is another book's is not named: the import would refuse it.
-            let planned = await worker.plannedNewFiling(for: metadata, kind: kind)
-            folders.append((id, planned.folder, metadata, kind, planned.refusal))
-            if folders.count >= batch { putFolders() }
+            let planned = await worker.plannedNewFilings(for: chunk.map { ($0.1.candidate.metadata, $0.1.kind) })
+            for ((id, entry), answer) in zip(chunk, planned) {
+                folders.append((id, answer.folder, entry.candidate.metadata, entry.kind, answer.refusal))
+            }
+            putFolders()
         }
-        putFolders()
 
         var matchFolders: [(id: UUID, folder: String?, book: Book, refusal: String?)] = []
         func putMatchFolders() {
@@ -228,15 +230,21 @@ extension AppModel {
         }
         ids = review?.entriesNeedingMatchDestination ?? []
         entries = entriesById(ids)
-        for id in ids {
-            guard let entry = entries[id], let match = entry.existingMatch else { continue }
+        start = 0
+        while start < ids.count {
+            let chunk = ids[start..<min(start + batch, ids.count)].compactMap { id -> (UUID, Book, [CandidateFile])? in
+                guard let entry = entries[id], let match = entry.existingMatch else { return nil }
+                return (id, match, entry.candidate.files)
+            }
+            start += batch
             // What the book lacks (an author, a series) it takes from these files.
             // FL14: a folder that is another book's is not named: the import would refuse it.
-            let planned = await worker.plannedFirstFiling(for: match, firstFiles: entry.candidate.files)
-            matchFolders.append((id, planned.folder, match, planned.refusal))
-            if matchFolders.count >= batch { putMatchFolders() }
+            let planned = await worker.plannedFirstFilings(for: chunk.map { ($0.1, $0.2) })
+            for ((id, match, _), answer) in zip(chunk, planned) {
+                matchFolders.append((id, answer.folder, match, answer.refusal))
+            }
+            putMatchFolders()
         }
-        putMatchFolders()
     }
 
     /// A21: imports the review's included books. Does nothing unless `review.canImport`.

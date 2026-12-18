@@ -810,6 +810,26 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// `insert(_:files:)` for many books in one write, as quick for thousands as for a
+    /// few. Returns the books with their new ids, in their order.
+    @discardableResult
+    func insert(_ many: [(book: Book, files: [BookFile])]) throws -> [Book] {
+        try dbQueue.write { db in
+            let now = Date()
+            return try many.map { entry in
+                var book = entry.book
+                try book.insert(db)
+                for var file in entry.files {
+                    file.id = nil
+                    file.bookId = book.id
+                    try file.insert(db)
+                }
+                try Self.record(BookEvent.between(nil, book, formsAfter: BookEvent.forms(of: entry.files), at: now), in: db)
+                return book
+            }
+        }
+    }
+
     public func update(_ book: Book) throws {
         try dbQueue.write { db in
             let before = try book.id.flatMap { try Book.fetchOne(db, key: $0) }
