@@ -252,4 +252,24 @@ import VoxCarrelFixtures
         #expect(try f.store.book(id: second)?.folderPath == "Frank Herbert/Dune (German)")
         #expect(try f.store.book(id: first)?.folderPath == "Frank Herbert/Dune (English)")
     }
+
+    // ED-guard: importing editions reads the library as often for eight as for one, not
+    // once more for each.
+    @Test func EDG_editionsAreImportedWithoutReadingTheLibraryForEach() throws {
+        func reads(_ count: Int) throws -> Int {
+            let f = try F()
+            let first = try f.importedId(try importedEdition(f, file: "en.m4b", narrator: "Scott Brick"))
+            let items = try (0..<count).map { index -> ImportItem in
+                var details = BookMetadata(title: "Dune", authors: ["Frank Herbert"])
+                details.narrators = ["Narrator \(index)"]
+                let source = try f.makeM4B("e\(index).m4b", tags: details)
+                return ImportItem(candidate: f.candidate([source], details), target: .edition(of: first))
+            }
+            return try WholeLibraryReads.counted { _ = try f.service.importItems(items) }
+        }
+        let one = try reads(1)
+        let eight = try reads(8)
+        #expect(eight == one, "one: \(one), eight: \(eight)")
+    }
 }
+

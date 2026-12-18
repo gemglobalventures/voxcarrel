@@ -70,8 +70,8 @@ extension LibraryService {
                 var prospective = Book(metadata: item.candidate.metadata)
                 prospective.id = -1
                 prospective.editionKind = Self.statedEditionKind(of: item.candidate)
-                let others = (try? BookScope.$visibleOnly.withValue(false) { try store.books() })?
-                    .filter { $0.id == original || (first.workKey != nil && $0.workKey == first.workKey) } ?? [first]
+                // Only the work's own editions are read, not the whole library for each item.
+                let others = first.workKey.flatMap { key in try? store.books(ofWorks: [key]) } ?? [first]
                 let suffix = Self.editionSuffixes(of: others + [prospective])[-1] ?? nil
                 let result = prepareNewBook(
                     item, options: options, pattern: pattern, owners: &folderOwners, into: &operation,
