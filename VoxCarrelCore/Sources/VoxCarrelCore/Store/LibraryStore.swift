@@ -34,6 +34,7 @@ public final class LibraryStore: Sendable {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let queue = try DatabaseQueue(path: home.appendingPathComponent(Self.databaseFileName).path, configuration: Self.writing)
         try Self.migrator.migrate(queue)
+        try Self.keepStatusesOneZeroReads(queue)
         self.libraryRoot = LibraryLayout.canonicalFolder(libraryRoot)
         catalogueHome = home
         dbQueue = queue
@@ -110,7 +111,16 @@ public final class LibraryStore: Sendable {
         let queue = try DatabaseQueue(path: root.appendingPathComponent(Self.databaseFileName).path, configuration: Self.writing)
         try keepCopyBeforeGenres(of: queue, in: root, today: today, copy: copyBeforeGenres)
         try migrator.migrate(queue)
+        try keepStatusesOneZeroReads(queue)
         return Opened(root: root, queue: queue)
+    }
+
+    /// A book an earlier 1.1 build has written as "didNotFinish" since the library was
+    /// last opened is put again in words 1.0 can read: on every opening, not once.
+    static func keepStatusesOneZeroReads(_ queue: DatabaseQueue) throws {
+        try queue.write { db in
+            try db.execute(sql: "UPDATE book SET readStatus = 'inProgress', gaveUp = 1 WHERE readStatus = 'didNotFinish'")
+        }
     }
 
     /// Opens a catalogue to be read and never written. Where the file can be written, it
@@ -646,6 +656,11 @@ public final class LibraryStore: Sendable {
             // tables: both are made here when they are missing.
             try addPeople(db)
         }
+        migrator.registerMigration("v33") { db in
+            // A book given up on is kept in words 1.0 can read: in progress, marked.
+            try db.alter(table: "book") { t in t.add(column: "gaveUp", .boolean).notNull().defaults(to: false) }
+            try db.execute(sql: "UPDATE book SET readStatus = 'inProgress', gaveUp = 1 WHERE readStatus = 'didNotFinish'")
+        }
         return migrator
     }
 
@@ -1143,7 +1158,15 @@ public final class LibraryStore: Sendable {
             request = request.filter(Column("needsAttention") == needsAttention)
         }
         if let readStatus {
-            request = request.filter(Column("readStatus") == readStatus.rawValue)
+            // As the book keeps it: given up on is in progress with its mark.
+            switch readStatus {
+            case .didNotFinish:
+                request = request.filter(Column("readStatus") == ReadStatus.inProgress.rawValue && Column("gaveUp") == true)
+            case .inProgress:
+                request = request.filter(Column("readStatus") == ReadStatus.inProgress.rawValue && Column("gaveUp") == false)
+            default:
+                request = request.filter(Column("readStatus") == readStatus.rawValue)
+            }
         }
         if visibleOnly { request = request.filter(Column("isHidden") == false) }
         return request

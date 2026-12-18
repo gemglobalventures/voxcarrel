@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import VoxCarrelCore
 
@@ -103,4 +104,42 @@ import Testing
         try f.service.addToUpNext([id])
         #expect(try f.service.upNext(for: nil).queued.map(\.id) == [id])
     }
+
+    // MARK: What 1.0 can read
+
+    /// 1.0 knows three statuses and cannot read a library with any other in it. A book
+    /// given up on is kept as in progress with a mark of its own beside it, so that 1.0
+    /// reads it as begun and 1.1 as given up on; a library 1.1 brought "didNotFinish"
+    /// into before is put that way when opened.
+    @Test func aBookGivenUpOnIsKeptAsOneThatOneZeroCanRead() throws {
+        let f = try F()
+        let id = try add(f, "Gave Up")
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        let row = try f.store.dbQueue.read { db in
+            try Row.fetchOne(db, sql: "SELECT readStatus, gaveUp FROM book WHERE id = ?", arguments: [id])
+        }
+        #expect(row?["readStatus"] as String? == "inProgress")
+        #expect(row?["gaveUp"] as Bool? == true)
+        #expect(try f.store.book(id: id)?.readStatus == .didNotFinish)
+        #expect(try f.store.books(having: nil, readStatus: .didNotFinish).map(\.id) == [id])
+        #expect(try f.store.books(having: nil, readStatus: .inProgress).isEmpty)
+
+        // 1.0 marks it finished, writing only the columns it knows: finished it is.
+        try f.store.dbQueue.write { db in try db.execute(sql: "UPDATE book SET readStatus = 'finished' WHERE id = ?", arguments: [id]) }
+        #expect(try f.store.book(id: id)?.readStatus == .finished)
+        // Marked in progress again in 1.1, it is in progress, not given up on.
+        try f.service.setReadStatus(.inProgress, for: [id], on: now)
+        #expect(try f.store.book(id: id)?.readStatus == .inProgress)
+        #expect(try f.store.dbQueue.read { db in try Bool.fetchOne(db, sql: "SELECT gaveUp FROM book WHERE id = ?", arguments: [id]) } == false)
+
+        // A library opened by an earlier 1.1 build, with the status written as itself.
+        try f.store.dbQueue.write { db in
+            try db.execute(sql: "UPDATE book SET readStatus = 'didNotFinish', gaveUp = 0 WHERE id = ?", arguments: [id])
+        }
+        #expect(try f.store.book(id: id)?.readStatus == .didNotFinish)
+        let again = try LibraryStore(libraryRoot: f.store.libraryRoot)
+        #expect(try again.dbQueue.read { db in try String.fetchOne(db, sql: "SELECT readStatus FROM book WHERE id = ?", arguments: [id]) } == "inProgress")
+        #expect(try again.book(id: id)?.readStatus == .didNotFinish)
+    }
 }
+
