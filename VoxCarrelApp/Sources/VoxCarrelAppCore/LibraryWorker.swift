@@ -28,6 +28,8 @@ public actor LibraryWorker {
     public nonisolated let strayIds = OSAllocatedUnfairLock<[Int64]>(initialState: [])
     /// The library's size on disk as last worked out, and for which files (`diskBytes(of:)`).
     private var keptDiskBytes: (signature: Int, bytes: Int64)?
+    /// Each file's size on disk as last asked, by the file and where it was then.
+    private var keptFileSizes: [Int64: (path: String, size: Int64)] = [:]
 
     /// Opens (creating if new) the library at `libraryRoot`.
     ///
@@ -191,8 +193,7 @@ public actor LibraryWorker {
                 for file in try store.allFiles() {
                     guard let id = file.bookId else { continue }
                     if file.role != .extra { read.formats[id, default: []].insert(file.format.rawValue) }
-                    let size = (try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-                    read.bytes[id, default: 0] += Int64(size)
+                    read.bytes[id, default: 0] += size(of: file)
                 }
                 read.patrons = try store.patrons()
                 try addBadgeSettings(to: &read)
@@ -500,11 +501,21 @@ public actor LibraryWorker {
         }
         let signature = hasher.finalize()
         if let kept = keptDiskBytes, kept.signature == signature { return kept.bytes }
-        let bytes = files.reduce(Int64(0)) { total, file in
-            total + Int64((try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        }
+        // The files have changed: each is asked again, as the total always was.
+        keptFileSizes = [:]
+        let bytes = files.reduce(Int64(0)) { total, file in total + size(of: file) }
         keptDiskBytes = (signature, bytes)
         return bytes
+    }
+
+    /// One file's size on disk, asked once and kept for as long as the file is at the
+    /// same place. A file that only changed inside keeps the size it had, as the total does.
+    private func size(of file: BookFile) -> Int64 {
+        if let id = file.id, let kept = keptFileSizes[id], kept.path == file.path { return kept.size }
+        // A file not there to ask (a drive away) counts as nothing now, and is asked again.
+        guard let found = (try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return 0 }
+        if let id = file.id { keptFileSizes[id] = (file.path, Int64(found)) }
+        return Int64(found)
     }
 
     // MARK: Genres
@@ -725,13 +736,7 @@ public actor LibraryWorker {
         }
         let firstAudio = files.first { $0.role == .audio }.map { store.url(for: $0) }
         let chapters = firstAudio.flatMap { DriveProbe.shared.answers($0) ? try? FileMetadataIO().read($0).chapters : nil } ?? []
-        var collectionIds = Set<Int64>()
-        for collection in try store.collections() {
-            guard let id = collection.id else { continue }
-            if try store.books(inCollection: id).contains(where: { $0.id == bookId }) {
-                collectionIds.insert(id)
-            }
-        }
+        let collectionIds = try store.collectionIds(ofBook: bookId)
         let highlights = try store.highlights(forBook: bookId)
         var detail = BookDetail(
             row: row(for: book, id: bookId, files: files, highlights: highlights.count), files: fileRows,
@@ -818,28 +823,32 @@ public actor LibraryWorker {
         service.plannedFolder(for: metadata, firstFiles: firstFiles)
     }
 
-    /// FL14: where the first files of a book that has none would be filed, or why the
-    /// import would refuse them: a book is never filed into another book's folder.
-    public func plannedFirstFiling(for book: Book, firstFiles: [CandidateFile]) -> PlannedFirstFiling {
-        guard let folder = service.plannedFolder(for: book.metadata, firstFiles: firstFiles) else {
-            return PlannedFirstFiling(folder: nil, refusal: nil)
-        }
-        if service.isFolderOfAnotherBook(folder, than: book.id, kind: BookKind(of: firstFiles)) {
-            return PlannedFirstFiling(folder: nil, refusal: LibraryService.folderTakenReason)
-        }
-        return PlannedFirstFiling(folder: folder, refusal: nil)
+    /// FL14: where the first files of each book that has none would be filed, or why
+    /// the import would refuse them: a book is never filed into another book's folder.
+    /// In their order; the library's folders are read once for all of them.
+    public func plannedFirstFilings(for asked: [(book: Book, firstFiles: [CandidateFile])]) -> [PlannedFirstFiling] {
+        let planned = asked.map { (folder: service.plannedFolder(for: $0.book.metadata, firstFiles: $0.firstFiles), book: $0.book, kind: BookKind(of: $0.firstFiles)) }
+        return refused(planned.map { ($0.folder, $0.book.id, $0.kind) }, reason: LibraryService.folderTakenReason)
     }
 
-    /// FP41: where a new book with these details would be filed, or why the import
-    /// would refuse it: a new book is never filed into another book's folder.
-    public func plannedNewFiling(for metadata: BookMetadata, kind: BookKind) -> PlannedFirstFiling {
-        guard let folder = service.plannedFolder(for: metadata, kind: kind) else {
-            return PlannedFirstFiling(folder: nil, refusal: nil)
+    /// FP41: where a new book with each set of details would be filed, or why the
+    /// import would refuse it: a new book is never filed into another book's folder.
+    /// In their order; the library's folders are read once for all of them.
+    public func plannedNewFilings(for asked: [(metadata: BookMetadata, kind: BookKind)]) -> [PlannedFirstFiling] {
+        refused(asked.map { (service.plannedFolder(for: $0.metadata, kind: $0.kind), nil, $0.kind) },
+                reason: LibraryService.newBookFolderTakenReason)
+    }
+
+    /// Each planned folder, or `reason` where it is another book's.
+    private func refused(_ planned: [(folder: String?, than: Int64?, kind: BookKind)], reason: String) -> [PlannedFirstFiling] {
+        let named = planned.compactMap { entry in entry.folder.map { (folder: $0, than: entry.than, kind: entry.kind) } }
+        var taken = service.areFoldersOfAnotherBook(named).makeIterator()
+        return planned.map { entry in
+            guard let folder = entry.folder else { return PlannedFirstFiling(folder: nil, refusal: nil) }
+            return taken.next() == true
+                ? PlannedFirstFiling(folder: nil, refusal: reason)
+                : PlannedFirstFiling(folder: folder, refusal: nil)
         }
-        if service.isFolderOfAnotherBook(folder, than: nil, kind: kind) {
-            return PlannedFirstFiling(folder: nil, refusal: LibraryService.newBookFolderTakenReason)
-        }
-        return PlannedFirstFiling(folder: folder, refusal: nil)
     }
 
     /// Whether the library's stored folder pattern is one this version cannot read.
@@ -851,8 +860,7 @@ public actor LibraryWorker {
     /// layout is shown with. Nil when no book is in one. Reads the catalogue only.
     /// Never a hidden book.
     public func layoutSample() throws -> LayoutSample? {
-        let books = try BookScope.visible { try store.books() }
-        guard let book = books.first(where: { $0.series?.trimmedOrNil != nil }), let id = book.id
+        guard let book = try BookScope.visible({ try store.firstBookInASeries() }), let id = book.id
         else { return nil }
         return LayoutSample(
             metadata: book.metadata, hasAudio: try store.files(bookId: id).contains { $0.role == .audio })
@@ -1033,7 +1041,9 @@ public actor LibraryWorker {
     ) throws -> ImportScan {
         let scan = service.scan(urls, progress: progress)
         let seeds = try seeds(for: scan.candidates)
-        return ImportScan(seeds: seeds, skipped: scan.skipped, alreadyInLibrary: scan.alreadyInLibrary)
+        return ImportScan(
+            seeds: seeds, skipped: scan.skipped, alreadyInLibrary: scan.alreadyInLibrary,
+            libraryNotCompared: scan.libraryNotCompared)
     }
 
     /// Reads a calibre library for importing: its books as `prepareImport(_:)` gives
@@ -1043,7 +1053,9 @@ public actor LibraryWorker {
         let read = try service.scanCalibreLibrary(folder)
         let seeds = try seeds(for: read.scan.candidates)
         return CalibreImportScan(
-            scan: ImportScan(seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary),
+            scan: ImportScan(
+                seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary,
+                libraryNotCompared: read.scan.libraryNotCompared),
             extras: read.extras, withoutFiles: read.withoutFiles, formatsLeftOut: read.formatsLeftOut,
             columns: read.columns)
     }

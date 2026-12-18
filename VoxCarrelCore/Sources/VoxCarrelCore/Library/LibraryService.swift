@@ -34,6 +34,12 @@ public final class LibraryService {
     /// catalogue has them: set while changes that were held are caught up with.
     var forcedWrites: Set<Int64> = []
 
+    /// What the newest batch of the journal allows: `undoLabel`.
+    var keptUndo: KeptUndo?
+
+    /// What each batch of the journal involves: `newestBatchInvolving`.
+    var keptJournalIndex: JournalIndex?
+
     /// Test seam: called immediately before every `store.apply`. Throwing from it stands
     /// in for a failed commit.
     var beforeCommit: (() throws -> Void)?
@@ -199,10 +205,20 @@ public final class LibraryService {
     func setAsideWhatTheLibraryHolds(
         in result: inout ScanResult, progress: ((_ done: Int, _ total: Int) -> Void)? = nil
     ) {
-        guard (try? store.knowsFilesAgain()) ?? true,
-              let arrived = try? store.arrivedPrints(), let contents = try? store.contentPrints(),
-              !arrived.isEmpty || !contents.isEmpty, let rows = try? store.allFiles()
-        else { return }
+        let arrived: [String: Int64]
+        let contents: Set<String>
+        let rows: [BookFile]
+        do {
+            guard try store.knowsFilesAgain() else { return }
+            arrived = try store.arrivedPrints()
+            contents = try store.contentPrints()
+            guard !arrived.isEmpty || !contents.isEmpty else { return }
+            rows = try store.allFiles()
+        } catch {
+            // Not "all new": the review says the library could not be compared.
+            result.libraryNotCompared = true
+            return
+        }
         let own = Set(rows.filter { $0.bookId != nil }.map { Self.comparablePath(store.url(for: $0)) })
         // Only a file whose cheap measure a library file shares is read through.
         let prefixes = Set(contents.compactMap(ContentPrint.prefix(of:)))

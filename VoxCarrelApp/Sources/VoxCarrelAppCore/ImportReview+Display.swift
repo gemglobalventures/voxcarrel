@@ -263,11 +263,15 @@ extension ImportReview {
 
     // MARK: What was set aside, skipped, or is not here yet
 
+    public static let libraryNotComparedLine =
+        "Your library's files could not be read to compare with these, so some may be books you already have."
+
     /// What the owner should know about the scan before importing, one line each:
     /// copies set aside, files still in iCloud, and book files of kinds that cannot
     /// be imported. Empty when there is nothing to say.
     public var tidyingLines: [String] {
         var lines: [String] = []
+        if libraryNotCompared { lines.append(Self.libraryNotComparedLine) }
         if alreadyInLibrary == 1 {
             lines.append("1 file is already in your library and is left where it is.")
         } else if alreadyInLibrary > 1 {

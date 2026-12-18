@@ -34,6 +34,7 @@ extension AppModel {
                     calibre: ImportReview.CalibreSource(
                         extras: read.extras, withoutFiles: read.withoutFiles.count,
                         formatsLeftOut: read.formatsLeftOut, columns: read.columns))
+                opened.libraryNotCompared = read.scan.libraryNotCompared
                 // During a trial of a calibre library its books are left where they are
                 // unless the owner says otherwise.
                 opened.leavesInPlace = isTryingCalibre

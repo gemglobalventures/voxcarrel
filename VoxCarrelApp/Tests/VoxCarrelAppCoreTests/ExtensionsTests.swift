@@ -232,6 +232,21 @@ import VoxCarrelFixtures
         #expect(model.extensionCommands(for: try h.ids(["Quiet Rivers"])).map(\.id) == ["join"])
     }
 
+    /// What a server that answers from threads of its own is told of the library: each
+    /// change of the folder open, on the main thread, as it happens.
+    @Test func EX4b_theFolderOpenIsToldAsItChanges() async throws {
+        let h = try await Harness.demo(start: false)
+        var told: [URL?] = []
+        let extensions = AppExtensions()
+        extensions.onLibraryRootChange.append { told.append($0?.standardizedFileURL) }
+        let model = h.relaunched(extensions: extensions)
+        await model.start()
+        #expect(told.last == .some(h.root.standardizedFileURL))
+        await model.chooseLibrary(try makeTempDir())
+        #expect(model.libraryRoot?.standardizedFileURL != h.root.standardizedFileURL)
+        #expect(told.last == .some(model.libraryRoot?.standardizedFileURL))
+    }
+
     // MARK: Working on the library
 
     @Test func EX5_extensionWorkRunsAsAnOperationAndWhatIsShownIsReadAgain() async throws {
@@ -264,6 +279,34 @@ import VoxCarrelFixtures
         #expect(!failed)
         #expect(h.model.alert == "The parts could not be joined.")
         #expect(h.model.busyLabel == nil)
+    }
+
+    /// Work done out of sight for a phone (a report of how far a book is read) reads the
+    /// library again for showing only when it changed something: a phone reports every
+    /// minute, and nothing is to be redrawn, or written to the notes, for a report that
+    /// changed nothing.
+    @Test func EX5c_quietWorkReadsAgainOnlyWhenItChangedSomething() async throws {
+        let h = try await Harness.demo()
+        let id = try h.id("Quiet Rivers")
+        func retitle(_ title: String) -> (LibraryWorker) async throws -> Bool {
+            { worker in
+                try await worker.withService { service in
+                    var book = try #require(try service.store.book(id: id))
+                    book.metadata.title = title
+                    try service.store.update(book)
+                }
+                return title != "Unseen"
+            }
+        }
+        // Said to have changed nothing: not read again, so the change made behind its back is not shown.
+        #expect(await h.model.performQuietly(retitle("Unseen")) == false)
+        #expect(h.model.rows.first { $0.id == id }?.book.metadata.title == "Quiet Rivers")
+        // Said to have changed something: read again.
+        #expect(await h.model.performQuietly(retitle("Seen")) == true)
+        #expect(h.model.rows.first { $0.id == id }?.book.metadata.title == "Seen")
+        // Work that failed is not done: nil, so that it is tried again.
+        struct Failure: Error {}
+        #expect(await h.model.performQuietly { _ in throw Failure() } == nil)
     }
 
     @Test func EX5b_extensionWorkIsNotRunWithoutALibrary() async throws {

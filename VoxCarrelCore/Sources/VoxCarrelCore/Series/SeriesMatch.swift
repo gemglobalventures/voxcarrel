@@ -278,7 +278,7 @@ public enum SeriesMatch {
         private static let dividers = [":", " - ", " – ", " — ", " (", " ["]
 
         init(_ text: String) {
-            words = LookupText.comparable(text)
+            words = TitleMatch.words(text)
             for divider in Self.dividers {
                 var from = text.startIndex
                 while let found = text.range(of: divider, range: from..<text.endIndex) {

@@ -54,6 +54,22 @@ import VoxCarrelFixtures
         try f.store.dbQueue.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table)") ?? -1 }
     }
 
+    // MARK: Titles, as import knows them
+
+    /// A book is the same book to a series' list as it is to import (`TitleMatch.core`):
+    /// "Patriot Games (Unabridged)" is "Patriot Games", in the series or out of it,
+    /// with no number or with one.
+    @Test func SC_editionWordsDoNotMakeABookMissing() throws {
+        let f = try F()
+        try add(f, "The Hunt for Red October (Unabridged)")
+        try add(f, "Patriot Games - Unabridged", series: nil)
+        try add(f, "The Cardinal of the Kremlin [Abridged]", number: "3")
+        try f.service.saveSeriesList(Self.list(Self.four), forSeries: Self.series, now: now)
+        let status = try completeness(f)
+        #expect(status.missing.map(\.entry.preferred.title) == ["Clear and Present Danger"])
+        #expect(status.ownedCount == 3)
+    }
+
     // MARK: SC20
 
     @Test func SC20_aSeriesIsTheOneTheSidebarLists() throws {
@@ -62,18 +78,21 @@ import VoxCarrelFixtures
         try add(f, "Patriot Games", number: "2", series: "jack ryan")
         try add(f, "Rainbow Six", number: "1", series: "John Clark")
 
-        // Each name the sidebar lists is a series of its own, with the books it shows there.
-        for name in try f.store.distinctValues(.series) {
+        // Each name the sidebar lists is a series of its own, with the books it shows
+        // there: "jack ryan" is the same series as "Jack Ryan" (`SeriesName`).
+        let names = try f.store.distinctValues(.series)
+        #expect(names.count == 2)
+        for name in names {
             let shown = try f.store.books(where: .series, equals: name).compactMap(\.id).sorted()
-            #expect(try f.service.librarySeriesBooks(named: name).map(\.id) == shown)
-            #expect(shown.count == 1)
+            #expect(try f.service.librarySeriesBooks(named: name).map(\.id).sorted() == shown)
+            #expect(shown.count == (name == "John Clark" ? 1 : 2))
         }
 
         try f.service.saveSeriesList(Self.list(Self.four), forSeries: Self.series, now: now)
-        #expect(try completeness(f).ownedCount == 1)
-        #expect(try f.service.seriesCompleteness(forSeries: "jack ryan") == nil)
+        #expect(try completeness(f).ownedCount == 2)
+        #expect(try f.service.seriesCompleteness(forSeries: "jack ryan")?.ownedCount == 2)
         #expect(try f.service.seriesCompleteness(forSeries: "John Clark") == nil)
-        #expect(try f.service.seriesCompleteness(forSeries: "Jack Ryan ") == nil)
+        #expect(try f.service.seriesCompleteness(forSeries: "Jack Ryan ")?.ownedCount == 2)
     }
 
     // MARK: SC21

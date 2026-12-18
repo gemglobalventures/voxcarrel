@@ -102,9 +102,9 @@ import VoxCarrelCore
         #expect(items.first { $0.id == .series("Saga") } == .series(saga))
     }
 
-    /// GS2: the series text is taken exactly: another spelling is another series, as it
-    /// is under Browse ▸ Series.
-    @Test func seriesAreToldApartByTheirExactText() throws {
+    /// GS2: a series is known as it is under Browse ▸ Series (`SeriesName`): spellings
+    /// that differ only in case or spaces are one series, named as most of its books are.
+    @Test func seriesAreKnownAsBrowseKnowsThem() throws {
         let rows = [
             row(1, "A", series: "Saga"), row(2, "B", series: "Saga"), row(3, "C", series: "saga"),
             row(4, "D", series: "saga"), row(5, "E", series: "Saga "),
@@ -113,9 +113,8 @@ import VoxCarrelCore
             if case .series(let group) = item { return group.name }
             return nil
         }
-        #expect(Set(names) == ["Saga", "saga"])
-        #expect(try group("saga", in: rows).books.map(\.id) == [3, 4])
-        #expect(grouped(rows).contains("b5"))
+        #expect(names == ["Saga"])
+        #expect(Set(try group("Saga", in: rows).books.map(\.id)) == [1, 2, 3, 4, 5])
     }
 
     // MARK: GS3
@@ -502,4 +501,16 @@ import VoxCarrelCore
             }
         }
     }
+
+    /// One series however its books spell it (`SeriesName`), named as most of them do.
+    @Test func GS_aSeriesSpelledTwoWaysIsOneGroup() throws {
+        let rows = [
+            row(1, "Leviathan Wakes", series: "The Expanse", number: "1"),
+            row(2, "Caliban's War", series: "The Expanse", number: "2"),
+            row(3, "Abaddon's Gate", series: "the expanse ", number: "3"),
+        ]
+        #expect(grouped(rows) == ["The Expanse"])
+        #expect(try group("The Expanse", in: rows).books.map(\.id) == [1, 2, 3])
+    }
 }
+

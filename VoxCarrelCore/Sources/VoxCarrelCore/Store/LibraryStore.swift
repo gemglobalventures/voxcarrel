@@ -34,6 +34,7 @@ public final class LibraryStore: Sendable {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let queue = try DatabaseQueue(path: home.appendingPathComponent(Self.databaseFileName).path, configuration: Self.writing)
         try Self.migrator.migrate(queue)
+        try Self.keepStatusesOneZeroReads(queue)
         self.libraryRoot = LibraryLayout.canonicalFolder(libraryRoot)
         catalogueHome = home
         dbQueue = queue
@@ -110,7 +111,16 @@ public final class LibraryStore: Sendable {
         let queue = try DatabaseQueue(path: root.appendingPathComponent(Self.databaseFileName).path, configuration: Self.writing)
         try keepCopyBeforeGenres(of: queue, in: root, today: today, copy: copyBeforeGenres)
         try migrator.migrate(queue)
+        try keepStatusesOneZeroReads(queue)
         return Opened(root: root, queue: queue)
+    }
+
+    /// A book an earlier 1.1 build has written as "didNotFinish" since the library was
+    /// last opened is put again in words 1.0 can read: on every opening, not once.
+    static func keepStatusesOneZeroReads(_ queue: DatabaseQueue) throws {
+        try queue.write { db in
+            try db.execute(sql: "UPDATE book SET readStatus = 'inProgress', gaveUp = 1 WHERE readStatus = 'didNotFinish'")
+        }
     }
 
     /// Opens a catalogue to be read and never written. Where the file can be written, it
@@ -123,6 +133,10 @@ public final class LibraryStore: Sendable {
         var configuration = Configuration()
         // The app may be writing: wait a little for it instead of failing at once.
         configuration.busyMode = .timeout(5)
+        configuration.prepareDatabase { db in
+            db.add(function: SeriesName.sqlFunction)
+            db.add(function: GenreName.sqlFunction)
+        }
         if FileManager.default.isWritableFile(atPath: file.path) {
             var reading = configuration
             reading.prepareDatabase { db in db.add(transactionObserver: RefusesWrites(), extent: .databaseLifetime) }
@@ -140,6 +154,10 @@ public final class LibraryStore: Sendable {
     static var writing: Configuration {
         var configuration = Configuration()
         configuration.busyMode = .timeout(5)
+        configuration.prepareDatabase { db in
+            db.add(function: SeriesName.sqlFunction)
+            db.add(function: GenreName.sqlFunction)
+        }
         return configuration
     }
 
@@ -638,6 +656,19 @@ public final class LibraryStore: Sendable {
             // tables: both are made here when they are missing.
             try addPeople(db)
         }
+        migrator.registerMigration("v33") { db in
+            // A book given up on is kept in words 1.0 can read: in progress, marked.
+            try db.alter(table: "book") { t in t.add(column: "gaveUp", .boolean).notNull().defaults(to: false) }
+            try db.execute(sql: "UPDATE book SET readStatus = 'inProgress', gaveUp = 1 WHERE readStatus = 'didNotFinish'")
+            // 1.0 changes the status and knows nothing of the mark: a change of status
+            // that leaves the mark as it was takes it away, so that a book begun again
+            // in 1.0 is not given up on again here. 1.1 writes the two together.
+            try db.execute(sql: """
+                CREATE TRIGGER IF NOT EXISTS bookStatusTakesTheMark AFTER UPDATE OF readStatus ON book
+                WHEN NEW.readStatus <> OLD.readStatus AND NEW.gaveUp = OLD.gaveUp AND NEW.gaveUp = 1
+                BEGIN UPDATE book SET gaveUp = 0 WHERE id = NEW.id; END
+                """)
+        }
         return migrator
     }
 
@@ -775,6 +806,31 @@ public final class LibraryStore: Sendable {
             : libraryRoot.appendingPathComponent(file.path)
     }
 
+    /// Where each file that belongs to a book and may be one of the files named is, with
+    /// its book: each file with one of these names, and each that is a link, whatever
+    /// its name, for a link is the file it points to. `names` are lowercased; a file's
+    /// name is compared lowercased. Only the two columns are read, and only the files
+    /// kept are given a location: quick however many files the library has.
+    func bookFileLocations(named names: Set<String>) throws -> [(bookId: Int64, url: URL)] {
+        guard !names.isEmpty else { return [] }
+        let rootPath = libraryRoot.path
+        return try dbQueue.read { db in
+            var found: [(bookId: Int64, url: URL)] = []
+            let rows = try Row.fetchCursor(db, sql: "SELECT bookId, path FROM bookFile WHERE bookId IS NOT NULL")
+            while let row = try rows.next() {
+                let path: String = row["path"]
+                let full = path.hasPrefix("/") ? path : rootPath + "/" + path
+                let name = path.split(separator: "/").last.map { $0.lowercased() } ?? ""
+                if !names.contains(name) {
+                    var info = stat()
+                    guard lstat(full, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { continue }
+                }
+                found.append((row["bookId"], URL(fileURLWithPath: full)))
+            }
+            return found
+        }
+    }
+
     /// Absolute location of a book's stored folder path.
     public func url(forFolder folderPath: String) -> URL {
         folderPath.hasPrefix("/")
@@ -807,6 +863,26 @@ public final class LibraryStore: Sendable {
             }
             try Self.record(BookEvent.between(nil, book, formsAfter: BookEvent.forms(of: files), at: Date()), in: db)
             return book
+        }
+    }
+
+    /// `insert(_:files:)` for many books in one write, as quick for thousands as for a
+    /// few. Returns the books with their new ids, in their order.
+    @discardableResult
+    func insert(_ many: [(book: Book, files: [BookFile])]) throws -> [Book] {
+        try dbQueue.write { db in
+            let now = Date()
+            return try many.map { entry in
+                var book = entry.book
+                try book.insert(db)
+                for var file in entry.files {
+                    file.id = nil
+                    file.bookId = book.id
+                    try file.insert(db)
+                }
+                try Self.record(BookEvent.between(nil, book, formsAfter: BookEvent.forms(of: entry.files), at: now), in: db)
+                return book
+            }
         }
     }
 
@@ -1018,12 +1094,28 @@ public final class LibraryStore: Sendable {
         let visibleOnly = BookScope.visibleOnly
         let key = "books|\(role?.rawValue ?? "")|\(needsAttention.map(String.init) ?? "")|\(readStatus?.rawValue ?? "")|\(visibleOnly)"
         if let kept = BookScope.memo?.books[key] { return kept }
+        WholeLibraryReads.counter?.add()
         let found = try dbQueue.read { db in
             try Self.request(having: role, needsAttention: needsAttention, readStatus: readStatus, visibleOnly: visibleOnly)
                 .order(Column("title").collating(.nocase)).fetchAll(db)
         }
         BookScope.memo?.books[key] = found
         return found
+    }
+
+    /// The first book by title, of those `books()` gives, that names a series: read
+    /// until it is found, not the whole library.
+    public func firstBookInASeries() throws -> Book? {
+        let visibleOnly = BookScope.visibleOnly
+        return try dbQueue.read { db in
+            let cursor = try Self.request(having: nil, needsAttention: nil, readStatus: nil, visibleOnly: visibleOnly)
+                .filter(sql: "series IS NOT NULL AND series <> ''")
+                .order(Column("title").collating(.nocase)).fetchCursor(db)
+            while let book = try cursor.next() {
+                if book.series?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { return book }
+            }
+            return nil
+        }
     }
 
     /// How many books `books(having:needsAttention:readStatus:)` would give, without
@@ -1074,13 +1166,38 @@ public final class LibraryStore: Sendable {
             request = request.filter(Column("needsAttention") == needsAttention)
         }
         if let readStatus {
-            request = request.filter(Column("readStatus") == readStatus.rawValue)
+            // As the book keeps it: given up on is in progress with its mark.
+            switch readStatus {
+            case .didNotFinish:
+                request = request.filter(Column("readStatus") == ReadStatus.inProgress.rawValue && Column("gaveUp") == true)
+            case .inProgress:
+                request = request.filter(Column("readStatus") == ReadStatus.inProgress.rawValue && Column("gaveUp") == false)
+            default:
+                request = request.filter(Column("readStatus") == readStatus.rawValue)
+            }
         }
         if visibleOnly { request = request.filter(Column("isHidden") == false) }
         return request
     }
 
     /// Every book with an external copy of this kind, with or without files, sorted by title.
+    /// The books with these ids, hidden or not, by title: what a step that concerns a
+    /// few books reads in place of the whole library.
+    func books(ids: some Collection<Int64>) throws -> [Book] {
+        guard !ids.isEmpty else { return [] }
+        return try dbQueue.read { db in
+            try Book.filter(keys: Array(ids)).order(Column("title").collating(.nocase)).fetchAll(db)
+        }
+    }
+
+    /// Every edition of these works (`Book.workKey`), hidden or not, by title.
+    func books(ofWorks keys: Set<String>) throws -> [Book] {
+        guard !keys.isEmpty else { return [] }
+        return try dbQueue.read { db in
+            try Book.filter(keys.sorted().contains(Column("workKey"))).order(Column("title").collating(.nocase)).fetchAll(db)
+        }
+    }
+
     public func books(ownedOn kind: ExternalKind) throws -> [Book] {
         let visibleOnly = BookScope.visibleOnly
         return try dbQueue.read { db in
@@ -1152,10 +1269,32 @@ public final class LibraryStore: Sendable {
         try dbQueue.read { db in try BookFile.fetchOne(db, key: id) }
     }
 
+    /// The file rows of one role, of every book, ordered as `allFiles()`.
+    public func files(role: FileRole) throws -> [BookFile] {
+        let scope = BookScope.ofBookIds
+        return try dbQueue.read { db in
+            try BookFile.fetchAll(
+                db, sql: "SELECT * FROM bookFile WHERE role = ?\(scope) ORDER BY bookId, position", arguments: [role.rawValue])
+        }
+    }
+
+    /// How many file rows of one role there are, the newest row's id and the sum of their
+    /// ids: one row read, which changes whenever a file of that role is added, removed
+    /// or written again.
+    public func fileRowStamp(role: FileRole) throws -> [Int64] {
+        try dbQueue.read { db in
+            let row = try Row.fetchOne(
+                db, sql: "SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(id), 0) FROM bookFile WHERE role = ?",
+                arguments: [role.rawValue])
+            return [row?[0] ?? 0, row?[1] ?? 0, row?[2] ?? 0]
+        }
+    }
+
     /// Every file row of every book, ordered by book and then position.
     public func allFiles() throws -> [BookFile] {
         let visibleOnly = BookScope.visibleOnly
         if let kept = BookScope.memo?.files[visibleOnly] { return kept }
+        WholeLibraryReads.counter?.add()
         let found = try readAllFiles(visibleOnly: visibleOnly)
         BookScope.memo?.files[visibleOnly] = found
         return found
@@ -1195,6 +1334,22 @@ public final class LibraryStore: Sendable {
     public func distinctValues(_ field: BrowseField) throws -> [String] {
         let column = field.column
         let scope = BookScope.sql
+        if field == .series {
+            // One entry for each series, by the spelling most of its books have.
+            let rows = try dbQueue.read { db in
+                try Row.fetchAll(db, sql: """
+                    SELECT series, COUNT(*) AS n FROM book
+                    WHERE series IS NOT NULL AND series <> ''\(scope) GROUP BY series
+                    """)
+            }
+            var spellings: [String: [String: Int]] = [:]
+            for row in rows {
+                let name: String = row["series"]
+                if let key = SeriesName.key(name) { spellings[key, default: [:]][name, default: 0] += row["n"] }
+            }
+            return spellings.values.compactMap(SeriesName.shown)
+                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
         let sql = field.isList
             ? """
               SELECT DISTINCT j.value FROM book, json_each(book.\(column)) AS j
@@ -1217,19 +1372,27 @@ public final class LibraryStore: Sendable {
     }
 
     /// Books having exactly `value` for a browse field, sorted by title.
+    /// A genre is the same genre however it is capitalised (`GenreName.key`), and a series
+    /// the same series however it is spelled (`SeriesName.key`): the rule is asked once
+    /// for each spelling the library has, never for each book.
     public func books(where field: BrowseField, equals value: String) throws -> [Book] {
         let column = field.column
-        // A genre is the same genre however it is capitalised.
-        let match = field == .genre ? "value = ? COLLATE NOCASE" : "value = ?"
-        let condition = field.isList
-            ? "EXISTS (SELECT 1 FROM json_each(book.\(column)) WHERE \(match))"
-            : "book.\(column) = ?"
         let scope = BookScope.sql
         return try dbQueue.read { db in
-            try Book.fetchAll(
+            let values: [String] = switch field {
+            case .genre: try Self.genreSpellings(db, keys: [GenreName.key(value)])
+            case .series: try Self.seriesSpellings(db, of: value)
+            default: [value]
+            }
+            guard !values.isEmpty else { return [] }
+            let within = "IN (\(Self.marks(values.count)))"
+            let condition = field.isList
+                ? "EXISTS (SELECT 1 FROM json_each(book.\(column)) WHERE value \(within))"
+                : "book.\(column) \(within)"
+            return try Book.fetchAll(
                 db,
                 sql: "SELECT * FROM book WHERE \(condition)\(scope) ORDER BY title COLLATE NOCASE",
-                arguments: [value])
+                arguments: StatementArguments(values))
         }
     }
 
@@ -1296,6 +1459,15 @@ public final class LibraryStore: Sendable {
             try Int64.fetchAll(
                 db, sql: "SELECT collectionId FROM collectionBook WHERE bookId = ? ORDER BY collectionId",
                 arguments: [bookId])
+        }
+    }
+
+    /// The collections a book is in, by id. In `BookScope.visible`, none for a hidden book.
+    public func collectionIds(ofBook bookId: Int64) throws -> Set<Int64> {
+        let scope = BookScope.ofBookIds
+        return try dbQueue.read { db in
+            Set(try Int64.fetchAll(
+                db, sql: "SELECT collectionId FROM collectionBook WHERE bookId = ?\(scope)", arguments: [bookId]))
         }
     }
 
@@ -1408,6 +1580,23 @@ extension LibraryStore {
                 arguments: [batchId, move.from, move.to, move.wasCopy])
         }
         return batchId
+    }
+
+    /// The newest batch, by id and when it was made, without its moves; nil when the
+    /// journal is empty.
+    public func newestBatchStamp() throws -> BatchStamp? {
+        try dbQueue.read { db in
+            try Row.fetchOne(db, sql: "SELECT id, createdAt FROM operationBatch ORDER BY id DESC LIMIT 1")
+                .map { BatchStamp(id: $0["id"], createdAt: $0["createdAt"]) }
+        }
+    }
+
+    /// Every batch of the journal, newest first, by id and when it was made.
+    public func batchStamps() throws -> [BatchStamp] {
+        try dbQueue.read { db in
+            try Row.fetchAll(db, sql: "SELECT id, createdAt FROM operationBatch ORDER BY id DESC")
+                .map { BatchStamp(id: $0["id"], createdAt: $0["createdAt"]) }
+        }
     }
 
     /// The recorded batch, or nil when the journal is empty.
@@ -1569,7 +1758,7 @@ extension LibraryStore {
     /// series has none.
     func seriesList(key: String) throws -> (link: SeriesLinkRecord, entries: [SeriesEntryRecord])? {
         try dbQueue.read { db in
-            guard let link = try SeriesLinkRecord.filter(Column("seriesKey") == key).fetchOne(db), let id = link.id
+            guard let link = try Self.seriesLink(key, in: db), let id = link.id
             else { return nil }
             let entries = try SeriesEntryRecord
                 .filter(Column("linkId") == id).order(Column("position"), Column("id")).fetchAll(db)
@@ -1595,12 +1784,13 @@ extension LibraryStore {
     ) throws {
         try dbQueue.write { db in
             var hidden: [SeriesEntryRecord] = []
-            let old = try SeriesLinkRecord.filter(Column("seriesKey") == link.seriesKey).fetchOne(db)
+            let old = try Self.seriesLink(link.seriesKey, in: db)
             if let id = old?.id {
                 hidden = try SeriesEntryRecord
                     .filter(Column("linkId") == id && Column("isHidden") == true).fetchAll(db)
-                try SeriesLinkRecord.deleteOne(db, key: id)
             }
+            // A series has one list: what was stored under any spelling of it goes.
+            _ = try SeriesLinkRecord.deleteAll(db, keys: try Self.spellings(of: link.seriesKey, in: db).compactMap(\.id))
             var link = link
             link.id = nil
             try link.insert(db)
@@ -1621,18 +1811,45 @@ extension LibraryStore {
     /// any more are deleted on the way.
     func deleteSeriesList(key: String) throws {
         try dbQueue.write { db in
-            _ = try SeriesLinkRecord.filter(Column("seriesKey") == key).deleteAll(db)
+            _ = try SeriesLinkRecord.deleteAll(db, keys: try Self.spellings(of: key, in: db).compactMap(\.id))
             try Self.deleteUnusedSeriesLinks(db)
         }
     }
 
+    /// The link stored for a series, by `SeriesName`: the one stored under this very
+    /// name when there is one, else the newest stored under another spelling of it.
+    ///
+    /// Links keep the name they were stored under, as earlier versions of the app find
+    /// them, so a library can still be opened by one of those.
+    private static func seriesLink(_ name: String, in db: Database) throws -> SeriesLinkRecord? {
+        if let exact = try SeriesLinkRecord.filter(Column("seriesKey") == name).fetchOne(db) { return exact }
+        return try spellings(of: name, in: db).first
+    }
+
+    /// Every link stored under a spelling of this series, the newest first.
+    private static func spellings(of name: String, in db: Database) throws -> [SeriesLinkRecord] {
+        guard let wanted = SeriesName.key(name) else { return [] }
+        let ids = try Row.fetchAll(db, sql: "SELECT id, seriesKey FROM seriesLink ORDER BY id DESC").compactMap { row -> Int64? in
+            SeriesName.key(row["seriesKey"]) == wanted ? row["id"] : nil
+        }
+        return try SeriesLinkRecord.fetchAll(db, keys: ids).sorted { ($0.id ?? 0) > ($1.id ?? 0) }
+    }
+
     /// Deletes every link whose series no book is in, as `books(where:equals:)` decides
     /// which books are in a series.
+    ///
+    /// The series of the books are read once, by their distinct names, and not once for
+    /// each link: a library has thousands of books and hundreds of links.
     private static func deleteUnusedSeriesLinks(_ db: Database) throws {
-        try db.execute(sql: """
-            DELETE FROM seriesLink
-            WHERE NOT EXISTS (SELECT 1 FROM book WHERE book.\(BrowseField.series.column) = seriesLink.seriesKey)
-            """)
+        let column = BrowseField.series.column
+        let used = Set(try String.fetchAll(db, sql: "SELECT DISTINCT \(column) FROM book WHERE \(column) IS NOT NULL")
+            .compactMap(SeriesName.key))
+        let links = try Row.fetchAll(db, sql: "SELECT id, seriesKey FROM seriesLink")
+        let unused: [Int64] = links.compactMap { row in
+            SeriesName.key(row["seriesKey"]).map(used.contains) == true ? nil : row["id"]
+        }
+        guard !unused.isEmpty else { return }
+        _ = try SeriesLinkRecord.deleteAll(db, keys: unused)
     }
 
     /// Sets whether an entry is hidden, and nothing else.
@@ -1686,4 +1903,10 @@ private final class RefusesWrites: TransactionObserver {
     func databaseWillCommit() throws { if changed { throw Refused() } }
     func databaseDidCommit(_ db: Database) { changed = false }
     func databaseDidRollback(_ db: Database) { changed = false }
+}
+
+/// Which batch of the journal is meant: its id, and when it was made.
+public struct BatchStamp: Equatable, Sendable {
+    public var id: Int64
+    public var createdAt: Date
 }

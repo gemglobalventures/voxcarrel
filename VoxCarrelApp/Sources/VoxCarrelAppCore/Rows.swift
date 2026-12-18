@@ -392,6 +392,9 @@ public struct ImportScan: Equatable, Sendable {
     public var skipped: [URL]
     /// Files the library already has, byte for byte: not offered again.
     public var alreadyInLibrary: [URL] = []
+    /// The library's own files could not be read to compare: what is offered may
+    /// include books the library has.
+    public var libraryNotCompared = false
 }
 
 /// What reading a calibre library for importing found.

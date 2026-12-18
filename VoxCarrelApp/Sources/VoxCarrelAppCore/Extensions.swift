@@ -232,6 +232,9 @@ public final class AppExtensions {
     public var statusItems: [ExtensionStatusItem] = []
     /// Called once the model exists, so an extension can keep a reference or set itself up.
     public var onStart: [@MainActor (AppModel) -> Void] = []
+    /// Told the folder of the library open each time it changes, nil while none is: for
+    /// what answers from threads of its own and must not wait on the main thread to ask.
+    public var onLibraryRootChange: [@MainActor (URL?) -> Void] = []
     /// Asked when the app's last window is closed. True from any of them keeps the app
     /// running with no window, for something of it that is still at work; with none, or
     /// all false, the app quits as it does by itself.
@@ -405,6 +408,25 @@ extension AppModel {
         }
         await finish()
         return succeeded
+    }
+
+    /// Work done out of sight that says whether it changed anything: what is shown is
+    /// read again only when it did, or when it failed part way. Nil when the app is busy
+    /// or the work threw, so that the caller tries again; otherwise whether it changed
+    /// something.
+    public func performQuietly(_ work: (LibraryWorker) async throws -> Bool) async -> Bool? {
+        guard busyLabel == nil, let worker, layoutPreview == nil,
+              sendSession == nil || sendIsActing, mergeSession == nil || mergeIsActing
+        else { return nil }
+        do {
+            let changed = try await work(worker)
+            if changed { await reloadAll(keepEdits: true) }
+            return changed
+        } catch {
+            show(error)
+            await reloadAll(keepEdits: true)
+            return nil
+        }
     }
 
     /// EX7: runs work nobody asked for (what a device reports, a place to set against a

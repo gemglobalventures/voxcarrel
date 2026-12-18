@@ -145,3 +145,12 @@ extension LibraryService {
         refreshDetailsFiles(ofBooks: [bookId])
     }
 }
+
+extension LibraryService {
+    /// `isFolderOfAnotherBook(_:than:kind:)` for many folders at once, in their order.
+    /// The library's folders are read once for all of them, not once for each.
+    public func areFoldersOfAnotherBook(_ asked: [(folder: String, than: Int64?, kind: BookKind)]) -> [Bool] {
+        var owners: FolderOwners?
+        return asked.map { isAnotherBooksFolder(store.url(forFolder: $0.folder), for: $0.than, kind: $0.kind, owners: &owners) }
+    }
+}

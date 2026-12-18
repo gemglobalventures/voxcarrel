@@ -223,9 +223,10 @@ public enum SeriesGrouping {
     ) -> [LibraryItem] {
         guard grouped else { return editions ? editionItems(from: rows) : rows.map(LibraryItem.book) }
         var singles: [BookRow] = []
+        // Grouped by `SeriesName`, named by the spelling most of a group's books have.
         var members: [String: [BookRow]] = [:]
         for row in rows where row.id > 0 && !row.isMissing {
-            if let series = row.book.series, series.trimmedOrNil != nil {
+            if let series = SeriesName.key(row.book.series) {
                 members[series, default: []].append(row)
             } else {
                 singles.append(row)
@@ -234,8 +235,10 @@ public enum SeriesGrouping {
         var loose = singles
         for books in members.values where books.count < 2 { loose += books }
         var items = editions ? editionItems(from: loose) : loose.map(LibraryItem.book)
-        for (name, books) in members {
+        for books in members.values {
             if books.count >= 2 {
+                let spellings = books.compactMap(\.book.series).reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+                let name = SeriesName.shown(spellings) ?? ""
                 items.append(.series(SeriesGroup(name: name, books: BookSort.inSeriesOrder(books))))
             }
         }

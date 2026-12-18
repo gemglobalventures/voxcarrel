@@ -325,7 +325,19 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
     public var isHidden = false
     public var dateAdded: Date
     /// Change with `setReadStatus(_:on:)` so the dates stay consistent.
-    public var readStatus: ReadStatus
+    public var readStatus: ReadStatus {
+        didSet { (storedStatus, gaveUp) = Self.stored(readStatus) }
+    }
+    /// The status as the catalogue keeps it, in the three words 1.0 knows: a book given
+    /// up on is kept as in progress, with `gaveUp` beside it. 1.0 reads it as begun and
+    /// cannot be stopped from opening the library by it; 1.1 reads it as given up on
+    /// while the two still agree.
+    private var storedStatus: ReadStatus = .unread
+    private var gaveUp = false
+
+    private static func stored(_ status: ReadStatus) -> (ReadStatus, Bool) {
+        status == .didNotFinish ? (.inProgress, true) : (status, false)
+    }
     public var dateStarted: Date?
     public var dateFinished: Date?
     /// Fields that no file of this book holds; they live in the database only.
@@ -375,7 +387,8 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         case id, title, subtitle, authors, narrators, series, seriesNumber, genres, genreSource, genreTag
         case year, publisher, summary
         case language, isbn, asin, durationSeconds, pageCount, wordCount, tags, rating, folderPath, needsAttention, isHidden
-        case dateAdded, readStatus, dateStarted, dateFinished, appOnlyFields
+        case dateAdded, dateStarted, dateFinished, appOnlyFields
+        case storedStatus = "readStatus", gaveUp
         case storedCopies = "externalCopies"
         case editionKind, partsAppearMissing, workKey, editionSuffix, keptOutside, customValues
     }
@@ -479,7 +492,11 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         needsAttention = try c.decodeIfPresent(Bool.self, forKey: .needsAttention) ?? false
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
         dateAdded = try c.decodeIfPresent(Date.self, forKey: .dateAdded) ?? Date(timeIntervalSinceReferenceDate: 0)
-        readStatus = try c.decodeIfPresent(ReadStatus.self, forKey: .readStatus) ?? .unread
+        // "didNotFinish" as itself was written by 1.1 test builds; it is read still.
+        let stored = try c.decodeIfPresent(ReadStatus.self, forKey: .storedStatus) ?? .unread
+        let gaveUp = (try? c.decodeIfPresent(Bool.self, forKey: .gaveUp)) ?? false
+        readStatus = stored == .inProgress && gaveUp ? .didNotFinish : stored
+        (storedStatus, self.gaveUp) = Self.stored(readStatus)
         dateStarted = try c.decodeIfPresent(Date.self, forKey: .dateStarted)
         dateFinished = try c.decodeIfPresent(Date.self, forKey: .dateFinished)
         appOnlyFields = try c.decodeIfPresent([MetadataField].self, forKey: .appOnlyFields) ?? []

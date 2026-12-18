@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 /// The groups genres are listed under. They are fixed.
 public enum GenreGroup: String, Codable, Sendable, CaseIterable {
@@ -94,9 +95,21 @@ public enum GenreName {
         return tidy
     }
 
-    /// Whether two names are the same genre: compared without regard to case.
+    /// Whether two names are the same genre: `key`.
     public static func same(_ a: String, _ b: String) -> Bool {
-        a.compare(b, options: .caseInsensitive) == .orderedSame
+        key(a) == key(b)
+    }
+
+    /// Which genre a name is, decided one way everywhere: its case set aside in every
+    /// alphabet, its accents and spaces kept ("Ésotérisme" is "ésotérisme", not
+    /// "Esoterisme"). Names are tidied as they are saved (`valid`).
+    public static func key(_ name: String) -> String {
+        name.folding(options: .caseInsensitive, locale: nil)
+    }
+
+    /// `genreKey(name)` in the catalogue's SQL, the same as `key(_:)`.
+    static let sqlFunction = DatabaseFunction("genreKey", argumentCount: 1, pure: true) { values in
+        String.fromDatabaseValue(values[0]).map(key)
     }
 
     /// Trimmed, runs of spaces made one.

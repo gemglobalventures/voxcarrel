@@ -19,11 +19,6 @@ extension LibraryService {
         var operation = PendingOperation()
         // Books already changed by an earlier item of this call.
         var targets = Set<Int64>()
-        // Every file that already belongs to a library book, and the files of the items so far.
-        var owners: [String: Int64] = [:]
-        for row in try store.allFiles() {
-            if let bookId = row.bookId { owners[Self.comparablePath(store.url(for: row))] = bookId }
-        }
         var seen = Set<String>()
         // For each book whose audio is being replaced in this call, the audio it had.
         var retiring: [Int64: [(role: FileRole, old: [BookFile])]] = [:]
@@ -36,6 +31,14 @@ extension LibraryService {
         // Worked out for every item before anything moves: a path is resolved through
         // the folders that exist, so it would read differently once its file has gone.
         let itemPaths = items.map { $0.candidate.files.map { Self.comparablePath($0.url) } }
+        // Every file that already belongs to a library book and has the name of a file
+        // of these items: only those are resolved and compared, not every file of the
+        // library, which took seconds for each import of one book.
+        let names = Set(itemPaths.joined().map { URL(fileURLWithPath: $0).lastPathComponent })
+        var owners: [String: Int64] = [:]
+        for (bookId, url) in try store.bookFileLocations(named: names) {
+            owners[Self.comparablePath(url)] = bookId
+        }
         var done = 0
         let prepared = zip(items, itemPaths).map { item, paths -> PreparedItem in
             defer {
@@ -67,8 +70,8 @@ extension LibraryService {
                 var prospective = Book(metadata: item.candidate.metadata)
                 prospective.id = -1
                 prospective.editionKind = Self.statedEditionKind(of: item.candidate)
-                let others = (try? BookScope.$visibleOnly.withValue(false) { try store.books() })?
-                    .filter { $0.id == original || (first.workKey != nil && $0.workKey == first.workKey) } ?? [first]
+                // Only the work's own editions are read, not the whole library for each item.
+                let others = first.workKey.flatMap { key in try? store.books(ofWorks: [key]) } ?? [first]
                 let suffix = Self.editionSuffixes(of: others + [prospective])[-1] ?? nil
                 let result = prepareNewBook(
                     item, options: options, pattern: pattern, owners: &folderOwners, into: &operation,
@@ -129,26 +132,29 @@ extension LibraryService {
         }
 
         let books = try commit(operation, label: count == 1 ? "Import 1 book" : "Import \(count) books")
-        // The new audio is in: the audio it replaces is retired, book by book.
+        // The new audio is in: the audio it replaces is retired, book by book, and what
+        // could not be is said with that book.
+        var retireProblems: [Int64: [FileProblem]] = [:]
         for (bookId, kinds) in retiring.sorted(by: { $0.key < $1.key }) {
-            for kind in kinds { retire(kind.old, role: kind.role, ofBook: bookId) }
+            for kind in kinds { retireProblems[bookId, default: []] += retire(kind.old, role: kind.role, ofBook: bookId) }
         }
         // The books that gained an edition are tied to it, and where they share its
         // title their folders are named to tell them apart: an operation of its own,
         // undone by itself.
         for (original, key) in editionKeys.sorted(by: { $0.key < $1.key }) {
             if (try? store.book(id: original))??.workKey == nil { try? store.setWorkKey(key, bookIds: [original]) }
-            nameEditionFolders(ofWork: key)
-            if let editions = try? store.books().filter({ $0.workKey == key }) {
-                refreshDetailsFiles(ofBooks: editions.compactMap(\.id))
-            }
+        }
+        nameEditionFolders(ofWorks: Set(editionKeys.values))
+        // Only the works' editions are read, all of them at once.
+        if !editionKeys.isEmpty, let editions = try? store.books(ofWorks: Set(editionKeys.values)) {
+            refreshDetailsFiles(ofBooks: editions.compactMap(\.id))
         }
         return ImportResult(outcomes: prepared.map { item in
             switch item {
             case .failed(let reason):
                 return .failed(reason: reason)
             case .imported(let index, let problems):
-                return books[index].id.map { .imported(bookId: $0, fileProblems: problems) }
+                return books[index].id.map { .imported(bookId: $0, fileProblems: problems + (retireProblems[$0] ?? [])) }
                     ?? .failed(reason: "The book was not saved")
             case .needsAttention(let index):
                 return books[index].id.map { .needsAttention(bookId: $0) }
@@ -717,12 +723,7 @@ extension LibraryService {
         func first<Value>(_ own: Value?, _ read: (BookMetadata) -> Value?) -> Value? {
             own ?? said.lazy.compactMap(read).first
         }
-        func same(_ a: String?, _ b: String?) -> Bool {
-            func key(_ value: String?) -> String {
-                (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            }
-            return key(a) == key(b)
-        }
+        func same(_ a: String?, _ b: String?) -> Bool { SeriesName.key(a) == SeriesName.key(b) }
 
         var merged = book
         merged.title = first(text(book.title)) { text($0.title) } ?? book.title

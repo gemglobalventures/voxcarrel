@@ -30,8 +30,16 @@ extension LibraryService {
             }
             guard books.contains(where: { $0.folderPath != nil }) else { return 0 }
             owners = try folderOwners()
-            for file in try store.allFiles() where file.role == .audio {
-                if let id = file.bookId { withAudio.insert(id) }
+            if ids != nil {
+                // A few books: their own files, not every file of the library.
+                for book in books {
+                    guard let id = book.id else { continue }
+                    if try store.files(bookId: id).contains(where: { $0.role == .audio }) { withAudio.insert(id) }
+                }
+            } else {
+                for file in try store.allFiles() where file.role == .audio {
+                    if let id = file.bookId { withAudio.insert(id) }
+                }
             }
         } catch {
             return 0

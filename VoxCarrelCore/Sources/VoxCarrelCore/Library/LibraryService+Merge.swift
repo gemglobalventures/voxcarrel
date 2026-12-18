@@ -710,7 +710,7 @@ extension LibraryService {
                   titleSuffix: book.editionSuffix),
               let key = folderKey(folder)
         else { return nil }
-        let owners = try folderOwners()
+        let owners = try folderOwners(near: key, including: bookId)
         // A comic is never one book with another: not with a book, nor with another issue.
         guard !owners.isComic(bookId), owners.folder(of: bookId) != key,
               let other = owners.users(of: key, otherThan: bookId).first(where: { !owners.isComic($0) })

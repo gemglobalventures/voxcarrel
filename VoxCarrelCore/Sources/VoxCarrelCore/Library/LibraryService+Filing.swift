@@ -230,14 +230,63 @@ extension LibraryService {
         layout.relativeComponents(of: folder).map(volumeNaming.key)
     }
 
+    /// `folderKey` of a folder as the catalogue stores it. A path inside the library is
+    /// stored relative to it, in the components `folderKey` would find, and is keyed
+    /// from them directly: building and taking apart a URL for each of thousands of
+    /// books made reading the folders slow. Anything else is keyed as `folderKey` does.
+    func storedFolderKey(_ path: String) -> [String]? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !path.hasPrefix("/"), !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+            return folderKey(store.url(forFolder: path))
+        }
+        return volumeNaming.key(parts)
+    }
+
     /// Every book's folder, as the catalogue has them now.
     func folderOwners() throws -> FolderOwners {
         var owners = FolderOwners()
         let comics = try store.comicBookIds()
         for (bookId, path) in try store.bookFolders() {
-            owners.set(folderKey(store.url(forFolder: path)), for: bookId, kind: comics.contains(bookId) ? .comic : .ebook)
+            owners.set(storedFolderKey(path), for: bookId, kind: comics.contains(bookId) ? .comic : .ebook)
         }
         return owners
+    }
+
+    /// The folders of the books whose folder could be `key`, and of `bookId`: as
+    /// `folderOwners()` for a question about that one folder, without working out the
+    /// key of every other book's folder. A folder of the library whose last name does
+    /// not match `key`'s, however spelled, cannot be it; one outside the library is
+    /// always looked at, as its key is that of where it leads.
+    func folderOwners(near key: [String], including bookId: Int64?) throws -> FolderOwners {
+        try folderOwners(nearAny: [key], including: bookId.map { [$0] } ?? [])
+    }
+
+    /// As `folderOwners(near:including:)`, for several folders at once.
+    func folderOwners(nearAny keys: [[String]], including bookIds: Set<Int64>) throws -> FolderOwners {
+        func loose(_ name: Substring) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
+        var lasts: Set<String> = []
+        for key in keys {
+            guard let last = key.last else { return try folderOwners() }
+            lasts.insert(loose(Substring(last)))
+        }
+        var owners = FolderOwners()
+        let comics = try store.comicBookIds()
+        for (id, path) in try store.bookFolders() {
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            // A path that goes round about is keyed by where it leads: always looked at.
+            let roundAbout = parts.contains { $0.isEmpty || $0 == "." || $0 == ".." }
+            guard bookIds.contains(id) || path.hasPrefix("/") || roundAbout || parts.last.map(loose).map(lasts.contains) == true
+            else { continue }
+            owners.set(storedFolderKey(path), for: id, kind: comics.contains(id) ? .comic : .ebook)
+        }
+        return owners
+    }
+
+    /// The folders of `books` and of the other books whose folder could be one of
+    /// theirs: as `folderOwners()` for questions about those folders alone.
+    func folderOwners(ofFoldersOf books: [Book]) throws -> FolderOwners {
+        let keys = books.compactMap { book in book.folderPath.flatMap { storedFolderKey($0) } }
+        return try folderOwners(nearAny: keys, including: Set(books.compactMap(\.id)))
     }
 
     /// FP41: whether filing the book in `folder` would put it in another book's
