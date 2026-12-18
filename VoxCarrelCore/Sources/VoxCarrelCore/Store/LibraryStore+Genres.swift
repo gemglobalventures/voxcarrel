@@ -170,29 +170,47 @@ extension LibraryStore {
     /// The ids of the books that have this genre, whatever its place in their lists,
     /// sorted by title.
     public func bookIds(inGenre name: String) throws -> [Int64] {
-        let scope = BookScope.sql
-        return try dbQueue.read { db in
-            try Int64.fetchAll(db, sql: """
-                SELECT id FROM book
-                WHERE EXISTS (SELECT 1 FROM json_each(book.genres) WHERE genreKey(value) = genreKey(?))\(scope)
-                ORDER BY title COLLATE NOCASE
-                """, arguments: [name])
-        }
+        try bookIds(withGenreKeys: [GenreName.key(name)])
     }
 
     /// The ids of the books with a genre of this group, each once, sorted by title.
     public func bookIds(inGroup group: GenreGroup) throws -> [Int64] {
+        let keys = Set(try genreRows().filter { $0.group == group }.map { GenreName.key($0.name) })
+        return try bookIds(withGenreKeys: keys)
+    }
+
+    /// The ids of the books with a genre that is one of these (`GenreName.key`), sorted by
+    /// title. The rule is asked once for each name the library spells, never for each book.
+    private func bookIds(withGenreKeys keys: Set<String>) throws -> [Int64] {
+        guard !keys.isEmpty else { return [] }
         let scope = BookScope.sql
         return try dbQueue.read { db in
-            try Int64.fetchAll(db, sql: """
+            let spellings = try Self.genreSpellings(db, keys: keys)
+            guard !spellings.isEmpty else { return [] }
+            return try Int64.fetchAll(db, sql: """
                 SELECT id FROM book
-                WHERE EXISTS (
-                    SELECT 1 FROM json_each(book.genres) AS j
-                    JOIN genre ON genreKey(genre.name) = genreKey(j.value)
-                    WHERE genre.genreGroup = ?)\(scope)
+                WHERE EXISTS (SELECT 1 FROM json_each(book.genres) WHERE value IN (\(Self.marks(spellings.count))))\(scope)
                 ORDER BY title COLLATE NOCASE
-                """, arguments: [group.rawValue])
+                """, arguments: StatementArguments(spellings))
         }
+    }
+
+    /// Every spelling of these genres (`GenreName.key`) that a book of the library has.
+    static func genreSpellings(_ db: Database, keys: Set<String>) throws -> [String] {
+        try String.fetchAll(db, sql: "SELECT DISTINCT j.value FROM book, json_each(book.genres) AS j")
+            .filter { keys.contains(GenreName.key($0)) }
+    }
+
+    /// Every spelling of this series (`SeriesName.key`) that a book of the library has.
+    static func seriesSpellings(_ db: Database, of name: String) throws -> [String] {
+        guard let key = SeriesName.key(name) else { return [] }
+        return try String.fetchAll(db, sql: "SELECT DISTINCT series FROM book WHERE series IS NOT NULL")
+            .filter { SeriesName.key($0) == key }
+    }
+
+    /// "?, ?, ?" for so many values.
+    static func marks(_ count: Int) -> String {
+        Array(repeating: "?", count: count).joined(separator: ", ")
     }
 
     /// The ids of the books with no genre, sorted by title.

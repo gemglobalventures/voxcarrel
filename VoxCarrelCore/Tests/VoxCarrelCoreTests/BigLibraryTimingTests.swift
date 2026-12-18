@@ -132,4 +132,35 @@ struct BigLibraryTimingTests {
         #expect(written == 40)
         #expect(took < .seconds(2))
     }
+
+    /// The sidebar's genres and series, and a click on one, at 5,000 books of two genres
+    /// each: the shared rules for a name (`GenreName.key`, `SeriesName.key`) are worked
+    /// out once for each name, not once for each book, nor for each pair of book and genre.
+    @Test(.timeLimit(.minutes(2)))
+    func BL7_theSidebarsGenresAndSeriesAreQuickInABigLibrary() throws {
+        let f = try LibraryFixture()
+        let names = Array(try f.store.genreNames().prefix(40))
+        try #require(names.count >= 10)
+        _ = try f.store.insert((0..<BigLibrary.books).map { index in
+            var details = BookMetadata(title: "Title \(index)", authors: ["Author \(index % 400)"])
+            details.genres = [names[index % names.count], names[(index * 7 + 3) % names.count].uppercased()]
+            details.series = index % 3 == 0 ? "Saga \(index % 300)" : nil
+            return (Book(metadata: details, dateAdded: Date()), [BookFile]())
+        })
+        let clock = ContinuousClock()
+        var counted = 0
+        let groups = try clock.measure {
+            for group in GenreGroup.allCases { counted += try f.service.books(inGroup: group).count }
+        }
+        #expect(counted > 0)
+        #expect(groups < .milliseconds(150), "genre groups: \(groups)")
+        let click = try clock.measure {
+            _ = try f.store.books(where: .genre, equals: names[3])
+            _ = try f.store.bookIds(inGenre: names[3])
+            _ = try f.store.books(where: .series, equals: "saga 7")
+            _ = try f.store.distinctValues(.series)
+            _ = try f.store.genreList()
+        }
+        #expect(click < .milliseconds(300), "click and lists: \(click)")
+    }
 }

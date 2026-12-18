@@ -1308,7 +1308,7 @@ public final class LibraryStore: Sendable {
             let rows = try dbQueue.read { db in
                 try Row.fetchAll(db, sql: """
                     SELECT series, COUNT(*) AS n FROM book
-                    WHERE seriesKey(series) IS NOT NULL\(scope) GROUP BY series
+                    WHERE series IS NOT NULL AND series <> ''\(scope) GROUP BY series
                     """)
             }
             var spellings: [String: [String: Int]] = [:]
@@ -1341,19 +1341,27 @@ public final class LibraryStore: Sendable {
     }
 
     /// Books having exactly `value` for a browse field, sorted by title.
+    /// A genre is the same genre however it is capitalised (`GenreName.key`), and a series
+    /// the same series however it is spelled (`SeriesName.key`): the rule is asked once
+    /// for each spelling the library has, never for each book.
     public func books(where field: BrowseField, equals value: String) throws -> [Book] {
         let column = field.column
-        // A genre is the same genre however it is capitalised (`GenreName.key`).
-        let match = field == .genre ? "genreKey(value) = genreKey(?)" : "value = ?"
-        let condition = field.isList
-            ? "EXISTS (SELECT 1 FROM json_each(book.\(column)) WHERE \(match))"
-            : field == .series ? "seriesKey(book.series) = seriesKey(?)" : "book.\(column) = ?"
         let scope = BookScope.sql
         return try dbQueue.read { db in
-            try Book.fetchAll(
+            let values: [String] = switch field {
+            case .genre: try Self.genreSpellings(db, keys: [GenreName.key(value)])
+            case .series: try Self.seriesSpellings(db, of: value)
+            default: [value]
+            }
+            guard !values.isEmpty else { return [] }
+            let within = "IN (\(Self.marks(values.count)))"
+            let condition = field.isList
+                ? "EXISTS (SELECT 1 FROM json_each(book.\(column)) WHERE value \(within))"
+                : "book.\(column) \(within)"
+            return try Book.fetchAll(
                 db,
                 sql: "SELECT * FROM book WHERE \(condition)\(scope) ORDER BY title COLLATE NOCASE",
-                arguments: [value])
+                arguments: StatementArguments(values))
         }
     }
 
