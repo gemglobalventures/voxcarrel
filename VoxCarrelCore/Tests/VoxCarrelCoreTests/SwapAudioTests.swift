@@ -67,6 +67,27 @@ import VoxCarrelFixtures
         #expect(report.booksWithMissingFiles.isEmpty && report.untrackedFiles.isEmpty)
     }
 
+    // When the old audio cannot all be taken away, the import says so for that book,
+    // rather than "done" over a book holding both.
+    @Test func SW_whatCouldNotBeRetiredIsSaid() throws {
+        let m = try made()
+        m.service.trashItem = { _ in throw CocoaError(.fileWriteNoPermission) }
+        let file = try better(m.base, seconds: 4)
+        let candidate = try #require(m.service.scan([file]).candidates.first)
+        let result = try m.service.importItems([ImportItem(candidate: candidate, target: .replacingAudio(of: m.bookId))])
+        guard case .imported(_, let problems) = try #require(result.outcomes.first) else {
+            Issue.record("not swapped: \(result.outcomes)")
+            return
+        }
+        #expect(problems.count == 2 && problems.allSatisfy { $0.file.hasSuffix(".mp3") && $0.reason.contains("Trash") })
+
+        // Old audio that cannot be told from the new is not taken out, and that is said.
+        let rows = try m.service.store.files(bookId: m.bookId).filter { $0.role == .audio }
+        let left = m.service.retire(rows, role: .audio, ofBook: m.bookId)
+        let still = try m.service.store.files(bookId: m.bookId).filter { $0.role == .audio }
+        #expect(left.count == 1 && still.count == rows.count)
+    }
+
     // SW2: a copy much shorter than what the book has is not put in its place, and
     // nothing changes.
     @Test func SW2_aMuchShorterCopyIsRefused() throws {

@@ -132,26 +132,30 @@ extension LibraryService {
         }
 
         let books = try commit(operation, label: count == 1 ? "Import 1 book" : "Import \(count) books")
-        // The new audio is in: the audio it replaces is retired, book by book.
+        // The new audio is in: the audio it replaces is retired, book by book, and what
+        // could not be is said with that book.
+        var retireProblems: [Int64: [FileProblem]] = [:]
         for (bookId, kinds) in retiring.sorted(by: { $0.key < $1.key }) {
-            for kind in kinds { retire(kind.old, role: kind.role, ofBook: bookId) }
+            for kind in kinds { retireProblems[bookId, default: []] += retire(kind.old, role: kind.role, ofBook: bookId) }
         }
         // The books that gained an edition are tied to it, and where they share its
         // title their folders are named to tell them apart: an operation of its own,
         // undone by itself.
         for (original, key) in editionKeys.sorted(by: { $0.key < $1.key }) {
             if (try? store.book(id: original))??.workKey == nil { try? store.setWorkKey(key, bookIds: [original]) }
-            nameEditionFolders(ofWork: key)
-            if let editions = try? store.books().filter({ $0.workKey == key }) {
-                refreshDetailsFiles(ofBooks: editions.compactMap(\.id))
-            }
+        }
+        nameEditionFolders(ofWorks: Set(editionKeys.values))
+        // Read once for all the works, not once for each.
+        if !editionKeys.isEmpty, let all = try? store.books() {
+            let keys = Set(editionKeys.values)
+            refreshDetailsFiles(ofBooks: all.filter { $0.workKey.map(keys.contains) == true }.compactMap(\.id))
         }
         return ImportResult(outcomes: prepared.map { item in
             switch item {
             case .failed(let reason):
                 return .failed(reason: reason)
             case .imported(let index, let problems):
-                return books[index].id.map { .imported(bookId: $0, fileProblems: problems) }
+                return books[index].id.map { .imported(bookId: $0, fileProblems: problems + (retireProblems[$0] ?? [])) }
                     ?? .failed(reason: "The book was not saved")
             case .needsAttention(let index):
                 return books[index].id.map { .needsAttention(bookId: $0) }

@@ -118,9 +118,17 @@ extension LibraryService {
     /// edition that cannot be filed stays where it is, flagged, as any book would.
     /// Nothing here can fail the linking or unlinking that asked for it.
     func nameEditionFolders(ofWork key: String, alsoClearing loose: [Int64] = []) {
-        guard let everyBook = try? BookScope.$visibleOnly.withValue(false, operation: { try store.books() }) else { return }
-        let editions = everyBook.filter { $0.workKey == key }
-        var wanted = Self.editionSuffixes(of: editions)
+        nameEditionFolders(ofWorks: [key], alsoClearing: loose)
+    }
+
+    /// As `nameEditionFolders(ofWork:)` for several works, the library read once for all.
+    func nameEditionFolders(ofWorks keys: Set<String>, alsoClearing loose: [Int64] = []) {
+        guard !keys.isEmpty || !loose.isEmpty,
+              let everyBook = try? BookScope.$visibleOnly.withValue(false, operation: { try store.books() })
+        else { return }
+        var wanted: [Int64: String?] = [:]
+        let works = Dictionary(grouping: everyBook.filter { $0.workKey.map(keys.contains) == true }, by: { $0.workKey ?? "" })
+        for editions in works.values { wanted.merge(Self.editionSuffixes(of: editions)) { _, new in new } }
         for id in loose { wanted[id] = .some(nil) }
         let edits = everyBook.compactMap { book -> BookEdit? in
             guard let id = book.id, let suffix = wanted[id], suffix != book.editionSuffix else { return nil }

@@ -62,15 +62,32 @@ extension LibraryService {
 
     /// Takes a book's old audio, or its old ebook, out of the catalogue and sends it to
     /// the Trash, then names the book's files afresh. The new files are already the
-    /// book's. Nothing is thrown: a file that will not go to the Trash stays in the
-    /// folder, no longer the book's, and is found by the library's check.
-    func retire(_ old: [BookFile], role: FileRole, ofBook bookId: Int64) {
-        guard let book = try? store.book(id: bookId), let rows = try? store.files(bookId: bookId) else { return }
+    /// book's. Nothing is thrown, but what could not be done is said, so that an import
+    /// never reports a book as done that holds both: a file that will not go to the
+    /// Trash stays in the folder, no longer the book's, and is found by the library's
+    /// check; old files that could not be taken out of the catalogue stay the book's.
+    @discardableResult
+    func retire(_ old: [BookFile], role: FileRole, ofBook bookId: Int64) -> [FileProblem] {
+        let what = role == .audio ? "audio" : "ebook"
+        func notTaken(_ why: String) -> [FileProblem] {
+            old.isEmpty ? [] : [FileProblem(
+                file: old[0].path.split(separator: "/").last.map(String.init) ?? old[0].path,
+                reason: "The book's old \(what) is still its own beside the new: \(why)")]
+        }
+        let book: Book?
+        let rows: [BookFile]
+        do {
+            book = try store.book(id: bookId)
+            rows = try store.files(bookId: bookId)
+        } catch {
+            return notTaken(error.localizedDescription)
+        }
+        guard let book else { return [] }
         // Files added to a book come after the files of their kind that it had: what
         // it had is the first so many of its files of that kind now, whatever they
         // have been renamed to beside the new ones.
         let audio = rows.filter { $0.role == role }.sorted { $0.position < $1.position }
-        guard audio.count > old.count else { return }
+        guard audio.count > old.count else { return notTaken("it could not be told from the new") }
         let retired = Array(audio.prefix(old.count))
         let retiredIds = Set(retired.compactMap(\.id))
         let oldURLs = retired.map { store.url(for: $0) }
@@ -96,15 +113,28 @@ extension LibraryService {
             try store.apply(change)
             if change.cutsJournalThrough != nil { forgetUndoData() }
         } catch {
-            return
+            return notTaken(error.localizedDescription)
         }
-        for url in oldURLs where FileManager.default.fileExists(atPath: url.path) { try? trashItem(url) }
+        var problems: [FileProblem] = []
+        for url in oldURLs where FileManager.default.fileExists(atPath: url.path) {
+            do { try trashItem(url) } catch {
+                problems.append(FileProblem(
+                    file: url.lastPathComponent,
+                    reason: "Could not be sent to the Trash, and is left in the book's folder: \(error.localizedDescription)"))
+            }
+        }
         // Named as the files they now are, not as parts or copies beside what is gone.
-        if let current = try? store.book(id: bookId) {
-            forcedWrites = [bookId]
-            defer { forcedWrites = [] }
-            _ = try? save([BookEdit(book: current)]) { _, title in "Name the files of \(title)" }
+        do {
+            if let current = try store.book(id: bookId) {
+                forcedWrites = [bookId]
+                defer { forcedWrites = [] }
+                _ = try save([BookEdit(book: current)]) { _, title in "Name the files of \(title)" }
+            }
+        } catch {
+            problems.append(FileProblem(
+                file: book.title, reason: "The files were not named afresh: \(error.localizedDescription)"))
         }
         refreshDetailsFiles(ofBooks: [bookId])
+        return problems
     }
 }
