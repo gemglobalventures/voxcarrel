@@ -89,7 +89,12 @@ public final class AppModel {
     @ObservationIgnored var trashItem: (@Sendable (URL) throws -> Void)?
     /// Nil until a library is open.
     @ObservationIgnored var worker: LibraryWorker? {
-        didSet { isLibraryOpen = worker != nil }
+        didSet {
+            isLibraryOpen = worker != nil
+            if oldValue?.libraryRoot != worker?.libraryRoot || (oldValue == nil) != (worker == nil) {
+                for told in extensions.onLibraryRootChange { told(worker?.libraryRoot) }
+            }
+        }
     }
 
     /// - Parameters:

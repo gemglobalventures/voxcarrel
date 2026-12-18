@@ -232,6 +232,21 @@ import VoxCarrelFixtures
         #expect(model.extensionCommands(for: try h.ids(["Quiet Rivers"])).map(\.id) == ["join"])
     }
 
+    /// What a server that answers from threads of its own is told of the library: each
+    /// change of the folder open, on the main thread, as it happens.
+    @Test func EX4b_theFolderOpenIsToldAsItChanges() async throws {
+        let h = try await Harness.demo(start: false)
+        var told: [URL?] = []
+        let extensions = AppExtensions()
+        extensions.onLibraryRootChange.append { told.append($0?.standardizedFileURL) }
+        let model = h.relaunched(extensions: extensions)
+        await model.start()
+        #expect(told.last == .some(h.root.standardizedFileURL))
+        await model.chooseLibrary(try makeTempDir())
+        #expect(model.libraryRoot?.standardizedFileURL != h.root.standardizedFileURL)
+        #expect(told.last == .some(model.libraryRoot?.standardizedFileURL))
+    }
+
     // MARK: Working on the library
 
     @Test func EX5_extensionWorkRunsAsAnOperationAndWhatIsShownIsReadAgain() async throws {

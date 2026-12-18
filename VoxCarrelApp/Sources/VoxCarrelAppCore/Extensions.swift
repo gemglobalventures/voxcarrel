@@ -232,6 +232,9 @@ public final class AppExtensions {
     public var statusItems: [ExtensionStatusItem] = []
     /// Called once the model exists, so an extension can keep a reference or set itself up.
     public var onStart: [@MainActor (AppModel) -> Void] = []
+    /// Told the folder of the library open each time it changes, nil while none is: for
+    /// what answers from threads of its own and must not wait on the main thread to ask.
+    public var onLibraryRootChange: [@MainActor (URL?) -> Void] = []
     /// Asked when the app's last window is closed. True from any of them keeps the app
     /// running with no window, for something of it that is still at work; with none, or
     /// all false, the app quits as it does by itself.
