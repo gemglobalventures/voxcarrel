@@ -94,6 +94,22 @@ import VoxCarrelFixtures
         #expect(try f.store.lastBatch() == journal)
     }
 
+    /// A library file that is a link to a file of another name is the file it links to:
+    /// that file, imported again, is refused as the link's book's.
+    @Test func aFileALibraryLinkPointsToCannotBeImportedAgain() throws {
+        let f = try F()
+        let real = try f.makeM4B("p1.m4b", tags: F.meta("Old", "Old Author"))
+        let folder = f.root.appendingPathComponent("Linked/Book", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("Part 1.m4b"), withDestinationURL: real)
+        var book = Book(metadata: F.meta("Linked", "Link Author"))
+        book.folderPath = "Linked/Book"
+        try f.store.insert(book, files: [BookFile(path: "Linked/Book/Part 1.m4b", format: .m4b, role: .audio, position: 0)])
+        let again = try f.service.importItems([ImportItem(candidate: f.candidate([real], F.meta("Mystery", "Ann Author")))])
+        #expect(isFailed(again.outcomes[0])?.contains("already belongs to") == true, "\(again.outcomes)")
+        #expect(try f.store.books().count == 1)
+    }
+
     @Test func aFileCataloguedInPlaceCannotBeImportedAgain() throws {
         let f = try F()
         let source = try f.makeM4B("mystery.m4b", tags: F.meta("Old", "Old Author"))

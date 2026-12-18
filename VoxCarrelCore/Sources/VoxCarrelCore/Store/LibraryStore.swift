@@ -775,20 +775,26 @@ public final class LibraryStore: Sendable {
             : libraryRoot.appendingPathComponent(file.path)
     }
 
-    /// Where each file that belongs to a book and has one of these names is, with its
-    /// book. `names` are lowercased; a file's name is compared lowercased. Only the two
-    /// columns are read, and only the files so named are given a location: quick
-    /// however many files the library has.
+    /// Where each file that belongs to a book and may be one of the files named is, with
+    /// its book: each file with one of these names, and each that is a link, whatever
+    /// its name, for a link is the file it points to. `names` are lowercased; a file's
+    /// name is compared lowercased. Only the two columns are read, and only the files
+    /// kept are given a location: quick however many files the library has.
     func bookFileLocations(named names: Set<String>) throws -> [(bookId: Int64, url: URL)] {
         guard !names.isEmpty else { return [] }
+        let rootPath = libraryRoot.path
         return try dbQueue.read { db in
             var found: [(bookId: Int64, url: URL)] = []
             let rows = try Row.fetchCursor(db, sql: "SELECT bookId, path FROM bookFile WHERE bookId IS NOT NULL")
             while let row = try rows.next() {
                 let path: String = row["path"]
+                let full = path.hasPrefix("/") ? path : rootPath + "/" + path
                 let name = path.split(separator: "/").last.map { $0.lowercased() } ?? ""
-                guard names.contains(name) else { continue }
-                found.append((row["bookId"], path.hasPrefix("/") ? URL(fileURLWithPath: path) : libraryRoot.appendingPathComponent(path)))
+                if !names.contains(name) {
+                    var info = stat()
+                    guard lstat(full, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { continue }
+                }
+                found.append((row["bookId"], URL(fileURLWithPath: full)))
             }
             return found
         }
