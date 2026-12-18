@@ -1071,6 +1071,7 @@ public final class LibraryStore: Sendable {
         let visibleOnly = BookScope.visibleOnly
         let key = "books|\(role?.rawValue ?? "")|\(needsAttention.map(String.init) ?? "")|\(readStatus?.rawValue ?? "")|\(visibleOnly)"
         if let kept = BookScope.memo?.books[key] { return kept }
+        WholeLibraryReads.counter?.add()
         let found = try dbQueue.read { db in
             try Self.request(having: role, needsAttention: needsAttention, readStatus: readStatus, visibleOnly: visibleOnly)
                 .order(Column("title").collating(.nocase)).fetchAll(db)
@@ -1262,6 +1263,7 @@ public final class LibraryStore: Sendable {
     public func allFiles() throws -> [BookFile] {
         let visibleOnly = BookScope.visibleOnly
         if let kept = BookScope.memo?.files[visibleOnly] { return kept }
+        WholeLibraryReads.counter?.add()
         let found = try readAllFiles(visibleOnly: visibleOnly)
         BookScope.memo?.files[visibleOnly] = found
         return found
