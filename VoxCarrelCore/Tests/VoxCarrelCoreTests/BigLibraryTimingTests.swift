@@ -68,4 +68,18 @@ struct BigLibraryTimingTests {
         #expect(next == 500)
         #expect(took < .seconds(3))
     }
+
+    /// What Undo would do is kept while the same batch is the newest, and no longer:
+    /// once that batch is undone, the next one may be given its id again.
+    @Test func BL4_theKeptUndoLabelFollowsTheNewestBatch() throws {
+        let f = try LibraryFixture()
+        let inside = f.service.layout.root.appendingPathComponent("A/B.mp3").path
+        _ = try f.store.recordBatch(label: "One", moves: [MoveRecord(from: "/x/B.mp3", to: inside, wasCopy: false)])
+        #expect(try f.service.undoLabel() == "One")
+        try f.store.dbQueue.write { try LibraryStore.popJournal($0) }
+        #expect(try f.service.undoLabel() == nil)
+        let reused = try f.store.recordBatch(label: "Two", moves: [MoveRecord(from: "/x/B.mp3", to: inside, wasCopy: false)])
+        #expect(try f.service.undoLabel() == "Two")
+        print("BL4 reused id", reused)
+    }
 }
