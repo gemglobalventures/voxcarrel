@@ -28,6 +28,15 @@ public enum TitleMatch {
         parts(title).core
     }
 
+    /// `core` as its words: how every part of the app tells one book's title from
+    /// another's, an import, a series' list and its missing books alike.
+    ///
+    /// Only the core is worked out, not the head before a subtitle: this is asked of
+    /// every title of every series when a library is checked.
+    public static func words(_ title: String) -> [String] {
+        comparable(Array(title)[...]).split(separator: " ").map(String.init)
+    }
+
     /// `.same` when the cores are equal; `.sameUpToSubtitle` when one title, cut at its
     /// first subtitle separator, has the other's core; otherwise `.different`. A title
     /// with nothing to compare is different from every title, another such one included.

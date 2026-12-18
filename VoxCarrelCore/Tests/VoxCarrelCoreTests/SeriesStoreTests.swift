@@ -54,6 +54,22 @@ import VoxCarrelFixtures
         try f.store.dbQueue.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table)") ?? -1 }
     }
 
+    // MARK: Titles, as import knows them
+
+    /// A book is the same book to a series' list as it is to import (`TitleMatch.core`):
+    /// "Patriot Games (Unabridged)" is "Patriot Games", in the series or out of it,
+    /// with no number or with one.
+    @Test func SC_editionWordsDoNotMakeABookMissing() throws {
+        let f = try F()
+        try add(f, "The Hunt for Red October (Unabridged)")
+        try add(f, "Patriot Games - Unabridged", series: nil)
+        try add(f, "The Cardinal of the Kremlin [Abridged]", number: "3")
+        try f.service.saveSeriesList(Self.list(Self.four), forSeries: Self.series, now: now)
+        let status = try completeness(f)
+        #expect(status.missing.map(\.entry.preferred.title) == ["Clear and Present Danger"])
+        #expect(status.ownedCount == 3)
+    }
+
     // MARK: SC20
 
     @Test func SC20_aSeriesIsTheOneTheSidebarLists() throws {

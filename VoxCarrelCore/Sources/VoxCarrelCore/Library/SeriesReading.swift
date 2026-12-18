@@ -81,7 +81,7 @@ final class SeriesReading {
                 guard (book.series ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                       let first = book.authors.first
                 else { continue }
-                let title = LookupText.comparable(book.title)
+                let title = TitleMatch.words(book.title)
                 if !title.isEmpty { found[KnownNames.authorKey(first), default: []].insert(title) }
             }
             titlesByAuthor[hidden] = found

@@ -365,16 +365,16 @@ extension LibraryService {
                 let shownTitles = try reading.unseriedTitles(by: authors, hidden: false)
                 let hiddenTitles: Set<[String]> = BookScope.visibleOnly ? try reading.unseriedTitles(by: authors, hidden: true) : []
                 func has(_ entry: SeriesEntry, in set: Set<[String]>) -> Bool {
-                    entry.titles.contains { (title: String) -> Bool in set.contains(LookupText.comparable(title)) }
+                    entry.titles.contains { (title: String) -> Bool in set.contains(TitleMatch.words(title)) }
                 }
                 ownedEntries += unmatched.filter { has($0, in: shownTitles) }
                 unmatched.removeAll { has($0, in: shownTitles) || has($0, in: hiddenTitles) }
             }
         }
         // The same book again, under the title of one the library has.
-        let ownedTitles = Set(ownedEntries.flatMap { $0.titles.map { LookupText.comparable($0) } })
+        let ownedTitles = Set(ownedEntries.flatMap { $0.titles.map { TitleMatch.words($0) } })
         let missing = unmatched.compactMap { entry -> MissingEntry? in
-            let title = LookupText.comparable(entry.preferred.title)
+            let title = TitleMatch.words(entry.preferred.title)
             if !title.isEmpty, ownedTitles.contains(title) { return nil }
             guard let row = rows[key(entry)], let id = row.id else { return nil }
             return MissingEntry(id: id, entry: entry, isHidden: row.isHidden)
@@ -386,12 +386,12 @@ extension LibraryService {
         }
 
         let takenASINs = Set(result.owned.flatMap { $0.entry.ids.map(SeriesMatch.tidyASIN) })
-        let takenTitles = Set(result.owned.flatMap { $0.entry.titles.map { LookupText.comparable($0) } })
+        let takenTitles = Set(result.owned.flatMap { $0.entry.titles.map { TitleMatch.words($0) } })
         let byId = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let notInList = result.notInList.filter { id in
             guard let book = byId[id] else { return true }
             if book.asins.contains(where: { takenASINs.contains(SeriesMatch.tidyASIN($0)) }) { return false }
-            let title = LookupText.comparable(book.title)
+            let title = TitleMatch.words(book.title)
             return title.isEmpty || !takenTitles.contains(title)
         }
 

@@ -397,18 +397,20 @@ import Testing
             Self.book(5, "Patriot Games: A Jack Ryan Novel", "2"),
             Self.book(6, "Clear and Present Danger - Unabridged", "9"),
         ])
-        #expect(result.notInList == [2, 6])
-        #expect(result.owned.map(\.bookId) == [1, 5, 3, 4])
-        #expect(result.owned.map(\.entry.number) == ["1", "2", "6", "13"])
+        // "Clear and Present Danger - Unabridged" is the list's number 4, as an import
+        // would say it is (`TitleMatch`), numbered 9 by the owner.
+        #expect(result.notInList == [2])
+        #expect(result.owned.map(\.bookId) == [1, 5, 6, 3, 4])
+        #expect(result.owned.map(\.entry.number) == ["1", "2", "4", "6", "13"])
         #expect(result.owned.map(\.entry.preferred.title) == [
-            "The Hunt for Red October", "Patriot Games", "Debt of Honor", "Command Authority",
+            "The Hunt for Red October", "Patriot Games", "Clear and Present Danger", "Debt of Honor", "Command Authority",
         ])
         // "Debt of Honor" is 7 to the owner and 6 to Audible.
-        #expect(result.owned.map(\.numberDiffers) == [false, false, true, false])
+        #expect(result.owned.map(\.numberDiffers) == [false, false, true, true, false])
         // Number 6 is not taken for missing because "Without Remorse" is numbered 6, nor owned because of it.
-        #expect(result.missing.count == 23)
+        #expect(result.missing.count == 22)
         #expect(!result.missing.contains { $0.number == "6" })
-        #expect(result.missing.contains { $0.preferred.title == "Clear and Present Danger" })
+        #expect(!result.missing.contains { $0.preferred.title == "Clear and Present Danger" })
     }
 
     // Wikidata lists two books of one series under one number; they are two books.
