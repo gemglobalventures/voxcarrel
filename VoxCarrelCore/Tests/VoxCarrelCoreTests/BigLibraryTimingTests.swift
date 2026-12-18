@@ -24,4 +24,26 @@ struct BigLibraryTimingTests {
         #expect(answers.last == true)
         #expect(took < .seconds(5))
     }
+
+    /// An Audiobookshelf import brings its books in one at a time, as each one's files
+    /// arrive: what each costs must not grow with the library.
+    @Test(.timeLimit(.minutes(2)))
+    func BL2_audiobookshelfBooksComeInQuicklyIntoABigLibrary() throws {
+        let f = try LibraryFixture()
+        try BigLibrary.fill(f.store)
+        let clock = ContinuousClock()
+        var took = Duration.zero
+        for index in 0..<20 {
+            let audio = try f.makeM4B("arrived \(index).m4b", tags: BookMetadata(title: "x", authors: ["y"]))
+            var book = AudiobookshelfImportTests.book("Arrived \(index)", "Server Author \(index)")
+            book.id = "abs-\(index)"
+            var outcome: AudiobookshelfOutcome?
+            took += try clock.measure {
+                outcome = try f.service.bringInAudiobookshelf(book, files: [audio], cover: nil, existing: nil, progress: nil, bookmarks: [])
+            }
+            #expect(outcome?.imported == true && outcome?.problem == nil)
+        }
+        #expect(try f.store.books().count == BigLibrary.books + 20)
+        #expect(took < .seconds(20))
+    }
 }

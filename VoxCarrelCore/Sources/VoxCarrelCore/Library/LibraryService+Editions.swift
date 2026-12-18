@@ -83,11 +83,13 @@ extension LibraryService {
     /// the same works whose folder must then say something else. Edits of books that
     /// are no edition of anything are as they were.
     func namingEditions(in edits: [BookEdit]) -> [BookEdit] {
-        guard let all = try? BookScope.$visibleOnly.withValue(false, operation: { try store.books() }) else { return edits }
+        // Only the edited books and the other editions of their works are read: a save
+        // of one book must not read the whole library.
+        guard let edited = try? store.books(ids: Set(edits.map(\.bookId))) else { return edits }
+        let keys = Set(edited.compactMap(\.workKey))
+        guard !keys.isEmpty, let all = try? store.books(ofWorks: keys) else { return edits }
         var byId: [Int64: Book] = [:]
         for book in all { if let id = book.id { byId[id] = book } }
-        let keys = Set(edits.compactMap { byId[$0.bookId]?.workKey })
-        guard !keys.isEmpty else { return edits }
         var result = edits
         for key in keys.sorted() {
             var editions = all.filter { $0.workKey == key }

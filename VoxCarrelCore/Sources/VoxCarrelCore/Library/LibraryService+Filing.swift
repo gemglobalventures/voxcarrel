@@ -230,12 +230,24 @@ extension LibraryService {
         layout.relativeComponents(of: folder).map(volumeNaming.key)
     }
 
+    /// `folderKey` of a folder as the catalogue stores it. A path inside the library is
+    /// stored relative to it, in the components `folderKey` would find, and is keyed
+    /// from them directly: building and taking apart a URL for each of thousands of
+    /// books made reading the folders slow. Anything else is keyed as `folderKey` does.
+    func storedFolderKey(_ path: String) -> [String]? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !path.hasPrefix("/"), !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+            return folderKey(store.url(forFolder: path))
+        }
+        return volumeNaming.key(parts)
+    }
+
     /// Every book's folder, as the catalogue has them now.
     func folderOwners() throws -> FolderOwners {
         var owners = FolderOwners()
         let comics = try store.comicBookIds()
         for (bookId, path) in try store.bookFolders() {
-            owners.set(folderKey(store.url(forFolder: path)), for: bookId, kind: comics.contains(bookId) ? .comic : .ebook)
+            owners.set(storedFolderKey(path), for: bookId, kind: comics.contains(bookId) ? .comic : .ebook)
         }
         return owners
     }

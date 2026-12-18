@@ -19,11 +19,6 @@ extension LibraryService {
         var operation = PendingOperation()
         // Books already changed by an earlier item of this call.
         var targets = Set<Int64>()
-        // Every file that already belongs to a library book, and the files of the items so far.
-        var owners: [String: Int64] = [:]
-        for row in try store.allFiles() {
-            if let bookId = row.bookId { owners[Self.comparablePath(store.url(for: row))] = bookId }
-        }
         var seen = Set<String>()
         // For each book whose audio is being replaced in this call, the audio it had.
         var retiring: [Int64: [(role: FileRole, old: [BookFile])]] = [:]
@@ -36,6 +31,14 @@ extension LibraryService {
         // Worked out for every item before anything moves: a path is resolved through
         // the folders that exist, so it would read differently once its file has gone.
         let itemPaths = items.map { $0.candidate.files.map { Self.comparablePath($0.url) } }
+        // Every file that already belongs to a library book and has the name of a file
+        // of these items: only those are resolved and compared, not every file of the
+        // library, which took seconds for each import of one book.
+        let names = Set(itemPaths.joined().map { URL(fileURLWithPath: $0).lastPathComponent })
+        var owners: [String: Int64] = [:]
+        for (bookId, url) in try store.bookFileLocations(named: names) {
+            owners[Self.comparablePath(url)] = bookId
+        }
         var done = 0
         let prepared = zip(items, itemPaths).map { item, paths -> PreparedItem in
             defer {

@@ -775,6 +775,25 @@ public final class LibraryStore: Sendable {
             : libraryRoot.appendingPathComponent(file.path)
     }
 
+    /// Where each file that belongs to a book and has one of these names is, with its
+    /// book. `names` are lowercased; a file's name is compared lowercased. Only the two
+    /// columns are read, and only the files so named are given a location: quick
+    /// however many files the library has.
+    func bookFileLocations(named names: Set<String>) throws -> [(bookId: Int64, url: URL)] {
+        guard !names.isEmpty else { return [] }
+        return try dbQueue.read { db in
+            var found: [(bookId: Int64, url: URL)] = []
+            let rows = try Row.fetchCursor(db, sql: "SELECT bookId, path FROM bookFile WHERE bookId IS NOT NULL")
+            while let row = try rows.next() {
+                let path: String = row["path"]
+                let name = path.split(separator: "/").last.map { $0.lowercased() } ?? ""
+                guard names.contains(name) else { continue }
+                found.append((row["bookId"], path.hasPrefix("/") ? URL(fileURLWithPath: path) : libraryRoot.appendingPathComponent(path)))
+            }
+            return found
+        }
+    }
+
     /// Absolute location of a book's stored folder path.
     public func url(forFolder folderPath: String) -> URL {
         folderPath.hasPrefix("/")
@@ -1101,6 +1120,23 @@ public final class LibraryStore: Sendable {
     }
 
     /// Every book with an external copy of this kind, with or without files, sorted by title.
+    /// The books with these ids, hidden or not, by title: what a step that concerns a
+    /// few books reads in place of the whole library.
+    func books(ids: some Collection<Int64>) throws -> [Book] {
+        guard !ids.isEmpty else { return [] }
+        return try dbQueue.read { db in
+            try Book.filter(keys: Array(ids)).order(Column("title").collating(.nocase)).fetchAll(db)
+        }
+    }
+
+    /// Every edition of these works (`Book.workKey`), hidden or not, by title.
+    func books(ofWorks keys: Set<String>) throws -> [Book] {
+        guard !keys.isEmpty else { return [] }
+        return try dbQueue.read { db in
+            try Book.filter(keys.sorted().contains(Column("workKey"))).order(Column("title").collating(.nocase)).fetchAll(db)
+        }
+    }
+
     public func books(ownedOn kind: ExternalKind) throws -> [Book] {
         let visibleOnly = BookScope.visibleOnly
         return try dbQueue.read { db in
