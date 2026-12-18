@@ -258,16 +258,32 @@ extension LibraryService {
     /// not match `key`'s, however spelled, cannot be it; one outside the library is
     /// always looked at, as its key is that of where it leads.
     func folderOwners(near key: [String], including bookId: Int64?) throws -> FolderOwners {
+        try folderOwners(nearAny: [key], including: bookId.map { [$0] } ?? [])
+    }
+
+    /// As `folderOwners(near:including:)`, for several folders at once.
+    func folderOwners(nearAny keys: [[String]], including bookIds: Set<Int64>) throws -> FolderOwners {
         func loose(_ name: Substring) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
-        guard let last = key.last.map({ loose(Substring($0)) }) else { return try folderOwners() }
+        var lasts: Set<String> = []
+        for key in keys {
+            guard let last = key.last else { return try folderOwners() }
+            lasts.insert(loose(Substring(last)))
+        }
         var owners = FolderOwners()
         let comics = try store.comicBookIds()
         for (id, path) in try store.bookFolders() {
             let name = path.split(separator: "/").last.map(loose)
-            guard id == bookId || path.hasPrefix("/") || name == last else { continue }
+            guard bookIds.contains(id) || path.hasPrefix("/") || name.map(lasts.contains) == true else { continue }
             owners.set(storedFolderKey(path), for: id, kind: comics.contains(id) ? .comic : .ebook)
         }
         return owners
+    }
+
+    /// The folders of `books` and of the other books whose folder could be one of
+    /// theirs: as `folderOwners()` for questions about those folders alone.
+    func folderOwners(ofFoldersOf books: [Book]) throws -> FolderOwners {
+        let keys = books.compactMap { book in book.folderPath.flatMap { storedFolderKey($0) } }
+        return try folderOwners(nearAny: keys, including: Set(books.compactMap(\.id)))
     }
 
     /// FP41: whether filing the book in `folder` would put it in another book's

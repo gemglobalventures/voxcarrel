@@ -82,4 +82,54 @@ struct BigLibraryTimingTests {
         #expect(try f.service.undoLabel() == "Two")
         print("BL4 reused id", reused)
     }
+
+    /// Removing books one by one after a big import: each removal asks whether Undo
+    /// still involves the book, and that is not a walk through every recorded move.
+    @Test(.timeLimit(.minutes(2)))
+    func BL5_booksAreRemovedQuicklyAfterABigImport() throws {
+        let f = try LibraryFixture()
+        let books = try BigLibrary.fill(f.store)
+        // The newest change brought in the second half of the library.
+        let root = f.service.layout.root
+        _ = try f.store.recordBatch(label: "Import 2,500 books", moves: (2_500..<5_000).flatMap { index in
+            (0..<BigLibrary.filesEach).map { part in
+                MoveRecord(
+                    from: "/Volumes/Inbox/Book \(index)/Part \(part + 1).mp3",
+                    to: root.appendingPathComponent("Author \(index % 800)/Title \(index)/Part \(part + 1).mp3").path,
+                    wasCopy: true)
+            }
+        })
+        let clock = ContinuousClock()
+        let took = try clock.measure {
+            for book in books.prefix(20) { try f.service.removeBook(id: try #require(book.id), moveFilesToTrash: false) }
+        }
+        #expect(try f.store.bookCount() == 4_980)
+        // None of them was in it: Undo still reverses the import.
+        #expect(try f.service.undoLabel() == "Import 2,500 books")
+        #expect(took < .seconds(3))
+        // One that was in it: Undo can no longer reverse it.
+        try f.service.removeBook(id: try #require(books[4_000].id), moveFilesToTrash: false)
+        #expect(try f.service.undoLabel() == nil)
+    }
+
+    /// Every save brings the saved books' details files up to date: for one book, that
+    /// is not a look at every book's folder.
+    @Test(.timeLimit(.minutes(2)))
+    func BL6_oneBooksDetailsFilesAreBroughtUpToDateQuickly() throws {
+        let f = try LibraryFixture()
+        let books = try BigLibrary.fill(f.store)
+        let ids = books.prefix(20).compactMap(\.id)
+        for book in books.prefix(20) {
+            try FileManager.default.createDirectory(
+                at: f.store.url(forFolder: try #require(book.folderPath)), withIntermediateDirectories: true)
+        }
+        let clock = ContinuousClock()
+        var written = 0
+        let took = clock.measure {
+            for id in ids { written += f.service.refreshDetailsFiles(ofBooks: [id]) }
+        }
+        // metadata.opf and metadata.json beside each.
+        #expect(written == 40)
+        #expect(took < .seconds(2))
+    }
 }

@@ -1505,6 +1505,14 @@ extension LibraryStore {
         }
     }
 
+    /// Every batch of the journal, newest first, by id and when it was made.
+    public func batchStamps() throws -> [BatchStamp] {
+        try dbQueue.read { db in
+            try Row.fetchAll(db, sql: "SELECT id, createdAt FROM operationBatch ORDER BY id DESC")
+                .map { BatchStamp(id: $0["id"], createdAt: $0["createdAt"]) }
+        }
+    }
+
     /// The recorded batch, or nil when the journal is empty.
     public func lastBatch() throws -> OperationBatch? {
         try dbQueue.read { db in

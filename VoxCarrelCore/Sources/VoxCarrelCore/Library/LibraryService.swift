@@ -37,6 +37,9 @@ public final class LibraryService {
     /// What the newest batch of the journal allows: `undoLabel`.
     var keptUndo: KeptUndo?
 
+    /// What each batch of the journal involves: `newestBatchInvolving`.
+    var keptJournalIndex: JournalIndex?
+
     /// Test seam: called immediately before every `store.apply`. Throwing from it stands
     /// in for a failed commit.
     var beforeCommit: (() throws -> Void)?

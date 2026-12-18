@@ -246,7 +246,7 @@ extension LibraryService {
         let urls = try store.files(bookId: id).map { store.url(for: $0) }
         // The book's details file goes with it, when the folder is the book's alone.
         var detailsFolder: URL?
-        if let path = leaving.folderPath, let owners = try? folderOwners(), let key = owners.folder(of: id),
+        if let path = leaving.folderPath, let owners = try? folderOwners(ofFoldersOf: [leaving]), let key = owners.folder(of: id),
            !key.isEmpty, !owners.isUsed(key, byOtherThan: id) {
             detailsFolder = store.url(forFolder: path)
         }
@@ -286,8 +286,29 @@ extension LibraryService {
     /// Later batches, which are about other books, stay. A batch whose undo data cannot
     /// be read says nothing about which books it changed (and can never be undone, see
     /// `undoLast`): only its moves are looked at.
+    ///
+    /// Asked once for each book that is removed, so the journal is not read through each
+    /// time: what each batch involves is indexed once (`JournalIndex`) and kept while
+    /// the journal holds the same batches.
     func newestBatchInvolving(bookId: Int64, files: [URL]) throws -> Int64? {
-        try store.batches().first { Self.batch($0, involves: bookId, files: files) }?.id
+        let stamps = try store.batchStamps()
+        guard !stamps.isEmpty else { return nil }
+        let index: JournalIndex
+        if let kept = keptJournalIndex, kept.stamps == stamps {
+            index = kept
+        } else {
+            index = JournalIndex(stamps: stamps, batches: try store.batches())
+            keptJournalIndex = index
+        }
+        let paths = Set(files.map { Self.comparablePath($0) })
+        let names = Set(files.flatMap { [JournalIndex.name($0.path), JournalIndex.name(Self.comparablePath($0))] })
+        var moved: Set<Int64> = []
+        for name in names {
+            for (batch, path) in index.movesByName[name] ?? [] where !moved.contains(batch) {
+                if paths.contains(Self.comparablePath(URL(fileURLWithPath: path))) { moved.insert(batch) }
+            }
+        }
+        return stamps.first { index.books[$0.id]?.contains(bookId) == true || moved.contains($0.id) }?.id
     }
 
     /// Whether the batch Undo would reverse next involves this book.
