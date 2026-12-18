@@ -87,7 +87,11 @@ extension LibraryService {
         // it had is the first so many of its files of that kind now, whatever they
         // have been renamed to beside the new ones.
         let audio = rows.filter { $0.role == role }.sorted { $0.position < $1.position }
-        guard audio.count > old.count else { return notTaken("it could not be told from the new") }
+        guard audio.count > old.count else {
+            return old.isEmpty ? [] : [FileProblem(
+                file: old[0].path.split(separator: "/").last.map(String.init) ?? old[0].path,
+                reason: "The book's \(what) was left as it was: the new \(what) is not among its files")]
+        }
         let retired = Array(audio.prefix(old.count))
         let retiredIds = Set(retired.compactMap(\.id))
         let oldURLs = retired.map { store.url(for: $0) }

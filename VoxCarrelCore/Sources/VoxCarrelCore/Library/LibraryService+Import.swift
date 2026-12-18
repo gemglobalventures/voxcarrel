@@ -145,10 +145,9 @@ extension LibraryService {
             if (try? store.book(id: original))??.workKey == nil { try? store.setWorkKey(key, bookIds: [original]) }
         }
         nameEditionFolders(ofWorks: Set(editionKeys.values))
-        // Read once for all the works, not once for each.
-        if !editionKeys.isEmpty, let all = try? store.books() {
-            let keys = Set(editionKeys.values)
-            refreshDetailsFiles(ofBooks: all.filter { $0.workKey.map(keys.contains) == true }.compactMap(\.id))
+        // Only the works' editions are read, all of them at once.
+        if !editionKeys.isEmpty, let editions = try? store.books(ofWorks: Set(editionKeys.values)) {
+            refreshDetailsFiles(ofBooks: editions.compactMap(\.id))
         }
         return ImportResult(outcomes: prepared.map { item in
             switch item {

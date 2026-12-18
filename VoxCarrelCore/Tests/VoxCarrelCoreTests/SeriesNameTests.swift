@@ -74,4 +74,23 @@ import VoxCarrelFixtures
         try store.deleteSeriesList(key: "THE EXPANSE")
         #expect(try store.seriesList(key: "The Expanse") == nil)
     }
+
+    /// A list is stored under the spelling the series' books have, exactly: 1.0.x, which
+    /// matches series exactly, would otherwise take it for a list of no book and delete it.
+    @Test func SN_aListIsStoredUnderTheBooksOwnSpelling() throws {
+        let root = try makeTempDir().appendingPathComponent("Library", isDirectory: true)
+        let service = LibraryService(store: try LibraryStore(libraryRoot: root))
+        for index in 1...3 {
+            var details = BookMetadata(title: "Book \(index)", authors: ["Ann"])
+            details.series = index == 3 ? "the  saga" : "The Saga "
+            details.seriesNumber = "\(index)"
+            _ = try service.store.insert(Book(metadata: details, dateAdded: Date()), files: [])
+        }
+        let editions = (1...4).map { SeriesEdition(id: "B\($0)", title: "Book \($0)", number: "\($0)", sort: Double($0), authors: ["Ann"]) }
+        try service.saveSeriesList(
+            AudibleSeriesList(ref: AudibleSeriesRef(id: "S", title: "The Saga", number: nil, store: .uk), editions: editions),
+            forSeries: "The Saga", now: Date())
+        #expect(try service.store.seriesListKeys() == ["The Saga "])
+    }
 }
+

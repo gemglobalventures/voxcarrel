@@ -7,13 +7,13 @@ extension LibraryService {
         let ebook = try store.bookIds(having: .ebook)
         let comics = try store.comicBookIds()
         var groups: [String: GenreGroup] = [:]
-        for entry in try genreList() where !entry.isHidden { groups[entry.name.lowercased()] = entry.group }
+        for entry in try genreList() where !entry.isHidden { groups[GenreName.key(entry.name)] = entry.group }
         let fields = Set(try store.customFields().compactMap(\.id))
         return try store.books().compactMap { book in
             guard let id = book.id else { return nil }
             return ShelfBook(
                 book: book, hasAudio: audio.contains(id), hasEbook: ebook.contains(id),
-                genreGroups: Set(book.genres.compactMap { groups[$0.lowercased()] }), isComic: comics.contains(id),
+                genreGroups: Set(book.genres.compactMap { groups[GenreName.key($0)] }), isComic: comics.contains(id),
                 fields: fields)
         }
     }

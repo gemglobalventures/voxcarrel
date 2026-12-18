@@ -167,8 +167,8 @@ extension LibraryService {
     /// Every book of a series, with files or without, by id: each with its own ASIN and
     /// the item IDs of its Audible copies.
     ///
-    /// A series is what the sidebar lists as one: the books whose series is exactly
-    /// `name`. A blank name is no series.
+    /// A series is what the sidebar lists as one: the books whose series is `name`
+    /// however it is spelled (`SeriesName.key`). A blank name is no series.
     public func librarySeriesBooks(named name: String) throws -> [LibrarySeriesBook] {
         try librarySeriesBooks(named: name, in: nil)
     }
@@ -221,6 +221,8 @@ extension LibraryService {
     public func saveSeriesList(
         _ list: SeriesList, forSeries name: String, now: Date, origin: SeriesLinkOrigin, fellFrom: SeriesPass?
     ) throws {
+        // Under the spelling the books have, so 1.0.x, which matches exactly, keeps it.
+        let stored = (try store.commonestSpelling(ofSeries: name)) ?? name
         let books = try librarySeriesBooks(named: name)
         let entries = SeriesMatch.entries(from: list.editions, preferring: Set(books.flatMap(\.asins)), folding: list.folds)
         guard !entries.isEmpty else { throw SeriesListError.emptyList }
@@ -234,7 +236,7 @@ extension LibraryService {
         case .hardcover: list.source.rawValue
         }
         let link = SeriesLinkRecord(
-            id: nil, seriesKey: name, seriesName: name, audibleSeriesId: list.id,
+            id: nil, seriesKey: stored, seriesName: stored, audibleSeriesId: list.id,
             audibleSeriesTitle: list.title, store: storeName, checkedAt: now, source: list.source.rawValue,
             origin: origin.rawValue, fellFrom: origin == .fallback ? fellFrom?.stored : nil)
         let idsNow = Set(entries.flatMap(\.ids).map(SeriesMatch.tidyASIN))

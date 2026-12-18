@@ -208,6 +208,22 @@ extension LibraryStore {
             .filter { SeriesName.key($0) == key }
     }
 
+    /// The spelling of this series most of its books have, exactly as they have it;
+    /// nil when no book is in it. What a list is stored under, so that a version of
+    /// the app that matches series exactly still finds the books it is for.
+    public func commonestSpelling(ofSeries name: String) throws -> String? {
+        guard let key = SeriesName.key(name) else { return nil }
+        let rows = try dbQueue.read { db in
+            try Row.fetchAll(db, sql: "SELECT series, COUNT(*) AS n FROM book WHERE series IS NOT NULL GROUP BY series")
+        }
+        var counts: [String: Int] = [:]
+        for row in rows {
+            let spelled: String = row["series"]
+            if SeriesName.key(spelled) == key { counts[spelled] = row["n"] }
+        }
+        return counts.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
+    }
+
     /// "?, ?, ?" for so many values.
     static func marks(_ count: Int) -> String {
         Array(repeating: "?", count: count).joined(separator: ", ")
