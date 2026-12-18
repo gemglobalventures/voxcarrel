@@ -46,4 +46,26 @@ struct BigLibraryTimingTests {
         #expect(try f.store.books().count == BigLibrary.books + 20)
         #expect(took < .seconds(20))
     }
+
+    /// The sidebar asks, after every change, what each series lacks and what to read
+    /// next: the library is read once for all the series, not once for each.
+    @Test(.timeLimit(.minutes(2)))
+    func BL3_fiveHundredSeriesAreCheckedInOneReadingOfTheLibrary() throws {
+        let f = try LibraryFixture()
+        try BigLibrary.fillWithSeries(f)
+        let clock = ContinuousClock()
+        var missing = 0
+        var next = 0
+        let took = try clock.measure {
+            try BookScope.visible {
+                try BookScope.readingOnce {
+                    missing = try f.service.missingFromSeries().count
+                    next = try f.service.upNext().nextInSeries.count
+                }
+            }
+        }
+        #expect(missing == 1_000)
+        #expect(next == 500)
+        #expect(took < .seconds(3))
+    }
 }

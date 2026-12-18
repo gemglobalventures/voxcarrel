@@ -105,11 +105,14 @@ extension LibraryService {
             guard let name = book.series?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { continue }
             bySeries[name.lowercased(), default: (name, [])].books.append(book)
         }
+        let reading = SeriesReading(store: store, wholeLibrary: true)
         for key in bySeries.keys.sorted() {
             guard let series = bySeries[key], series.books.contains(where: { $0.readStatus == .finished }) else { continue }
-            let completeness = try seriesCompleteness(forSeries: series.name)
+            let completeness = try seriesCompleteness(forSeries: series.name, in: reading)
             var missing = (completeness?.missing ?? []).filter { !$0.isHidden }.map { (entry: $0, place: $0.entry.sort) }
-            if let offered, completeness != nil { missing += try entries(ofSeries: series.name, heldOutside: offered) }
+            if let offered, completeness != nil {
+                missing += try entries(ofSeries: series.name, heldOutside: offered, in: reading)
+            }
             // A comic's collected volumes are a row of their own beside its issues. What
             // the library lacks is known by plain numbers, so it belongs with the issues.
             let volumes = series.books.filter(UpNextRules.isVolume)
@@ -131,9 +134,11 @@ extension LibraryService {
     /// The entries of a series' stored list that books of the library outside `offered`
     /// are, those the owner has hidden left out, each with its place: what a library
     /// without those books would say it lacks.
-    private func entries(ofSeries name: String, heldOutside offered: Set<Int64>) throws -> [(entry: MissingEntry, place: Double)] {
+    private func entries(
+        ofSeries name: String, heldOutside offered: Set<Int64>, in reading: SeriesReading
+    ) throws -> [(entry: MissingEntry, place: Double)] {
         guard let stored = try store.seriesList(key: name) else { return [] }
-        let books = try librarySeriesBooks(named: name)
+        let books = try librarySeriesBooks(named: name, in: reading)
         let outside = SeriesMatch.match(stored.entries.map(\.entry), with: books).owned.filter { !offered.contains($0.bookId) }
         return outside.compactMap { owned in
             let key = owned.entry.ids.map(SeriesMatch.tidyASIN)

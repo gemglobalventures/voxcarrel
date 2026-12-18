@@ -170,16 +170,27 @@ extension LibraryService {
     /// A series is what the sidebar lists as one: the books whose series is exactly
     /// `name`. A blank name is no series.
     public func librarySeriesBooks(named name: String) throws -> [LibrarySeriesBook] {
+        try librarySeriesBooks(named: name, in: nil)
+    }
+
+    /// As above, from `reading` when one is given: one reading of the library serves
+    /// every series a run of checks asks about.
+    func librarySeriesBooks(named name: String, in reading: SeriesReading?) throws -> [LibrarySeriesBook] {
         guard !name.isBlank else { return [] }
-        let books = try store.books(where: .series, equals: name).compactMap { book -> LibrarySeriesBook? in
+        let found = try reading?.books(ofSeries: name) ?? store.books(where: .series, equals: name)
+        let books = found.compactMap { book -> LibrarySeriesBook? in
             guard let id = book.id else { return nil }
-            var seen: Set<String> = []
-            let own = [book.asin] + book.externalCopies.filter { $0.kind == .audible }.map(\.itemId)
-            let asins = own.compactMap { $0?.nonBlank }.filter { seen.insert(SeriesMatch.tidyASIN($0)).inserted }
-            return LibrarySeriesBook(
-                id: id, title: book.title, number: book.seriesNumber?.nonBlank, asins: asins, isbn: book.isbn?.nonBlank)
+            return Self.seriesBook(book, id: id)
         }
         return books.sorted { $0.id < $1.id }
+    }
+
+    static func seriesBook(_ book: Book, id: Int64) -> LibrarySeriesBook {
+        var seen: Set<String> = []
+        let own = [book.asin] + book.externalCopies.filter { $0.kind == .audible }.map(\.itemId)
+        let asins = own.compactMap { $0?.nonBlank }.filter { seen.insert(SeriesMatch.tidyASIN($0)).inserted }
+        return LibrarySeriesBook(
+            id: id, title: book.title, number: book.seriesNumber?.nonBlank, asins: asins, isbn: book.isbn?.nonBlank)
     }
 
     /// Stores Audible's list of a series, folded to one entry for each number and
@@ -276,9 +287,10 @@ extension LibraryService {
     /// seen (all of them hidden) is left out, so that its name is not given away.
     public func missingFromSeries() throws -> [(entry: MissingEntry, link: SeriesLink)] {
         var all: [(entry: MissingEntry, link: SeriesLink)] = []
+        let reading = SeriesReading(store: store, wholeLibrary: true)
         for key in try store.seriesListKeys() {
-            guard !(try librarySeriesBooks(named: key)).isEmpty,
-                  let completeness = try seriesCompleteness(forSeries: key)
+            guard !(try librarySeriesBooks(named: key, in: reading)).isEmpty,
+                  let completeness = try seriesCompleteness(forSeries: key, in: reading)
             else { continue }
             for entry in completeness.missing where !entry.isHidden { all.append((entry, completeness.link)) }
         }
@@ -286,6 +298,11 @@ extension LibraryService {
     }
 
     public func seriesCompleteness(forSeries name: String) throws -> SeriesCompleteness? {
+        try seriesCompleteness(forSeries: name, in: SeriesReading(store: store, wholeLibrary: false))
+    }
+
+    /// As above, reading the library through `reading`, which a run of checks shares.
+    func seriesCompleteness(forSeries name: String, in reading: SeriesReading) throws -> SeriesCompleteness? {
         guard let stored = try store.seriesList(key: name) else { return nil }
         let source = SeriesSource(rawValue: stored.link.source) ?? .audible
         // An Audible list is of one store, and is nothing without it.
@@ -297,7 +314,7 @@ extension LibraryService {
             checkedAt: stored.link.checkedAt, source: source, origin: SeriesLinkOrigin(rawValue: stored.link.origin) ?? .first,
             fellFrom: SeriesPass(stored: stored.link.fellFrom))
 
-        let books = try librarySeriesBooks(named: name)
+        let books = try librarySeriesBooks(named: name, in: reading)
         let result = SeriesMatch.match(stored.entries.map(\.entry), with: books)
 
         /// Which row an entry came from: no two rows hold the same editions.
@@ -311,19 +328,19 @@ extension LibraryService {
         // entry that a hidden book is must not then be listed as missing, which would
         // name the book: it is left out altogether, neither owned nor missing.
         if BookScope.visibleOnly, !unmatched.isEmpty {
-            let everyBook = try BookScope.$visibleOnly.withValue(false) {
-                (ofSeries: try librarySeriesBooks(named: name), hiddenASINs: try libraryASINs(hiddenOnly: true))
+            let hiddenOfSeries = try reading.hiddenBooks(ofSeries: name).compactMap { book -> LibrarySeriesBook? in
+                guard let id = book.id else { return nil }
+                return Self.seriesBook(book, id: id)
             }
-            let shown = Set(books.map(\.id))
-            let hiddenOfSeries = everyBook.ofSeries.filter { !shown.contains($0.id) }
+            let hiddenASINs = try reading.hiddenASINs()
             let theirs = Set(SeriesMatch.match(unmatched, with: hiddenOfSeries).owned.map { key($0.entry) })
             unmatched.removeAll { entry in
                 theirs.contains(key(entry))
-                    || entry.ids.contains { everyBook.hiddenASINs.contains(SeriesMatch.tidyASIN($0)) }
+                    || entry.ids.contains { hiddenASINs.contains(SeriesMatch.tidyASIN($0)) }
             }
         }
         if !unmatched.isEmpty {
-            let held = try libraryASINs()
+            let held = try reading.heldASINs()
             let (elsewhere, rest) = unmatched.reduce(into: ([SeriesEntry](), [SeriesEntry]())) { parts, entry in
                 if entry.ids.contains(where: { held.contains(SeriesMatch.tidyASIN($0)) }) {
                     parts.0.append(entry)
@@ -341,23 +358,12 @@ extension LibraryService {
         // that is hidden is neither owned nor missing here, as above.
         if !unmatched.isEmpty {
             var authors: Set<String> = []
-            for book in try store.books(where: .series, equals: name) {
+            for book in try reading.books(ofSeries: name) {
                 if let first = book.authors.first, !KnownNames.authorKey(first).isEmpty { authors.insert(KnownNames.authorKey(first)) }
             }
-            func titles(of books: [Book]) -> Set<[String]> {
-                var found: Set<[String]> = []
-                for book in books {
-                    guard (book.series ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          let first = book.authors.first, authors.contains(KnownNames.authorKey(first))
-                    else { continue }
-                    let title = LookupText.comparable(book.title)
-                    if !title.isEmpty { found.insert(title) }
-                }
-                return found
-            }
             if !authors.isEmpty {
-                let shownTitles = titles(of: try store.books())
-                let hiddenTitles: Set<[String]> = BookScope.visibleOnly ? titles(of: try store.hiddenBooks()) : []
+                let shownTitles = try reading.unseriedTitles(by: authors, hidden: false)
+                let hiddenTitles: Set<[String]> = BookScope.visibleOnly ? try reading.unseriedTitles(by: authors, hidden: true) : []
                 func has(_ entry: SeriesEntry, in set: Set<[String]>) -> Bool {
                     entry.titles.contains { (title: String) -> Bool in set.contains(LookupText.comparable(title)) }
                 }
@@ -393,18 +399,6 @@ extension LibraryService {
             link: link, ownedCount: ownedEntries.count,
             totalCount: ownedEntries.count + missing.filter { !$0.isHidden }.count,
             missing: missing, numberDifferences: differences, notInList: notInList)
-    }
-
-    /// Every ASIN the library holds: each book's own, and the item IDs of its Audible
-    /// copies, tidied for comparing. One read of the catalogue.
-    /// - Parameter hiddenOnly: Only those of the hidden books.
-    private func libraryASINs(hiddenOnly: Bool = false) throws -> Set<String> {
-        var held: Set<String> = []
-        for book in try hiddenOnly ? store.hiddenBooks() : store.books() {
-            let own = [book.asin] + book.externalCopies.filter { $0.kind == .audible }.map(\.itemId)
-            for asin in own.compactMap({ $0?.nonBlank }) { held.insert(SeriesMatch.tidyASIN(asin)) }
-        }
-        return held
     }
 
     /// Hides an entry of a stored list, or shows it again. Nothing else changes.
