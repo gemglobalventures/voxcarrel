@@ -720,12 +720,7 @@ extension LibraryService {
         func first<Value>(_ own: Value?, _ read: (BookMetadata) -> Value?) -> Value? {
             own ?? said.lazy.compactMap(read).first
         }
-        func same(_ a: String?, _ b: String?) -> Bool {
-            func key(_ value: String?) -> String {
-                (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            }
-            return key(a) == key(b)
-        }
+        func same(_ a: String?, _ b: String?) -> Bool { SeriesName.key(a) == SeriesName.key(b) }
 
         var merged = book
         merged.title = first(text(book.title)) { text($0.title) } ?? book.title

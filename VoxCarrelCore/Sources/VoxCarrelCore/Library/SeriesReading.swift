@@ -38,17 +38,17 @@ final class SeriesReading {
         return read
     }
 
-    /// The books of the scope whose series is exactly `name`, in no order.
+    /// The books of the scope in the series `name` (`SeriesName`), in no order.
     func books(ofSeries name: String) throws -> [Book] {
         guard wholeLibrary || shown != nil else { return try store.books(where: .series, equals: name) }
         if shownBySeries == nil { shownBySeries = Self.bySeries(try books()) }
-        return shownBySeries?[name] ?? []
+        return SeriesName.key(name).flatMap { shownBySeries?[$0] } ?? []
     }
 
-    /// The hidden books whose series is exactly `name`, in no order.
+    /// The hidden books in the series `name` (`SeriesName`), in no order.
     func hiddenBooks(ofSeries name: String) throws -> [Book] {
         if hiddenBySeries == nil { hiddenBySeries = Self.bySeries(try hiddenBooks()) }
-        return hiddenBySeries?[name] ?? []
+        return SeriesName.key(name).flatMap { hiddenBySeries?[$0] } ?? []
     }
 
     /// Every ASIN the scope's books hold: each book's own, and the item IDs of its
@@ -93,7 +93,7 @@ final class SeriesReading {
     private static func bySeries(_ books: [Book]) -> [String: [Book]] {
         var grouped: [String: [Book]] = [:]
         for book in books {
-            if let series = book.series { grouped[series, default: []].append(book) }
+            if let series = SeriesName.key(book.series) { grouped[series, default: []].append(book) }
         }
         return grouped
     }

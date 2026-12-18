@@ -152,7 +152,7 @@ extension LibraryService {
         // Series.
         var series: [String: [Book]] = [:]
         for book in books where !blank(book.series) {
-            series[book.series!.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), default: []].append(book)
+            series[SeriesName.key(book.series) ?? "", default: []].append(book)
         }
         for members in series.values {
             var byNumber: [Double: [Book]] = [:]

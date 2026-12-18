@@ -312,9 +312,7 @@ public struct LibraryFigures: Equatable, Sendable {
             for name in names { byFormat[name, default: Counted.Tally()].add(id) }
             if let genre = book.genres.first { genres[genre, default: Counted.Tally()].add(id) }
             for author in Set(book.authors) { authors[author, default: Counted.Tally()].add(id) }
-            if let name = book.series?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-                series.insert(name)
-            }
+            if let name = SeriesName.key(book.series) { series.insert(name) }
             if let seconds = book.durationSeconds {
                 figures.hours += seconds / 3600
                 if longest == nil || seconds > longest!.seconds { longest = (seconds, id) }

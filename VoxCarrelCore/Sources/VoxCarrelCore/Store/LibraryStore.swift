@@ -123,6 +123,7 @@ public final class LibraryStore: Sendable {
         var configuration = Configuration()
         // The app may be writing: wait a little for it instead of failing at once.
         configuration.busyMode = .timeout(5)
+        configuration.prepareDatabase { db in db.add(function: SeriesName.sqlFunction) }
         if FileManager.default.isWritableFile(atPath: file.path) {
             var reading = configuration
             reading.prepareDatabase { db in db.add(transactionObserver: RefusesWrites(), extent: .databaseLifetime) }
@@ -140,6 +141,7 @@ public final class LibraryStore: Sendable {
     static var writing: Configuration {
         var configuration = Configuration()
         configuration.busyMode = .timeout(5)
+        configuration.prepareDatabase { db in db.add(function: SeriesName.sqlFunction) }
         return configuration
     }
 
@@ -1293,6 +1295,22 @@ public final class LibraryStore: Sendable {
     public func distinctValues(_ field: BrowseField) throws -> [String] {
         let column = field.column
         let scope = BookScope.sql
+        if field == .series {
+            // One entry for each series, by the spelling most of its books have.
+            let rows = try dbQueue.read { db in
+                try Row.fetchAll(db, sql: """
+                    SELECT series, COUNT(*) AS n FROM book
+                    WHERE seriesKey(series) IS NOT NULL\(scope) GROUP BY series
+                    """)
+            }
+            var spellings: [String: [String: Int]] = [:]
+            for row in rows {
+                let name: String = row["series"]
+                if let key = SeriesName.key(name) { spellings[key, default: [:]][name, default: 0] += row["n"] }
+            }
+            return spellings.values.compactMap(SeriesName.shown)
+                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
         let sql = field.isList
             ? """
               SELECT DISTINCT j.value FROM book, json_each(book.\(column)) AS j
@@ -1321,7 +1339,7 @@ public final class LibraryStore: Sendable {
         let match = field == .genre ? "value = ? COLLATE NOCASE" : "value = ?"
         let condition = field.isList
             ? "EXISTS (SELECT 1 FROM json_each(book.\(column)) WHERE \(match))"
-            : "book.\(column) = ?"
+            : field == .series ? "seriesKey(book.series) = seriesKey(?)" : "book.\(column) = ?"
         let scope = BookScope.sql
         return try dbQueue.read { db in
             try Book.fetchAll(
@@ -1693,7 +1711,7 @@ extension LibraryStore {
     /// series has none.
     func seriesList(key: String) throws -> (link: SeriesLinkRecord, entries: [SeriesEntryRecord])? {
         try dbQueue.read { db in
-            guard let link = try SeriesLinkRecord.filter(Column("seriesKey") == key).fetchOne(db), let id = link.id
+            guard let link = try Self.seriesLink(key, in: db), let id = link.id
             else { return nil }
             let entries = try SeriesEntryRecord
                 .filter(Column("linkId") == id).order(Column("position"), Column("id")).fetchAll(db)
@@ -1719,12 +1737,13 @@ extension LibraryStore {
     ) throws {
         try dbQueue.write { db in
             var hidden: [SeriesEntryRecord] = []
-            let old = try SeriesLinkRecord.filter(Column("seriesKey") == link.seriesKey).fetchOne(db)
+            let old = try Self.seriesLink(link.seriesKey, in: db)
             if let id = old?.id {
                 hidden = try SeriesEntryRecord
                     .filter(Column("linkId") == id && Column("isHidden") == true).fetchAll(db)
-                try SeriesLinkRecord.deleteOne(db, key: id)
             }
+            // A series has one list: what was stored under any spelling of it goes.
+            _ = try SeriesLinkRecord.deleteAll(db, keys: try Self.spellings(of: link.seriesKey, in: db).compactMap(\.id))
             var link = link
             link.id = nil
             try link.insert(db)
@@ -1745,18 +1764,45 @@ extension LibraryStore {
     /// any more are deleted on the way.
     func deleteSeriesList(key: String) throws {
         try dbQueue.write { db in
-            _ = try SeriesLinkRecord.filter(Column("seriesKey") == key).deleteAll(db)
+            _ = try SeriesLinkRecord.deleteAll(db, keys: try Self.spellings(of: key, in: db).compactMap(\.id))
             try Self.deleteUnusedSeriesLinks(db)
         }
     }
 
+    /// The link stored for a series, by `SeriesName`: the one stored under this very
+    /// name when there is one, else the newest stored under another spelling of it.
+    ///
+    /// Links keep the name they were stored under, as earlier versions of the app find
+    /// them, so a library can still be opened by one of those.
+    private static func seriesLink(_ name: String, in db: Database) throws -> SeriesLinkRecord? {
+        if let exact = try SeriesLinkRecord.filter(Column("seriesKey") == name).fetchOne(db) { return exact }
+        return try spellings(of: name, in: db).first
+    }
+
+    /// Every link stored under a spelling of this series, the newest first.
+    private static func spellings(of name: String, in db: Database) throws -> [SeriesLinkRecord] {
+        guard let wanted = SeriesName.key(name) else { return [] }
+        let ids = try Row.fetchAll(db, sql: "SELECT id, seriesKey FROM seriesLink ORDER BY id DESC").compactMap { row -> Int64? in
+            SeriesName.key(row["seriesKey"]) == wanted ? row["id"] : nil
+        }
+        return try SeriesLinkRecord.fetchAll(db, keys: ids).sorted { ($0.id ?? 0) > ($1.id ?? 0) }
+    }
+
     /// Deletes every link whose series no book is in, as `books(where:equals:)` decides
     /// which books are in a series.
+    ///
+    /// The series of the books are read once, by their distinct names, and not once for
+    /// each link: a library has thousands of books and hundreds of links.
     private static func deleteUnusedSeriesLinks(_ db: Database) throws {
-        try db.execute(sql: """
-            DELETE FROM seriesLink
-            WHERE NOT EXISTS (SELECT 1 FROM book WHERE book.\(BrowseField.series.column) = seriesLink.seriesKey)
-            """)
+        let column = BrowseField.series.column
+        let used = Set(try String.fetchAll(db, sql: "SELECT DISTINCT \(column) FROM book WHERE \(column) IS NOT NULL")
+            .compactMap(SeriesName.key))
+        let links = try Row.fetchAll(db, sql: "SELECT id, seriesKey FROM seriesLink")
+        let unused: [Int64] = links.compactMap { row in
+            SeriesName.key(row["seriesKey"]).map(used.contains) == true ? nil : row["id"]
+        }
+        guard !unused.isEmpty else { return }
+        _ = try SeriesLinkRecord.deleteAll(db, keys: unused)
     }
 
     /// Sets whether an entry is hidden, and nothing else.

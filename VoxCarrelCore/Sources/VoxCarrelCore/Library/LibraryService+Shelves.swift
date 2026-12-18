@@ -109,8 +109,8 @@ extension LibraryService {
 
         var bySeries: [String: (name: String, books: [Book])] = [:]
         for book in all {
-            guard let name = book.series?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { continue }
-            bySeries[name.lowercased(), default: (name, [])].books.append(book)
+            guard let name = book.series, let key = SeriesName.key(name) else { continue }
+            bySeries[key, default: (SeriesName.tidy(name), [])].books.append(book)
         }
         let reading = SeriesReading(store: store, wholeLibrary: true)
         for key in bySeries.keys.sorted() {

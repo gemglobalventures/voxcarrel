@@ -50,7 +50,7 @@ extension AppModel {
     }
 
     func group(named name: String) -> SeriesGroup? {
-        groups.first { $0.name == name }
+        groups.first { SeriesName.same($0.name, name) }
     }
 
     /// The group this book is shown in; nil for a book that is an item of its own.
@@ -451,7 +451,7 @@ extension AppModel {
             return
         }
         returnSelection = nil
-        let books = rows.filter { !$0.isMissing && $0.book.series == back.series }.map(\.id)
+        let books = rows.filter { !$0.isMissing && SeriesName.same($0.book.series, back.series) }.map(\.id)
         guard let first = books.first else { return }
         if let group = group(named: back.series), let leading = group.books.first?.id {
             groupAnchor = (group.name, leading)

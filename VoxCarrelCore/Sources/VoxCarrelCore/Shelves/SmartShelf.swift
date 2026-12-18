@@ -162,7 +162,7 @@ extension ShelfCondition {
         case .genreGroup(let group): return item.genreGroups.contains(group)
         case .author(let name): return has(book.authors, name)
         case .narrator(let name): return has(book.narrators, name)
-        case .series(let name): return has([book.series ?? ""], name)
+        case .series(let name): return SeriesName.same(book.series, name)
         case .tag(let name): return has(book.tags, name)
         case .ratingAtLeast(let stars): return book.rating >= max(1, stars)
         case .unrated: return book.rating <= 0

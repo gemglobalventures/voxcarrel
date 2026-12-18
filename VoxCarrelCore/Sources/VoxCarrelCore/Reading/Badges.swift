@@ -164,7 +164,7 @@ public enum Badges {
     /// The first series of two or more books in the library whose every book has been
     /// read, on the day the last of them first was.
     private static func wholeSeries(_ ordered: [Reading], books: [Int64: Book]) -> (series: String, on: Date?)? {
-        func key(_ name: String) -> String { name.trimmingCharacters(in: .whitespaces).lowercased() }
+        func key(_ name: String) -> String { SeriesName.key(name) ?? "" }
         var members: [String: (name: String, ids: Set<Int64>)] = [:]
         // By id, so a series is named as its oldest book names it.
         for (id, book) in books.sorted(by: { $0.key < $1.key }) {

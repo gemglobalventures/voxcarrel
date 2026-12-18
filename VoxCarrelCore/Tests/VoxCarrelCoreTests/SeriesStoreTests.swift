@@ -62,18 +62,21 @@ import VoxCarrelFixtures
         try add(f, "Patriot Games", number: "2", series: "jack ryan")
         try add(f, "Rainbow Six", number: "1", series: "John Clark")
 
-        // Each name the sidebar lists is a series of its own, with the books it shows there.
-        for name in try f.store.distinctValues(.series) {
+        // Each name the sidebar lists is a series of its own, with the books it shows
+        // there: "jack ryan" is the same series as "Jack Ryan" (`SeriesName`).
+        let names = try f.store.distinctValues(.series)
+        #expect(names.count == 2)
+        for name in names {
             let shown = try f.store.books(where: .series, equals: name).compactMap(\.id).sorted()
-            #expect(try f.service.librarySeriesBooks(named: name).map(\.id) == shown)
-            #expect(shown.count == 1)
+            #expect(try f.service.librarySeriesBooks(named: name).map(\.id).sorted() == shown)
+            #expect(shown.count == (name == "John Clark" ? 1 : 2))
         }
 
         try f.service.saveSeriesList(Self.list(Self.four), forSeries: Self.series, now: now)
-        #expect(try completeness(f).ownedCount == 1)
-        #expect(try f.service.seriesCompleteness(forSeries: "jack ryan") == nil)
+        #expect(try completeness(f).ownedCount == 2)
+        #expect(try f.service.seriesCompleteness(forSeries: "jack ryan")?.ownedCount == 2)
         #expect(try f.service.seriesCompleteness(forSeries: "John Clark") == nil)
-        #expect(try f.service.seriesCompleteness(forSeries: "Jack Ryan ") == nil)
+        #expect(try f.service.seriesCompleteness(forSeries: "Jack Ryan ")?.ownedCount == 2)
     }
 
     // MARK: SC21
