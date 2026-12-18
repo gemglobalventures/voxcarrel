@@ -2,11 +2,13 @@ import Foundation
 
 /// The order of a series' books, the same on every screen and on a phone.
 ///
-/// 1. Plain numbers and numbers that begin with one, by that number: "1-3" is at 1,
-///    "2.5" at 2.5.
+/// 1. Plain numbers, by number: "2.5" is between 2 and 3.
 /// 2. Collected volumes ("v2"), by their number, after the plain numbers.
-/// 3. Numbers that are words ("Prequel"), alphabetically.
+/// 3. Anything else, as text read with its numbers: "1-3" (an omnibus), "Prequel".
 /// 4. No number.
+///
+/// Where a book is for what comes next (`place`) is another question: there "1-3"
+/// is at 1.
 ///
 /// Books at one place are left for the caller to settle, by title.
 public enum SeriesOrder {
@@ -38,7 +40,8 @@ public enum SeriesOrder {
 
     private static func rank(_ number: String?) -> (group: Int, place: Double, text: String) {
         guard let text = number?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return (3, 0, "") }
-        if let place = place(text) { return (ComicName.volume(in: text) == nil ? 0 : 1, place, "") }
+        if let value = Double(text), value.isFinite { return (0, value, "") }
+        if ComicName.volume(in: text) != nil, let place = place(text) { return (1, place, "") }
         return (2, 0, text)
     }
 }
