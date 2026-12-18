@@ -123,7 +123,10 @@ public final class LibraryStore: Sendable {
         var configuration = Configuration()
         // The app may be writing: wait a little for it instead of failing at once.
         configuration.busyMode = .timeout(5)
-        configuration.prepareDatabase { db in db.add(function: SeriesName.sqlFunction) }
+        configuration.prepareDatabase { db in
+            db.add(function: SeriesName.sqlFunction)
+            db.add(function: GenreName.sqlFunction)
+        }
         if FileManager.default.isWritableFile(atPath: file.path) {
             var reading = configuration
             reading.prepareDatabase { db in db.add(transactionObserver: RefusesWrites(), extent: .databaseLifetime) }
@@ -141,7 +144,10 @@ public final class LibraryStore: Sendable {
     static var writing: Configuration {
         var configuration = Configuration()
         configuration.busyMode = .timeout(5)
-        configuration.prepareDatabase { db in db.add(function: SeriesName.sqlFunction) }
+        configuration.prepareDatabase { db in
+            db.add(function: SeriesName.sqlFunction)
+            db.add(function: GenreName.sqlFunction)
+        }
         return configuration
     }
 
@@ -1335,8 +1341,8 @@ public final class LibraryStore: Sendable {
     /// Books having exactly `value` for a browse field, sorted by title.
     public func books(where field: BrowseField, equals value: String) throws -> [Book] {
         let column = field.column
-        // A genre is the same genre however it is capitalised.
-        let match = field == .genre ? "value = ? COLLATE NOCASE" : "value = ?"
+        // A genre is the same genre however it is capitalised (`GenreName.key`).
+        let match = field == .genre ? "genreKey(value) = genreKey(?)" : "value = ?"
         let condition = field.isList
             ? "EXISTS (SELECT 1 FROM json_each(book.\(column)) WHERE \(match))"
             : field == .series ? "seriesKey(book.series) = seriesKey(?)" : "book.\(column) = ?"

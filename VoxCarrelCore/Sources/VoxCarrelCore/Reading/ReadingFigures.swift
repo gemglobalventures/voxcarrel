@@ -17,7 +17,7 @@ public struct Counted: Equatable, Sendable {
 
     /// Most books first; those with as many by name.
     fileprivate static func ranked(_ groups: [String: Tally]) -> [Counted] {
-        groups.map { Counted(name: $0.key, books: $0.value.readings, bookIds: $0.value.bookIds) }
+        groups.map { Counted(name: $0.value.shown ?? $0.key, books: $0.value.readings, bookIds: $0.value.bookIds) }
             .sorted { a, b in
                 a.books != b.books ? a.books > b.books : a.name.localizedStandardCompare(b.name) == .orderedAscending
             }
@@ -29,9 +29,19 @@ public struct Counted: Equatable, Sendable {
         var bookIds: [Int64] = []
         private var listed: Set<Int64> = []
 
-        mutating func add(_ id: Int64) {
+        /// The spellings of a group kept under a key, and how often each was met.
+        private var spellings: [String: Int] = [:]
+
+        mutating func add(_ id: Int64, named name: String? = nil) {
             readings += 1
             if listed.insert(id).inserted { bookIds.append(id) }
+            if let name { spellings[name, default: 0] += 1 }
+        }
+
+        /// The spelling met most often, and of those the first alphabetically; nil when
+        /// the group is kept under its own name.
+        var shown: String? {
+            spellings.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
         }
     }
 }
@@ -211,7 +221,7 @@ public struct ReadingFigures: Equatable, Sendable {
                 pagesBooks.add(id)
             }
 
-            if let genre = book.genres.first { add(genre, id, to: &genres) }
+            if let genre = book.genres.first { genres[GenreName.key(genre), default: Counted.Tally()].add(id, named: GenreName.tidied(genre)) }
             for author in distinct(book.authors) { add(author, id, to: &authors) }
             for narrator in distinct(book.narrators) { add(narrator, id, to: &narrators) }
             let form = isAudio ? audiobookForm : isComic ? comicForm : ebookForm
@@ -310,7 +320,7 @@ public struct LibraryFigures: Equatable, Sendable {
                 if comicBookIds.contains(id) { figures.comics += 1 } else { figures.ebooks += 1 }
             }
             for name in names { byFormat[name, default: Counted.Tally()].add(id) }
-            if let genre = book.genres.first { genres[genre, default: Counted.Tally()].add(id) }
+            if let genre = book.genres.first { genres[GenreName.key(genre), default: Counted.Tally()].add(id, named: GenreName.tidied(genre)) }
             for author in Set(book.authors) { authors[author, default: Counted.Tally()].add(id) }
             if let name = SeriesName.key(book.series) { series.insert(name) }
             if let seconds = book.durationSeconds {

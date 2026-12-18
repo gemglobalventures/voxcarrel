@@ -132,7 +132,7 @@ extension LibraryStore {
                 SELECT j.value AS name, COUNT(*) AS books FROM book, json_each(book.genres) AS j WHERE 1\(scope) GROUP BY j.value
                 """) {
                 let name: String = row["name"]
-                counts[name.lowercased(), default: 0] += row["books"]
+                counts[GenreName.key(name), default: 0] += row["books"]
             }
             let rows = try GenreRow.fetchAll(db, sql: """
                 SELECT * FROM genre
@@ -141,7 +141,7 @@ extension LibraryStore {
             let entries = rows.map { row in
                 GenreEntry(
                     name: row.name, group: row.group, builtInName: row.builtInName, isHidden: row.isHidden,
-                    bookCount: counts[row.name.lowercased()] ?? 0,
+                    bookCount: counts[GenreName.key(row.name)] ?? 0,
                     mergedInto: row.mergedInto.flatMap { id in rows.first { $0.id == id }?.name })
             }
             return GenreGroup.allCases.flatMap { group in entries.filter { $0.group == group } }
@@ -174,7 +174,7 @@ extension LibraryStore {
         return try dbQueue.read { db in
             try Int64.fetchAll(db, sql: """
                 SELECT id FROM book
-                WHERE EXISTS (SELECT 1 FROM json_each(book.genres) WHERE value = ? COLLATE NOCASE)\(scope)
+                WHERE EXISTS (SELECT 1 FROM json_each(book.genres) WHERE genreKey(value) = genreKey(?))\(scope)
                 ORDER BY title COLLATE NOCASE
                 """, arguments: [name])
         }
@@ -188,7 +188,7 @@ extension LibraryStore {
                 SELECT id FROM book
                 WHERE EXISTS (
                     SELECT 1 FROM json_each(book.genres) AS j
-                    JOIN genre ON genre.name = j.value COLLATE NOCASE
+                    JOIN genre ON genreKey(genre.name) = genreKey(j.value)
                     WHERE genre.genreGroup = ?)\(scope)
                 ORDER BY title COLLATE NOCASE
                 """, arguments: [group.rawValue])
