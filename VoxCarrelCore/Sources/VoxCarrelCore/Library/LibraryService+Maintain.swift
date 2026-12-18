@@ -446,10 +446,14 @@ extension LibraryService {
         var owners: FolderOwners?
         for book in books.sorted(by: { ($0.id ?? 0) < ($1.id ?? 0) }) {
             guard let id = book.id else { continue }
+            ReconcileSeam.beforeBook?()
             let rows = rowsByBook[id] ?? []
             for row in rows { tracked.insert(comparable(store.url(for: row))) }
             switch fileCheck(of: book, files: rows, pattern: pattern, owners: &owners) {
             case .missing(let newly):
+                // A drive that went while the check was under way is not a library whose
+                // files have gone: nothing found is kept, and no book is flagged.
+                if !store.booksAreReachable { throw LibraryError.booksNotReachable }
                 report.booksWithMissingFiles.append(id)
                 if newly { newlyFlagged.append(id) }
             case .recovered:
@@ -459,6 +463,7 @@ extension LibraryService {
             }
         }
         report.booksRecovered = recovered
+        if !newlyFlagged.isEmpty, !store.booksAreReachable { throw LibraryError.booksNotReachable }
         if !newlyFlagged.isEmpty || !recovered.isEmpty {  // R6: otherwise nothing is written
             try store.setNeedsAttention(flagging: newlyFlagged, clearing: recovered)
         }
@@ -755,4 +760,9 @@ extension LibraryService {
     static func isStrandedMove(_ name: String) -> Bool {
         name.range(of: "^\\.voxcarrel-moving-\(uuidPattern)$", options: .regularExpression) != nil
     }
+}
+
+/// A test's way in to the launch check: called before each book is looked at.
+enum ReconcileSeam {
+    @TaskLocal static var beforeBook: (@Sendable () -> Void)?
 }
