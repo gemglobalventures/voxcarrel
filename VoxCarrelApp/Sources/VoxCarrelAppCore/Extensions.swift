@@ -420,6 +420,24 @@ extension AppModel {
     /// throws is shown as a sentence, as an operation's is.
     ///
     /// - Returns: What the work returned; nil when it was not run or threw.
+    /// Work done out of sight that says whether it changed anything: what is shown is
+    /// read again only when it did (or when it failed part way). Nil when the app is busy
+    /// and the work was not done; otherwise whether it changed something.
+    public func performQuietly(_ work: (LibraryWorker) async throws -> Bool) async -> Bool? {
+        guard busyLabel == nil, let worker, layoutPreview == nil,
+              sendSession == nil || sendIsActing, mergeSession == nil || mergeIsActing
+        else { return nil }
+        var changed: Bool
+        do {
+            changed = try await work(worker)
+        } catch {
+            show(error)
+            changed = true
+        }
+        if changed { await reloadAll(keepEdits: true) }
+        return changed
+    }
+
     public func performQuietly<T>(changing: Bool, _ work: (LibraryWorker) async throws -> T) async -> T? {
         guard busyLabel == nil, let worker, layoutPreview == nil,
               sendSession == nil || sendIsActing, mergeSession == nil || mergeIsActing
