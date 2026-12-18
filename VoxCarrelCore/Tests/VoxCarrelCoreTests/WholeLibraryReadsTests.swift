@@ -79,10 +79,23 @@ import VoxCarrelFixtures
         #expect(few == many && many <= 6, "\(few) \(many)")
     }
 
-    /// The series and their missing books, worked out once for the sidebar.
+    /// The series and their missing books, worked out once for the sidebar: with a
+    /// stored list for each series, two in the small library and more in the big one.
     @Test func WR6_theSeriesAreReadInOneGo() throws {
-        let small = try library(books: 10)
+        let small = try library(books: 4)
         let big = try library(books: 80)
+        for service in [small.service, big.service] {
+            for name in try service.store.distinctValues(.series) {
+                let editions = (1...4).map { number in
+                    SeriesEdition(id: "\(name)-\(number)", title: "\(name) \(number)", number: "\(number)", sort: Double(number), authors: [])
+                }
+                try service.saveSeriesList(
+                    AudibleSeriesList(ref: AudibleSeriesRef(id: name, title: name, number: nil, store: .uk), editions: editions),
+                    forSeries: name, now: Date())
+            }
+        }
+        #expect(try small.service.store.distinctValues(.series).count == 2 && big.service.store.distinctValues(.series).count == 5)
+        #expect(try !small.service.missingFromSeries().isEmpty)
         let few = try WholeLibraryReads.counted { _ = try small.service.missingFromSeries() }
         let many = try WholeLibraryReads.counted { _ = try big.service.missingFromSeries() }
         #expect(few == many && many <= 3, "\(few) \(many)")
