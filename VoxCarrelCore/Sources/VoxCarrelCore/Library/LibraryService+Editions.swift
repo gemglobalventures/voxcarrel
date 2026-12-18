@@ -121,13 +121,15 @@ extension LibraryService {
         nameEditionFolders(ofWorks: [key], alsoClearing: loose)
     }
 
-    /// As `nameEditionFolders(ofWork:)` for several works, the library read once for all.
+    /// As `nameEditionFolders(ofWork:)` for several works at once. Only their editions,
+    /// and the books let loose, are read, hidden or not: never the whole library.
     func nameEditionFolders(ofWorks keys: Set<String>, alsoClearing loose: [Int64] = []) {
         guard !keys.isEmpty || !loose.isEmpty,
-              let everyBook = try? BookScope.$visibleOnly.withValue(false, operation: { try store.books() })
+              let editions = try? store.books(ofWorks: keys), let freed = try? store.books(ids: loose)
         else { return }
+        let everyBook = editions + freed.filter { book in !editions.contains { $0.id == book.id } }
         var wanted: [Int64: String?] = [:]
-        let works = Dictionary(grouping: everyBook.filter { $0.workKey.map(keys.contains) == true }, by: { $0.workKey ?? "" })
+        let works = Dictionary(grouping: editions, by: { $0.workKey ?? "" })
         for editions in works.values { wanted.merge(Self.editionSuffixes(of: editions)) { _, new in new } }
         for id in loose { wanted[id] = .some(nil) }
         let edits = everyBook.compactMap { book -> BookEdit? in
