@@ -232,18 +232,9 @@ public struct BookSort: Equatable, Sendable {
         a < b ? .orderedAscending : (a > b ? .orderedDescending : .orderedSame)
     }
 
-    /// Numbers first, in numeric order; then numbers that are not numbers ("1-3") as
-    /// text; then books with no number.
+    /// In `SeriesOrder`, the one order of a series' books.
     static func compareSeriesNumbers(_ a: String?, _ b: String?) -> ComparisonResult {
-        func parts(_ value: String?) -> (group: Int, number: Double, text: String) {
-            guard let value = text(value) else { return (2, 0, "") }
-            if let number = Double(value), number.isFinite { return (0, number, value) }
-            return (1, 0, value)
-        }
-        let (x, y) = (parts(a), parts(b))
-        if x.group != y.group { return compareValues(x.group, y.group) }
-        if x.number != y.number { return compareValues(x.number, y.number) }
-        return compareText(x.text, y.text)
+        SeriesOrder.compare(a, b)
     }
 
     /// The ascending order for the key, ending with title and then id.
