@@ -9,9 +9,18 @@ struct LibraryView: View {
 
     var body: some View {
         @Bindable var model = model
+        // The Statistics page has no book to inspect. The inspector is closed there, and
+        // the closing is not the person's: it is as they left it on the other lists.
+        // So has the Badges page.
+        let onStatistics = model.sidebarSelection == .statistics || model.sidebarSelection == .badges
+        let inspectorIsOpen = Binding(
+            get: { inspectorShown && !onStatistics },
+            set: { if !onStatistics { inspectorShown = $0 } })
 
         NavigationSplitView {
             SidebarView()
+                // The sidebar itself stays usable on Statistics; only the search is not.
+                .environment(\.isEnabled, true)
                 // The column's own minimum is not kept when the window first shows the
                 // library after the welcome screen: the sidebar came up too narrow to
                 // read. Its content's minimum is.
@@ -20,10 +29,12 @@ struct LibraryView: View {
                 // At the head of the sidebar, as in the system's own Books: in the
                 // toolbar the field stood across the edge of the inspector.
                 .searchable(text: $model.searchText, placement: .sidebar, prompt: "Search")
+                // The Statistics page has nothing to search.
+                .disabled(onStatistics)
         } detail: {
             BooksView()
                 .frame(minWidth: 320, minHeight: 300)
-                .inspector(isPresented: $inspectorShown) {
+                .inspector(isPresented: inspectorIsOpen) {
                     InspectorView()
                         .inspectorColumnWidth(min: 240, ideal: 320, max: 420)
                 }
@@ -42,6 +53,9 @@ private struct LibraryToolbar: ToolbarContent {
     @Bindable var model: AppModel
     @Binding var inspectorShown: Bool
 
+    /// The Statistics page has no books to show as a grid or a list, to sort, or to inspect.
+    private var onStatistics: Bool { model.sidebarSelection == .statistics || model.sidebarSelection == .badges }
+
     var body: some ToolbarContent {
         ToolbarItem {
             Picker("View", selection: $model.viewMode) {
@@ -50,6 +64,7 @@ private struct LibraryToolbar: ToolbarContent {
             }
             .pickerStyle(.segmented)
             .labelStyle(.iconOnly)
+            .disabled(onStatistics)
             .help("Show books as a grid or as a list")
             .accessibilityIdentifier("toolbar.viewMode")
         }
@@ -81,6 +96,7 @@ private struct LibraryToolbar: ToolbarContent {
             } label: {
                 Label("Sort", systemImage: "arrow.up.arrow.down")
             }
+            .disabled(onStatistics)
             .help("Choose how books are sorted, and whether a series is shown as one")
             .accessibilityIdentifier("toolbar.sort")
         }
@@ -110,6 +126,7 @@ private struct LibraryToolbar: ToolbarContent {
             } label: {
                 Label("Inspector", systemImage: "sidebar.trailing")
             }
+            .disabled(onStatistics)
             .help("Show or hide the inspector")
             .accessibilityIdentifier("toolbar.inspector")
         }
@@ -235,6 +252,10 @@ private struct BooksView: View {
                 DemoBannerStrip(model: model, banner: banner)
                 Divider()
             }
+            if let notice = model.newBadges {
+                NewBadgeStrip(model: model, notice: notice)
+                Divider()
+            }
             if let message = model.calibreTrialBanner {
                 CalibreTrialStrip(model: model, message: message)
                 Divider()
@@ -255,6 +276,10 @@ private struct BooksView: View {
             }
             if let header = model.personHeader {
                 PersonHeaderStrip(model: model, header: header)
+                Divider()
+            }
+            if model.sidebarSelection == .statisticsBooks, let pick = model.statisticsPick {
+                StatisticsBackBar(title: pick.title) { model.sidebarSelection = .statistics }
                 Divider()
             }
             content
@@ -327,7 +352,35 @@ private struct BooksView: View {
             }
         case .inbox:
             InboxView()
+        case .statistics:
+            StatisticsView(stats: model.statistics)
+        case .badges:
+            BadgesView(stats: model.statistics)
         }
+    }
+}
+
+/// The bar above the books a figure of the Statistics page opened: the way back, and what the books are.
+private struct StatisticsBackBar: View {
+    let title: String
+    let back: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: back) {
+                Label("Statistics", systemImage: "chevron.left")
+            }
+            .buttonStyle(.link)
+            .accessibilityIdentifier("statistics.back")
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
+                .accessibilityIdentifier("statistics.pickTitle")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

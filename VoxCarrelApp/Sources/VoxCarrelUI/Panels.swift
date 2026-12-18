@@ -1,6 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 import VoxCarrelAppCore
+import VoxCarrelCore
 
 /// The open panels, and handing what was chosen in them to the model.
 @MainActor
@@ -123,10 +124,55 @@ enum Panels {
     /// Asks for a Kindle's clippings file or a Kobo's database, or the device itself,
     /// and opens Import Highlights on what it holds.
     static func importHighlightsFile(into model: AppModel) {
+        // A Kindle on USB that shows no disk (a Kindle Scribe, or one from 2024 on) is read
+        // straight off it; the review names it. Without one, a file or device is asked for.
+        let kindles = model.connectedUSBKindles()
+        if kindles.count == 1 {
+            Task { await model.beginHighlightsImport(fromUSBKindle: kindles[0]) }
+            return
+        }
+        if kindles.count > 1 {
+            switch whichKindle(of: kindles) {
+            case .kindle(let kindle): Task { await model.beginHighlightsImport(fromUSBKindle: kindle) }
+            case .file: importHighlightsFromPanel(into: model)
+            case .cancel: break
+            }
+            return
+        }
+        importHighlightsFromPanel(into: model)
+    }
+
+    private enum KindleChoice { case kindle(USBKindle), file, cancel }
+
+    /// With more than one Kindle on USB, asks which to read, or for a file instead.
+    private static func whichKindle(of kindles: [USBKindle]) -> KindleChoice {
+        let alert = NSAlert()
+        alert.messageText = "Which Kindle?"
+        alert.informativeText = "\(kindles.count) Kindles are connected by USB. Choose the one to read highlights from. It is only read."
+        let list = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26), pullsDown: false)
+        list.addItems(withTitles: kindles.map(\.name))
+        list.setAccessibilityIdentifier("alert.whichKindle.list")
+        alert.accessoryView = list
+        alert.addButton(withTitle: "Read")
+        alert.addButton(withTitle: "Choose a File…")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .kindle(kindles[max(0, list.indexOfSelectedItem)])
+        case .alertSecondButtonReturn: return .file
+        default: return .cancel
+        }
+    }
+
+    /// Asks for a Kindle's clippings file, a Kobo's database or Gleeman's marks, or a device
+    /// that shows as a disk.
+    private static func importHighlightsFromPanel(into model: AppModel) {
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("panel.importHighlightsFile")
         panel.title = "Import Highlights from a Kindle, Kobo or Gleeman"
-        panel.message = "Choose the device itself, a Kindle's My Clippings.txt, a Kobo's KoboReader.sqlite, or a file of marks sent from Gleeman. It is only read."
+        // A Kindle Scribe or a Kindle from 2024 on shows no disk (it speaks MTP only): it is
+        // read without this panel when it is plugged in and unlocked.
+        panel.message = "Choose the device itself, a Kindle's My Clippings.txt, a Kobo's KoboReader.sqlite, or a file of marks sent from Gleeman. It is only read.\n"
+            + "A Kindle Scribe or a Kindle from 2024 on does not show up here: plug it in and unlock it, then choose this command again, and it is read straight off the Kindle."
         panel.prompt = "Choose"
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
@@ -151,6 +197,21 @@ enum Panels {
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { await model.beginHeldList(fromFile: url) }
+    }
+
+    /// Asks for the file Goodreads or StoryGraph exports, and shows what bringing it in would change.
+    static func bringInReadingHistory(into model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("panel.readingHistory")
+        panel.title = "Reading History"
+        panel.message = ReadingHistoryText.panelMessage
+        panel.prompt = "Choose"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await model.beginReadingHistory(fromFile: url) }
     }
 
     /// Asks for a list of books saved as comma-separated text, from anywhere, and then

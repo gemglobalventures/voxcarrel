@@ -13,19 +13,19 @@ import VoxCarrelCore
     private func entry(
         _ id: Int64, _ title: String, number: String?, hidden: Bool = false, minutes: Int? = 480
     ) -> MissingEntry {
-        let edition = AudibleSeriesEdition(
-            asin: "B0ENTRY00\(id)", title: title, number: number, sort: Double(id), authors: ["Ann Author", "B. Other"],
+        let edition = SeriesEdition(
+            id: "B0ENTRY00\(id)", title: title, number: number, sort: Double(id), authors: ["Ann Author", "B. Other"],
             narrators: ["Ned Narrator"], minutes: minutes, isAbridged: false,
             releaseDate: Date(timeIntervalSince1970: 1_500_000_000))
         return MissingEntry(
-            id: id, entry: SeriesEntry(number: number, sort: Double(id), preferred: edition, asins: [edition.asin], titles: [title]),
+            id: id, entry: SeriesEntry(number: number, sort: Double(id), preferred: edition, ids: [edition.id], titles: [title]),
             isHidden: hidden)
     }
 
     private func link(store: AudibleStore = .us) -> SeriesLink {
         // The 23rd of November 2026, at noon in London.
         SeriesLink(
-            seriesName: "My Saga", audibleSeriesId: "B0SERIES01", audibleSeriesTitle: "A Saga Novel (publication order)",
+            seriesName: "My Saga", sourceSeriesId: "B0SERIES01", sourceSeriesTitle: "A Saga Novel (publication order)",
             store: store, checkedAt: Date(timeIntervalSince1970: 1_795_435_200))
     }
 

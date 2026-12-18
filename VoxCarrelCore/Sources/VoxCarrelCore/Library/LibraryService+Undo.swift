@@ -1,5 +1,16 @@
 import Foundation
 
+/// What the newest batch of the journal allows, as `undoLabel` worked it out: kept
+/// while that batch is the newest.
+struct KeptUndo {
+    /// The batch, by its id and when it was made: an id can be given again once the
+    /// batch that had it is undone.
+    var stamp: BatchStamp
+    var label: String?
+    /// The books it changed, each with the title it had before.
+    var books: [(id: Int64, titleBefore: String?)]
+}
+
 extension LibraryService {
     /// What the journal holds, as far as undo is concerned.
     enum RecordedOperation {
@@ -14,6 +25,13 @@ extension LibraryService {
     }
 
     func recordedOperation() throws -> RecordedOperation {
+        var lookedAtFiles = false
+        return try recordedOperation(lookedAtFiles: &lookedAtFiles)
+    }
+
+    /// As above. `lookedAtFiles` is set when the answer rests on the files the
+    /// catalogue records now, and not on the batch alone.
+    func recordedOperation(lookedAtFiles: inout Bool) throws -> RecordedOperation {
         guard let batch = try store.lastBatch() else { return .none }
         var snapshot: OperationSnapshot?
         if let data = batch.snapshot {
@@ -27,18 +45,19 @@ extension LibraryService {
         else { return .unusable(batch) }
         // The same goes for the files undo would write into, which an operation that
         // moved nothing (an edit of the tags, a repair of length headers) also names in full.
-        if let snapshot, try !writesOnlyToThisLibrary(snapshot) { return .unusable(batch) }
+        if let snapshot, try !writesOnlyToThisLibrary(snapshot, lookedAtFiles: &lookedAtFiles) { return .unusable(batch) }
         return .undoable(batch, snapshot)
     }
 
     /// Whether every file that undoing `snapshot` would write into (to put tags back, or
     /// a length header) belongs to this library: it is inside the library folder, or it
     /// is a file of the same book that this library records where it was found.
-    private func writesOnlyToThisLibrary(_ snapshot: OperationSnapshot) throws -> Bool {
+    private func writesOnlyToThisLibrary(_ snapshot: OperationSnapshot, lookedAtFiles: inout Bool) throws -> Bool {
         for book in snapshot.books {
             let paths = book.fileStates.map(\.pathAfter) + book.headerRepairs.map(\.pathAfter)
             let outside = paths.filter { layout.relativeComponents(of: URL(fileURLWithPath: $0)) == nil }
             guard !outside.isEmpty else { continue }
+            lookedAtFiles = true
             // Files left where they were found are recorded by their whole path.
             let known = Set(
                 (try store.files(bookId: book.bookId) + book.filesBefore).filter { $0.path.hasPrefix("/") }
@@ -53,23 +72,47 @@ extension LibraryService {
     ///
     /// Inside `BookScope.visible` a label that names a book which is hidden now says
     /// "1 book" in place of its title: "Edit 1 book".
+    ///
+    /// The window asks after every change, and a batch can hold every file of the
+    /// library: what the newest batch allows is worked out once and kept until another
+    /// batch is the newest (`keptUndo`).
     public func undoLabel() throws -> String? {
-        guard case .undoable(let batch, let snapshot) = try recordedOperation() else { return nil }
-        guard BookScope.visibleOnly else { return batch.label }
-        var label = batch.label
-        for book in snapshot?.books ?? [] {
-            guard let current = try store.book(id: book.bookId), current.isHidden else { continue }
+        guard let stamp = try store.newestBatchStamp() else { return nil }
+        let kept: KeptUndo
+        if let earlier = keptUndo, earlier.stamp == stamp {
+            kept = earlier
+        } else {
+            var lookedAtFiles = false
+            switch try recordedOperation(lookedAtFiles: &lookedAtFiles) {
+            case .undoable(let batch, let snapshot):
+                kept = KeptUndo(
+                    stamp: stamp, label: batch.label,
+                    books: (snapshot?.books ?? []).map { ($0.bookId, $0.bookBefore?.title) })
+            case .none, .unusable:
+                kept = KeptUndo(stamp: stamp, label: nil, books: [])
+            }
+            // An answer that rests on where the catalogue has files now is not kept.
+            keptUndo = lookedAtFiles ? nil : kept
+        }
+        guard let label = kept.label else { return nil }
+        guard BookScope.visibleOnly, !kept.books.isEmpty else { return label }
+        let hidden = Dictionary(
+            try store.hiddenBooks().compactMap { book in book.id.map { ($0, book) } }, uniquingKeysWith: { first, _ in first })
+        guard !hidden.isEmpty else { return label }
+        var named = label
+        for book in kept.books {
+            guard let current = hidden[book.id] else { continue }
             // The title it had when the operation was named, and the one it has now:
             // the longer first, since one may be the start of the other.
-            let titles = [book.bookBefore?.title, current.title]
+            let titles = [book.titleBefore, current.title]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
                 .sorted { $0.count > $1.count }
             for name in titles {
-                label = label.replacingOccurrences(of: name, with: "1 book")
+                named = named.replacingOccurrences(of: name, with: "1 book")
             }
         }
-        return label
+        return named
     }
 
     /// Reverses the most recent import or edit. Returns its label. (A change of folder
@@ -92,11 +135,15 @@ extension LibraryService {
     /// and every file whose tags the merge wrote is put back byte for byte.
     ///
     /// For every other operation,
-    /// only what the operation changed is restored: a book's read status and dates, and
+    /// only what the operation changed is restored: a book's read status and dates (unless
+    /// the operation was about them, as bringing in a reading history is), and
     /// its external copies (where else it is owned), stay as they are now, except that
     /// the Audible copies' item ID follows the ASIN back when undo changes it to another
     /// one (a book that goes back to having none leaves its copies their ID). A book
     /// with a file missing from disk stays (or becomes) flagged as needing attention.
+    ///
+    /// An undo of bringing in a reading history puts each book's reading state back as it
+    /// was before: its read status, dates and rating.
     ///
     /// - Throws: `LibraryError.nothingToUndo` when there is nothing recorded, or what is
     ///   recorded cannot be undone by this code (it is then forgotten);
@@ -169,11 +216,14 @@ extension LibraryService {
                     // Nor which other editions it is tied to.
                     before.workKey = current.workKey
                 }
-                // Not part of undo: where the reader is with the book.
+                // Not part of undo: where the reader is with the book, unless the
+                // operation was about that.
                 if merge == nil, let current = try store.book(id: book.bookId) {
-                    before.readStatus = current.readStatus
-                    before.dateStarted = current.dateStarted
-                    before.dateFinished = current.dateFinished
+                    if snapshot?.restoresReading != true {
+                        before.readStatus = current.readStatus
+                        before.dateStarted = current.dateStarted
+                        before.dateFinished = current.dateFinished
+                    }
                     // Nor where else the book is owned: it keeps the copies it has now.
                     // But a book that goes back to having no files must stay owned
                     // somewhere, so if it has since lost every copy it gets back the
@@ -212,6 +262,12 @@ extension LibraryService {
                 change.deletedBookIds.append(book.bookId)
             }
         }
+        // Readings the operation gave another date get back the one they had.
+        change.readingLinesPutBack = snapshot?.readingLinesBefore ?? []
+        // Books it put in Up Next leave it again.
+        change.upNextRemoved = snapshot?.upNextAdded ?? []
+        // Books it took out of Up Next go back, at the end.
+        change.upNextAdded = snapshot?.upNextRemoved ?? []
         // The entries a merge removed come back under their own ids, with their file
         // rows, their collections and their sent records; and the kept book leaves the
         // collections the merge put it in.

@@ -391,6 +391,18 @@ import VoxCarrelFixtures
 
     // MARK: Files the library already has
 
+    /// When the library's own files cannot be read to compare, the scan says so rather
+    /// than offering everything as new without a word.
+    @Test func CI_aLibraryThatCouldNotBeComparedIsSaid() throws {
+        let f = try LibraryFixture().knowsFilesAgain()
+        let first = try f.makeEPUB("Shelf/First.epub")
+        let candidate = try #require(f.service.scan([first]).candidates.first)
+        _ = try f.service.importItems([ImportItem(candidate: candidate)], options: ImportOptions(mode: .copy))
+        #expect(!f.service.scan([first]).libraryNotCompared)
+        try f.service.store.dbQueue.write { try $0.execute(sql: "ALTER TABLE bookFile RENAME COLUMN arrivedPrint TO gone") }
+        #expect(f.service.scan([first]).libraryNotCompared)
+    }
+
     @Test func CI16_aFileTheLibraryAlreadyHasIsNotOfferedAgain() throws {
         let f = try LibraryFixture().knowsFilesAgain()
         let first = try f.makeEPUB("Shelf/First.epub")

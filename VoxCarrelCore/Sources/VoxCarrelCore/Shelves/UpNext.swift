@@ -35,13 +35,7 @@ enum UpNextRules {
     /// A place in a series as a number, for putting books in order: "3" is 3, "2.5"
     /// is 2.5, "1-3" is 1. A collected volume, kept as "v2", has its place among the
     /// volumes: 2. Nil for a book with no number, which has no place.
-    static func place(_ number: String?) -> Double? {
-        guard var text = number?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
-        if let volume = ComicName.volume(in: text) { text = volume }
-        if let value = Double(text) { return value }
-        let lead = text.prefix { $0.isNumber || $0 == "." }
-        return Double(lead)
-    }
+    static func place(_ number: String?) -> Double? { SeriesOrder.place(number) }
 
     /// Whether a book is a collected volume of its series, and not an issue or a book
     /// numbered plainly. A series' volumes are read in their own order, apart from its

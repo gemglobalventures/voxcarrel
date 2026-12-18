@@ -1153,4 +1153,40 @@ final class EndingFailingFileManager: FileManager, @unchecked Sendable {
         #expect(try f.service.librarySeriesBooks(named: "Dune Chronicles").map(\.id) == [ebook])
         #expect(try f.store.books(where: .series, equals: "Dune Chronicles").map(\.id) == [ebook])
     }
+
+    @Test func aMergeKeepsTheKeptStatusWhenAsFarAlong() {
+        var stopped = Book(metadata: BookMetadata(title: "T", authors: ["A"]))
+        stopped.readStatus = .didNotFinish
+        var reading = stopped
+        reading.readStatus = .inProgress
+        #expect(LibraryService.mergedDetails(kept: stopped, others: [reading]).readStatus == .didNotFinish)
+        #expect(LibraryService.mergedDetails(kept: reading, others: [stopped]).readStatus == .inProgress)
+        var finished = stopped
+        finished.readStatus = .finished
+        #expect(LibraryService.mergedDetails(kept: stopped, others: [finished]).readStatus == .finished)
+    }
+
+    /// The folder a book belongs in is found taken however the other book's folder is
+    /// spelled in the catalogue: only books whose folder could be it are looked at, and a
+    /// name that differs only in capitals or in how an accent is written can be.
+    @Test func aFolderSpelledOtherwiseIsStillFoundTaken() throws {
+        let f = try F()
+        let (a, b, _) = try ownersCase(f)
+        var other = try book(f, b)
+        let folder = try #require(other.folderPath)
+        other.folderPath = folder.lowercased()
+        try f.store.update(other)
+        #expect(try f.service.unfiledReason(for: a) == LibraryService.folderTakenReason)
+        #expect(try f.service.bookUsingFolder(of: a)?.id == b)
+    }
+
+    /// Nor when the other book's folder is stored by a path that goes down and back up.
+    @Test func aFolderStoredByAWayRoundIsStillFoundTaken() throws {
+        let f = try F()
+        let (a, b, _) = try ownersCase(f)
+        var other = try book(f, b)
+        other.folderPath = try #require(other.folderPath) + "/Extras/.."
+        try f.store.update(other)
+        #expect(try f.service.unfiledReason(for: a) == LibraryService.folderTakenReason)
+    }
 }

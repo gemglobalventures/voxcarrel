@@ -4,6 +4,8 @@ import Foundation
 public enum MatchStrength: Equatable, Sendable {
     /// The same Audible ID.
     case audibleID
+    /// The same ISBN, a ten-digit one and its thirteen-digit form counting as the same.
+    case isbn
     /// The same first author and the same title, edition words aside.
     case sure
     /// Worth asking about, and never to be joined without asking.
@@ -153,6 +155,10 @@ extension LibraryService {
     /// - `.audibleID`: a book with the same Audible ID. The ID is the details' ASIN,
     ///   compared ignoring case and surrounding spaces with each book's own ASIN and
     ///   with the item IDs of its Audible copies.
+    /// - `.isbn`: failing that, the one book with the same ISBN, a ten-digit ISBN and its
+    ///   thirteen-digit form counting as the same (`HardcoverMatching.isbn13`). When two
+    ///   books share the ISBN none is matched this way. A book whose ASIN differs from the
+    ///   details' ASIN (both being set) is never matched this way, nor counted as sharing.
     /// - `.sure`: failing that, a book with the same first author
     ///   (`KnownNames.authorKey`) and the same title, edition words aside
     ///   (`TitleMatch.relation` is `.same`).
@@ -181,7 +187,7 @@ extension LibraryService {
     }
 
     /// The library book a set of details is, when that is sure enough to join it without
-    /// asking: `existingMatches(for:)` when its strength is `.audibleID` or `.sure`. A
+    /// asking: `existingMatches(for:)` when its strength is `.audibleID`, `.isbn` or `.sure`. A
     /// possible match is none.
     public func existingMatch(for metadata: BookMetadata) throws -> Book? {
         guard let match = try existingMatches(for: metadata), match.strength != .possible else { return nil }
@@ -257,21 +263,23 @@ extension LibraryService {
 
 /// The books of a library arranged for `LibraryService.existingMatches(for:)`, so that
 /// many sets of details can be matched against one reading of the library instead of
-/// a reading for each. It holds the books not flagged as needing attention. A book
-/// stored or changed after it was made is taken in with `update(_:)`; otherwise the
+/// a reading for each. Built from the books not flagged as needing attention. A book
+/// stored or changed after it was built is taken in with `update(_:)`; otherwise the
 /// index does not see it.
 final class LibraryMatchIndex {
-    /// A book with its first author's key and its title as compared.
+    /// Each book's title as compared, with the key of its first author.
     private struct Titled {
         var book: Book
         var author: String
         var title: TitleMatch.Parts
     }
 
+    /// Books by their ASIN and by the item IDs of their Audible copies.
     private var byAudibleId: [String: [Book]] = [:]
-    /// Books by the core of their title (`TitleMatch.Parts.core`).
+    private var byISBN: [String: [Book]] = [:]
+    /// Books by the core of their title.
     private var byCore: [String: [Titled]] = [:]
-    /// Books by the core of what stands before their subtitle (`TitleMatch.Parts.head`).
+    /// Books by the core of what stands before their subtitle.
     private var byHead: [String: [Titled]] = [:]
     /// Each book as it was taken in, by its id.
     private var held: [Int64: Book] = [:]
@@ -311,6 +319,7 @@ final class LibraryMatchIndex {
     private func add(_ book: Book) {
         if let id = book.id { held[id] = book }
         for key in Self.audibleIds(of: book) { byAudibleId[key, default: []].append(book) }
+        if let isbn = HardcoverMatching.isbn13(book.isbn) { byISBN[isbn, default: []].append(book) }
         let entry = Titled(
             book: book, author: KnownNames.authorKey(book.authors.first ?? ""), title: TitleMatch.parts(book.title))
         // A title with nothing to compare is never the same as another.
@@ -322,18 +331,35 @@ final class LibraryMatchIndex {
     private func remove(_ book: Book) {
         guard let id = book.id else { return }
         for key in Self.audibleIds(of: book) { byAudibleId[key]?.removeAll { $0.id == id } }
+        if let isbn = HardcoverMatching.isbn13(book.isbn) { byISBN[isbn]?.removeAll { $0.id == id } }
         let title = TitleMatch.parts(book.title)
         byCore[title.core]?.removeAll { $0.book.id == id }
         if let head = title.head { byHead[head]?.removeAll { $0.book.id == id } }
     }
 
-    /// As `LibraryService.existingMatches(for:)` describes. Two titles are the same
-    /// when their cores are (`TitleMatch.relation` is `.same`), and the same up to a
-    /// subtitle when what stands before one's subtitle is the other's whole title.
+    /// The books with the same first author and the same title, edition words aside: the
+    /// `.sure` matches of `match(for:)`, all of them.
+    func sameAuthorAndTitle(as metadata: BookMetadata) -> [Book] {
+        let title = TitleMatch.parts(metadata.title)
+        let author = KnownNames.authorKey(metadata.authors.first ?? "")
+        guard !title.core.isEmpty, !author.isEmpty else { return [] }
+        return (byCore[title.core] ?? []).filter { $0.author == author }.map(\.book)
+    }
+
+    /// As `LibraryService.existingMatches(for:)` describes.
     func match(for metadata: BookMetadata) -> ExistingMatch? {
         let asin = Self.key(metadata.asin)
         if !asin.isEmpty, let match = Self.earliest(byAudibleId[asin] ?? []) {
             return ExistingMatch(book: match, strength: .audibleID)
+        }
+
+        // One book only: two books sharing an ISBN are two editions, and no guess is made between them.
+        if let isbn = HardcoverMatching.isbn13(metadata.isbn) {
+            // An ASIN names one product: a book with another ASIN than the details' is another thing.
+            let sameISBN = (byISBN[isbn] ?? []).filter { book in
+                asin.isEmpty || Self.key(book.asin).isEmpty || Self.key(book.asin) == asin
+            }
+            if sameISBN.count == 1, let match = sameISBN.first { return ExistingMatch(book: match, strength: .isbn) }
         }
 
         let title = TitleMatch.parts(metadata.title)
@@ -347,6 +373,8 @@ final class LibraryMatchIndex {
         if let match = Self.earliest(sameCore.filter { $0.author == author }.map(\.book)) {
             return ExistingMatch(book: match, strength: .sure)
         }
+        // The same up to a subtitle: the details' title before its subtitle is the book's
+        // whole title, or the book's before its subtitle is the details' whole title.
         let upToSubtitle = (title.head.map { byCore[$0] ?? [] } ?? []) + (byHead[title.core] ?? [])
         return Self.earliest(upToSubtitle.filter { $0.author == author }.map(\.book))
             .map { ExistingMatch(book: $0, strength: .possible) }

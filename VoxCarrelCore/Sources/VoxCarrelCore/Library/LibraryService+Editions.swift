@@ -83,11 +83,13 @@ extension LibraryService {
     /// the same works whose folder must then say something else. Edits of books that
     /// are no edition of anything are as they were.
     func namingEditions(in edits: [BookEdit]) -> [BookEdit] {
-        guard let all = try? BookScope.$visibleOnly.withValue(false, operation: { try store.books() }) else { return edits }
+        // Only the edited books and the other editions of their works are read: a save
+        // of one book must not read the whole library.
+        guard let edited = try? store.books(ids: Set(edits.map(\.bookId))) else { return edits }
+        let keys = Set(edited.compactMap(\.workKey))
+        guard !keys.isEmpty, let all = try? store.books(ofWorks: keys) else { return edits }
         var byId: [Int64: Book] = [:]
         for book in all { if let id = book.id { byId[id] = book } }
-        let keys = Set(edits.compactMap { byId[$0.bookId]?.workKey })
-        guard !keys.isEmpty else { return edits }
         var result = edits
         for key in keys.sorted() {
             var editions = all.filter { $0.workKey == key }
@@ -116,9 +118,19 @@ extension LibraryService {
     /// edition that cannot be filed stays where it is, flagged, as any book would.
     /// Nothing here can fail the linking or unlinking that asked for it.
     func nameEditionFolders(ofWork key: String, alsoClearing loose: [Int64] = []) {
-        guard let everyBook = try? BookScope.$visibleOnly.withValue(false, operation: { try store.books() }) else { return }
-        let editions = everyBook.filter { $0.workKey == key }
-        var wanted = Self.editionSuffixes(of: editions)
+        nameEditionFolders(ofWorks: [key], alsoClearing: loose)
+    }
+
+    /// As `nameEditionFolders(ofWork:)` for several works at once. Only their editions,
+    /// and the books let loose, are read, hidden or not: never the whole library.
+    func nameEditionFolders(ofWorks keys: Set<String>, alsoClearing loose: [Int64] = []) {
+        guard !keys.isEmpty || !loose.isEmpty,
+              let editions = try? store.books(ofWorks: keys), let freed = try? store.books(ids: loose)
+        else { return }
+        let everyBook = editions + freed.filter { book in !editions.contains { $0.id == book.id } }
+        var wanted: [Int64: String?] = [:]
+        let works = Dictionary(grouping: editions, by: { $0.workKey ?? "" })
+        for editions in works.values { wanted.merge(Self.editionSuffixes(of: editions)) { _, new in new } }
         for id in loose { wanted[id] = .some(nil) }
         let edits = everyBook.compactMap { book -> BookEdit? in
             guard let id = book.id, let suffix = wanted[id], suffix != book.editionSuffix else { return nil }
@@ -151,7 +163,8 @@ extension LibraryService {
     /// for a book that stands alone. Inside `BookScope.visible`, hidden ones are left out.
     public func otherEditions(ofBook id: Int64) throws -> [Book] {
         guard let key = try store.book(id: id)?.workKey else { return [] }
-        return try store.books().filter { $0.workKey == key && $0.id != id }.sorted {
+        let visibleOnly = BookScope.visibleOnly
+        return try store.books(ofWorks: [key]).filter { $0.id != id && !(visibleOnly && $0.isHidden) }.sorted {
             let order = $0.title.localizedCaseInsensitiveCompare($1.title)
             return order == .orderedSame ? ($0.id ?? 0) < ($1.id ?? 0) : order == .orderedAscending
         }

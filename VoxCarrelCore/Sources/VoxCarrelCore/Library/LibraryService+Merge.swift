@@ -231,15 +231,8 @@ extension LibraryService {
         merged.rating = ([kept] + others).map(\.rating).max() ?? kept.rating
         merged.dateAdded = ([kept] + others).map(\.dateAdded).min() ?? kept.dateAdded
 
-        func rank(_ status: ReadStatus) -> Int {
-            switch status {
-            case .unread: 0
-            case .inProgress: 1
-            case .finished: 2
-            }
-        }
-        if let furthest = others.max(by: { rank($0.readStatus) < rank($1.readStatus) }),
-           rank(furthest.readStatus) > rank(kept.readStatus),
+        if let furthest = others.max(by: { $0.readStatus.rank < $1.readStatus.rank }),
+           furthest.readStatus.rank > kept.readStatus.rank,
            // Of several as far along, the first chosen.
            let source = others.first(where: { $0.readStatus == furthest.readStatus }) {
             merged.readStatus = source.readStatus
@@ -717,7 +710,7 @@ extension LibraryService {
                   titleSuffix: book.editionSuffix),
               let key = folderKey(folder)
         else { return nil }
-        let owners = try folderOwners()
+        let owners = try folderOwners(near: key, including: bookId)
         // A comic is never one book with another: not with a book, nor with another issue.
         guard !owners.isComic(bookId), owners.folder(of: bookId) != key,
               let other = owners.users(of: key, otherThan: bookId).first(where: { !owners.isComic($0) })

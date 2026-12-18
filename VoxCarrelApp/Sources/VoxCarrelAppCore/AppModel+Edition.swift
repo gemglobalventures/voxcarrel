@@ -225,7 +225,7 @@ extension AppModel {
     /// (Not its ASIN or ISBN: those find the one edition, and the others are wanted too.)
     static func editionQuery(for book: Book) -> LookupQuery {
         LookupQuery(
-            title: book.title.trimmed, author: book.authors.lazy.compactMap(\.trimmedOrNil).first ?? "",
+            title: LookupQuery.searchTitle(book.title), author: book.authors.lazy.compactMap(\.trimmedOrNil).first ?? "",
             narrator: book.narrators.lazy.compactMap(\.trimmedOrNil).first { !EditionMatch.isFullCast($0) },
             wantsAudioEditions: true)
     }

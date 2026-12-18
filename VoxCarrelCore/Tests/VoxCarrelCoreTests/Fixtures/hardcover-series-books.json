@@ -1,0 +1,422 @@
+{
+ "data": {
+  "book_series": [
+   {
+    "position": 1,
+    "details": "1",
+    "book": {
+     "id": 431448,
+     "title": "Slow Horses",
+     "slug": "slow-horses",
+     "users_count": 1200,
+     "release_date": "2010-06-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781641292979",
+      "isbn_10": "1641292970"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781569479018",
+      "isbn_10": "1569479011"
+     },
+     "default_audio_edition": {
+      "isbn_13": "9781445005164",
+      "asin": null
+     }
+    }
+   },
+   {
+    "position": 2,
+    "details": "2",
+    "book": {
+     "id": 510379,
+     "title": "Dead Lions",
+     "slug": "dead-lions",
+     "users_count": 517,
+     "release_date": "2013-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781624605093",
+      "isbn_10": "147364111X"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781473621947",
+      "isbn_10": "1473621941"
+     },
+     "default_audio_edition": {
+      "isbn_13": "9781705072509",
+      "asin": "B09XN7T3FP"
+     }
+    }
+   },
+   {
+    "position": 2.5,
+    "details": "2.5",
+    "book": {
+     "id": 510378,
+     "title": "The List",
+     "slug": "the-list-2015",
+     "users_count": 171,
+     "release_date": "2015-01-27",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781616957452",
+      "isbn_10": "161695745X"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781616956417",
+      "isbn_10": "1616956410"
+     },
+     "default_audio_edition": {
+      "isbn_13": null,
+      "asin": "1980046646"
+     }
+    }
+   },
+   {
+    "position": 3,
+    "details": "3",
+    "book": {
+     "id": 510374,
+     "title": "Real Tigers",
+     "slug": "real-tigers",
+     "users_count": 397,
+     "release_date": "2016-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Gerard Doyle"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781616957988",
+      "isbn_10": "1616957980"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781473621237",
+      "isbn_10": "1473621232"
+     },
+     "default_audio_edition": {
+      "isbn_13": "9781616956127",
+      "asin": "B01AV4MD3Q"
+     }
+    }
+   },
+   {
+    "position": 4,
+    "details": "4",
+    "book": {
+     "id": 510424,
+     "title": "Spook Street",
+     "slug": "spook-street",
+     "users_count": 359,
+     "release_date": "2017-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781473621299",
+      "isbn_10": "1473621291"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781616956486",
+      "isbn_10": "1616956488"
+     },
+     "default_audio_edition": {
+      "isbn_13": "9781501942372",
+      "asin": null
+     }
+    }
+   },
+   {
+    "position": 5,
+    "details": "5",
+    "book": {
+     "id": 1746100,
+     "title": "London Rules",
+     "slug": "london-rules",
+     "users_count": 323,
+     "release_date": "2018-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781473657380",
+      "isbn_10": "1473657385"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781616959623",
+      "isbn_10": "1616959622"
+     },
+     "default_audio_edition": {
+      "isbn_13": null,
+      "asin": null
+     }
+    }
+   },
+   {
+    "position": 5,
+    "details": "5",
+    "book": {
+     "id": 3174813,
+     "title": "London Rules",
+     "slug": "london-rules-2018",
+     "users_count": 1,
+     "release_date": "2018-02-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781399803083",
+      "isbn_10": "1399803085"
+     },
+     "default_ebook_edition": null,
+     "default_audio_edition": null
+    }
+   },
+   {
+    "position": 5.5,
+    "details": "5.5",
+    "book": {
+     "id": 1082742,
+     "title": "The Marylebone Drop",
+     "slug": "the-marylebone-drop",
+     "users_count": 136,
+     "release_date": "2011-11-28",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781641290135",
+      "isbn_10": "1641290137"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781641290142",
+      "isbn_10": "1641290145"
+     },
+     "default_audio_edition": null
+    }
+   },
+   {
+    "position": 6,
+    "details": "6",
+    "book": {
+     "id": 510421,
+     "title": "Joe Country",
+     "slug": "joe-country",
+     "users_count": 296,
+     "release_date": "2019-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781641290555",
+      "isbn_10": "1641290552"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781641290562",
+      "isbn_10": "1641290560"
+     },
+     "default_audio_edition": null
+    }
+   },
+   {
+    "position": 6.5,
+    "details": "6.5",
+    "book": {
+     "id": 510420,
+     "title": "The Catch",
+     "slug": "the-catch-a-novella-2020",
+     "users_count": 129,
+     "release_date": "2020-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781529331707",
+      "isbn_10": "1529331706"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781529331691",
+      "isbn_10": "1529331692"
+     },
+     "default_audio_edition": null
+    }
+   },
+   {
+    "position": 7,
+    "details": "7",
+    "book": {
+     "id": 510419,
+     "title": "Slough House",
+     "slug": "slough-house",
+     "users_count": 286,
+     "release_date": "2021-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781529378665",
+      "isbn_10": "1529378664"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781641292375",
+      "isbn_10": "1641292377"
+     },
+     "default_audio_edition": null
+    }
+   },
+   {
+    "position": 8,
+    "details": "8",
+    "book": {
+     "id": 510418,
+     "title": "Bad Actors",
+     "slug": "bad-actors",
+     "users_count": 261,
+     "release_date": "2022-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781641293372",
+      "isbn_10": "1641293373"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781529378733",
+      "isbn_10": "1529378737"
+     },
+     "default_audio_edition": null
+    }
+   },
+   {
+    "position": 8.5,
+    "details": "8.5",
+    "book": {
+     "id": 1079073,
+     "title": "Standing by the Wall: A Slough House Interlude",
+     "slug": "standing-by-the-wall-a-slough-house-interlude",
+     "users_count": 49,
+     "release_date": "2022-01-01",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781399807081",
+      "isbn_10": "1399807080"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781399807821",
+      "isbn_10": "139980782X"
+     },
+     "default_audio_edition": null
+    }
+   },
+   {
+    "position": 9,
+    "details": "9",
+    "book": {
+     "id": 1822757,
+     "title": "Clown Town",
+     "slug": "clown-town",
+     "users_count": 178,
+     "release_date": "2025-09-09",
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mick Herron"
+       }
+      }
+     ],
+     "default_physical_edition": {
+      "isbn_13": "9781641297264",
+      "isbn_10": "1641297263"
+     },
+     "default_ebook_edition": {
+      "isbn_13": "9781641297271",
+      "isbn_10": "1641297271"
+     },
+     "default_audio_edition": {
+      "isbn_13": null,
+      "asin": "B0DXKWNLC6"
+     }
+    }
+   }
+  ]
+ }
+}

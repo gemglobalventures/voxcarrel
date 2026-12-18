@@ -1,40 +1,105 @@
 import Foundation
 
-/// Whose list of a series the library holds.
+/// Whose list of a series the library holds. In the order they are asked.
 public enum SeriesSource: String, Codable, Sendable, CaseIterable {
-    case audible, wikidata
+    case audible, hardcover, wikidata
 
     public var title: String {
         switch self {
         case .audible: "Audible"
+        case .hardcover: "Hardcover"
         case .wikidata: "Wikidata"
         }
     }
 }
 
-/// A series of the library tied to the series a source lists it as. The names say
-/// Audible, which was the only source once: for a list from another source they hold
-/// that source's id and title for the series, and `store` says nothing.
+/// How a series' list came to be its list.
+public enum SeriesLinkOrigin: String, Codable, Sendable {
+    /// From the first source that could be asked.
+    case first
+    /// From a source the owner chose by hand.
+    case chosen
+    /// From a later source, an earlier one having been passed over.
+    case fallback
+}
+
+/// Why a source was passed over when a series was checked.
+public enum SeriesPassReason: String, Codable, Sendable {
+    case notReached, refused, unreadable, noSeries, emptyList, noMatch, needsLinking
+}
+
+/// A source that was passed over, and why.
+public struct SeriesPass: Equatable, Sendable {
+    public var source: SeriesSource
+    public var reason: SeriesPassReason
+
+    public init(source: SeriesSource, reason: SeriesPassReason) {
+        self.source = source
+        self.reason = reason
+    }
+
+    /// As a link stores it: "audible:notReached".
+    var stored: String { source.rawValue + ":" + reason.rawValue }
+
+    /// Nil for anything `stored` did not write.
+    init?(stored: String?) {
+        guard let parts = stored?.split(separator: ":", omittingEmptySubsequences: false), parts.count == 2,
+              let source = SeriesSource(rawValue: String(parts[0])), let reason = SeriesPassReason(rawValue: String(parts[1]))
+        else { return nil }
+        self.init(source: source, reason: reason)
+    }
+}
+
+/// A source's list of a series: every edition of every book of it, in the source's order.
+public struct SeriesList: Equatable, Sendable {
+    public var source: SeriesSource
+    /// The source's own id and title for the series.
+    public var id: String
+    public var title: String
+    /// The Audible store an Audible list is from; nil for any other source.
+    public var store: AudibleStore?
+    public var editions: [SeriesEdition]
+    /// Whether editions with the same number are one book, as Audible's are.
+    public var folds: Bool
+
+    public init(source: SeriesSource, id: String, title: String, store: AudibleStore?, editions: [SeriesEdition], folds: Bool) {
+        self.source = source
+        self.id = id
+        self.title = title
+        self.store = store
+        self.editions = editions
+        self.folds = folds
+    }
+}
+
+/// A series of the library tied to the series a source lists it as.
 public struct SeriesLink: Equatable, Sendable {
     /// Whose list it is.
     public var source: SeriesSource
     /// The library's own name for the series.
     public var seriesName: String
-    public var audibleSeriesId: String
-    public var audibleSeriesTitle: String
-    public var store: AudibleStore
+    /// The source's own id and title for the series.
+    public var sourceSeriesId: String
+    public var sourceSeriesTitle: String
+    /// The Audible store an Audible list is from; nil for any other source.
+    public var store: AudibleStore?
     public var checkedAt: Date
+    public var origin: SeriesLinkOrigin
+    /// For a fallback: the source that was passed over, and why.
+    public var fellFrom: SeriesPass?
 
     public init(
-        seriesName: String, audibleSeriesId: String, audibleSeriesTitle: String, store: AudibleStore, checkedAt: Date,
-        source: SeriesSource = .audible
+        seriesName: String, sourceSeriesId: String, sourceSeriesTitle: String, store: AudibleStore?, checkedAt: Date,
+        source: SeriesSource = .audible, origin: SeriesLinkOrigin = .first, fellFrom: SeriesPass? = nil
     ) {
         self.source = source
         self.seriesName = seriesName
-        self.audibleSeriesId = audibleSeriesId
-        self.audibleSeriesTitle = audibleSeriesTitle
+        self.sourceSeriesId = sourceSeriesId
+        self.sourceSeriesTitle = sourceSeriesTitle
         self.store = store
         self.checkedAt = checkedAt
+        self.origin = origin
+        self.fellFrom = origin == .fallback ? fellFrom : nil
     }
 }
 
@@ -89,22 +154,43 @@ public enum SeriesListError: Error, Equatable, Sendable {
     case entryNotFound(Int64)
 }
 
+extension SeriesList {
+    /// Audible's list of a series, as any source's.
+    public init(_ list: AudibleSeriesList) {
+        self.init(
+            source: .audible, id: list.ref.id, title: list.ref.title, store: list.ref.store, editions: list.editions,
+            folds: true)
+    }
+}
+
 extension LibraryService {
     /// Every book of a series, with files or without, by id: each with its own ASIN and
     /// the item IDs of its Audible copies.
     ///
-    /// A series is what the sidebar lists as one: the books whose series is exactly
-    /// `name`. A blank name is no series.
+    /// A series is what the sidebar lists as one: the books whose series is `name`
+    /// however it is spelled (`SeriesName.key`). A blank name is no series.
     public func librarySeriesBooks(named name: String) throws -> [LibrarySeriesBook] {
+        try librarySeriesBooks(named: name, in: nil)
+    }
+
+    /// As above, from `reading` when one is given: one reading of the library serves
+    /// every series a run of checks asks about.
+    func librarySeriesBooks(named name: String, in reading: SeriesReading?) throws -> [LibrarySeriesBook] {
         guard !name.isBlank else { return [] }
-        let books = try store.books(where: .series, equals: name).compactMap { book -> LibrarySeriesBook? in
+        let found = try reading?.books(ofSeries: name) ?? store.books(where: .series, equals: name)
+        let books = found.compactMap { book -> LibrarySeriesBook? in
             guard let id = book.id else { return nil }
-            var seen: Set<String> = []
-            let own = [book.asin] + book.externalCopies.filter { $0.kind == .audible }.map(\.itemId)
-            let asins = own.compactMap { $0?.nonBlank }.filter { seen.insert(SeriesMatch.tidyASIN($0)).inserted }
-            return LibrarySeriesBook(id: id, title: book.title, number: book.seriesNumber?.nonBlank, asins: asins)
+            return Self.seriesBook(book, id: id)
         }
         return books.sorted { $0.id < $1.id }
+    }
+
+    static func seriesBook(_ book: Book, id: Int64) -> LibrarySeriesBook {
+        var seen: Set<String> = []
+        let own = [book.asin] + book.externalCopies.filter { $0.kind == .audible }.map(\.itemId)
+        let asins = own.compactMap { $0?.nonBlank }.filter { seen.insert(SeriesMatch.tidyASIN($0)).inserted }
+        return LibrarySeriesBook(
+            id: id, title: book.title, number: book.seriesNumber?.nonBlank, asins: asins, isbn: book.isbn?.nonBlank)
     }
 
     /// Stores Audible's list of a series, folded to one entry for each number and
@@ -122,23 +208,50 @@ extension LibraryService {
     ///   what a store that does not know the series answers: it never replaces what is
     ///   stored. `SeriesListError.noBooks` when no book is in the series. Nothing has
     ///   changed then.
+    public func saveSeriesList(_ list: AudibleSeriesList, forSeries name: String, now: Date) throws {
+        try saveSeriesList(SeriesList(list), forSeries: name, now: now, origin: .first, fellFrom: nil)
+    }
+
+    /// Stores a source's list of a series, as Audible's is stored, with how it came to
+    /// be the series' list. What was passed over is kept only for a fallback.
+    ///
+    /// Hardcover's list is stored with "hardcover" for a store, which is no Audible
+    /// store: a version of the app that does not know Hardcover reads the series as not
+    /// checked, and offers nothing that takes its ids for Audible's.
     public func saveSeriesList(
-        _ list: AudibleSeriesList, forSeries name: String, now: Date, source: SeriesSource = .audible
+        _ list: SeriesList, forSeries name: String, now: Date, origin: SeriesLinkOrigin, fellFrom: SeriesPass?
     ) throws {
+        // Under the spelling the books have, so 1.0.x, which matches exactly, keeps it.
+        let stored = (try store.commonestSpelling(ofSeries: name)) ?? name
         let books = try librarySeriesBooks(named: name)
-        let entries = SeriesMatch.entries(from: list.editions, preferring: Set(books.flatMap(\.asins)))
+        let entries = SeriesMatch.entries(from: list.editions, preferring: Set(books.flatMap(\.asins)), folding: list.folds)
         guard !entries.isEmpty else { throw SeriesListError.emptyList }
         guard !books.isEmpty else { throw SeriesListError.noBooks }
 
+        // Wikidata's lists have always been stored under the first Audible store, which
+        // versions that know Wikidata expect; a source they do not know is not.
+        let storeName: String = switch list.source {
+        case .audible: (list.store ?? .us).rawValue
+        case .wikidata: AudibleStore.us.rawValue
+        case .hardcover: list.source.rawValue
+        }
         let link = SeriesLinkRecord(
-            id: nil, seriesKey: name, seriesName: name, audibleSeriesId: list.ref.id,
-            audibleSeriesTitle: list.ref.title, store: list.ref.store.rawValue, checkedAt: now, source: source.rawValue)
+            id: nil, seriesKey: stored, seriesName: stored, audibleSeriesId: list.id,
+            audibleSeriesTitle: list.title, store: storeName, checkedAt: now, source: list.source.rawValue,
+            origin: origin.rawValue, fellFrom: origin == .fallback ? fellFrom?.stored : nil)
+        let idsNow = Set(entries.flatMap(\.ids).map(SeriesMatch.tidyASIN))
         try store.replaceSeriesList(link: link, entries: entries.map(SeriesEntryRecord.init)) { was, before, now in
             let sameSeries = was.store == link.store && was.source == link.source
                 && SeriesMatch.tidyASIN(was.audibleSeriesId) == SeriesMatch.tidyASIN(link.audibleSeriesId)
-            if sameSeries, SeriesMatch.sameNumber(before.number, now.number) { return true }
+            // A number tells one entry from another only in a list that folds editions
+            // into one entry a number: in any other, two books may share one.
+            if sameSeries, list.folds, SeriesMatch.sameNumber(before.number, now.number) { return true }
             guard let was = before.asins.first, let isNow = now.asins.first else { return false }
-            return SeriesMatch.tidyASIN(was) == SeriesMatch.tidyASIN(isNow)
+            if SeriesMatch.tidyASIN(was) == SeriesMatch.tidyASIN(isNow) { return true }
+            // Hardcover's list has one work at a place, and may come to know the work
+            // by another copy of it: the place then says which it was.
+            return sameSeries && list.source == .hardcover && !idsNow.contains(SeriesMatch.tidyASIN(was))
+                && before.number != nil && SeriesMatch.sameNumber(before.number, now.number)
         }
     }
 
@@ -147,14 +260,7 @@ extension LibraryService {
     /// it, and is matched to the library's books by its title, there being no Audible
     /// ID to go by. A book Wikidata gives no number comes after those it numbers.
     public func saveSeriesList(_ series: WikidataSeries, forSeries name: String, now: Date) throws {
-        let editions = series.books.enumerated().map { index, book in
-            AudibleSeriesEdition(
-                asin: book.id, title: book.title, number: book.number,
-                sort: book.number.flatMap(SeriesNumber.value) ?? Double(1_000_000 + index), authors: book.authors,
-                narrators: [], minutes: nil, isAbridged: nil, releaseDate: nil)
-        }
-        let ref = AudibleSeriesRef(id: series.id, title: series.title, number: nil, store: .us)
-        try saveSeriesList(AudibleSeriesList(ref: ref, editions: editions), forSeries: name, now: now, source: .wikidata)
+        try saveSeriesList(SeriesList(series), forSeries: name, now: now, origin: .first, fellFrom: nil)
     }
 
     /// How much of a series the library has, by the list stored for it and the
@@ -183,9 +289,10 @@ extension LibraryService {
     /// seen (all of them hidden) is left out, so that its name is not given away.
     public func missingFromSeries() throws -> [(entry: MissingEntry, link: SeriesLink)] {
         var all: [(entry: MissingEntry, link: SeriesLink)] = []
+        let reading = SeriesReading(store: store, wholeLibrary: true)
         for key in try store.seriesListKeys() {
-            guard !(try librarySeriesBooks(named: key)).isEmpty,
-                  let completeness = try seriesCompleteness(forSeries: key)
+            guard !(try librarySeriesBooks(named: key, in: reading)).isEmpty,
+                  let completeness = try seriesCompleteness(forSeries: key, in: reading)
             else { continue }
             for entry in completeness.missing where !entry.isHidden { all.append((entry, completeness.link)) }
         }
@@ -193,19 +300,27 @@ extension LibraryService {
     }
 
     public func seriesCompleteness(forSeries name: String) throws -> SeriesCompleteness? {
-        guard let stored = try store.seriesList(key: name),
-              let audibleStore = AudibleStore(rawValue: stored.link.store)
-        else { return nil }
-        let link = SeriesLink(
-            seriesName: stored.link.seriesName, audibleSeriesId: stored.link.audibleSeriesId,
-            audibleSeriesTitle: stored.link.audibleSeriesTitle, store: audibleStore, checkedAt: stored.link.checkedAt,
-            source: SeriesSource(rawValue: stored.link.source) ?? .audible)
+        try seriesCompleteness(forSeries: name, in: SeriesReading(store: store, wholeLibrary: false))
+    }
 
-        let books = try librarySeriesBooks(named: name)
+    /// As above, reading the library through `reading`, which a run of checks shares.
+    func seriesCompleteness(forSeries name: String, in reading: SeriesReading) throws -> SeriesCompleteness? {
+        guard let stored = try store.seriesList(key: name) else { return nil }
+        let source = SeriesSource(rawValue: stored.link.source) ?? .audible
+        // An Audible list is of one store, and is nothing without it.
+        let audibleStore = AudibleStore(rawValue: stored.link.store)
+        if source == .audible, audibleStore == nil { return nil }
+        let link = SeriesLink(
+            seriesName: stored.link.seriesName, sourceSeriesId: stored.link.audibleSeriesId,
+            sourceSeriesTitle: stored.link.audibleSeriesTitle, store: source == .audible ? audibleStore : nil,
+            checkedAt: stored.link.checkedAt, source: source, origin: SeriesLinkOrigin(rawValue: stored.link.origin) ?? .first,
+            fellFrom: SeriesPass(stored: stored.link.fellFrom))
+
+        let books = try librarySeriesBooks(named: name, in: reading)
         let result = SeriesMatch.match(stored.entries.map(\.entry), with: books)
 
         /// Which row an entry came from: no two rows hold the same editions.
-        func key(_ entry: SeriesEntry) -> [String] { entry.asins.map(SeriesMatch.tidyASIN) }
+        func key(_ entry: SeriesEntry) -> [String] { entry.ids.map(SeriesMatch.tidyASIN) }
         let rows = Dictionary(stored.entries.map { (key($0.entry), $0) }, uniquingKeysWith: { first, _ in first })
         // Owned by a book filed elsewhere. The library's ASINs are read once, and only
         // when there is an entry to look for.
@@ -215,21 +330,21 @@ extension LibraryService {
         // entry that a hidden book is must not then be listed as missing, which would
         // name the book: it is left out altogether, neither owned nor missing.
         if BookScope.visibleOnly, !unmatched.isEmpty {
-            let everyBook = try BookScope.$visibleOnly.withValue(false) {
-                (ofSeries: try librarySeriesBooks(named: name), hiddenASINs: try libraryASINs(hiddenOnly: true))
+            let hiddenOfSeries = try reading.hiddenBooks(ofSeries: name).compactMap { book -> LibrarySeriesBook? in
+                guard let id = book.id else { return nil }
+                return Self.seriesBook(book, id: id)
             }
-            let shown = Set(books.map(\.id))
-            let hiddenOfSeries = everyBook.ofSeries.filter { !shown.contains($0.id) }
+            let hiddenASINs = try reading.hiddenASINs()
             let theirs = Set(SeriesMatch.match(unmatched, with: hiddenOfSeries).owned.map { key($0.entry) })
             unmatched.removeAll { entry in
                 theirs.contains(key(entry))
-                    || entry.asins.contains { everyBook.hiddenASINs.contains(SeriesMatch.tidyASIN($0)) }
+                    || entry.ids.contains { hiddenASINs.contains(SeriesMatch.tidyASIN($0)) }
             }
         }
         if !unmatched.isEmpty {
-            let held = try libraryASINs()
+            let held = try reading.heldASINs()
             let (elsewhere, rest) = unmatched.reduce(into: ([SeriesEntry](), [SeriesEntry]())) { parts, entry in
-                if entry.asins.contains(where: { held.contains(SeriesMatch.tidyASIN($0)) }) {
+                if entry.ids.contains(where: { held.contains(SeriesMatch.tidyASIN($0)) }) {
                     parts.0.append(entry)
                 } else {
                     parts.1.append(entry)
@@ -245,34 +360,23 @@ extension LibraryService {
         // that is hidden is neither owned nor missing here, as above.
         if !unmatched.isEmpty {
             var authors: Set<String> = []
-            for book in try store.books(where: .series, equals: name) {
+            for book in try reading.books(ofSeries: name) {
                 if let first = book.authors.first, !KnownNames.authorKey(first).isEmpty { authors.insert(KnownNames.authorKey(first)) }
             }
-            func titles(of books: [Book]) -> Set<[String]> {
-                var found: Set<[String]> = []
-                for book in books {
-                    guard (book.series ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          let first = book.authors.first, authors.contains(KnownNames.authorKey(first))
-                    else { continue }
-                    let title = LookupText.comparable(book.title)
-                    if !title.isEmpty { found.insert(title) }
-                }
-                return found
-            }
             if !authors.isEmpty {
-                let shownTitles = titles(of: try store.books())
-                let hiddenTitles: Set<[String]> = BookScope.visibleOnly ? titles(of: try store.hiddenBooks()) : []
+                let shownTitles = try reading.unseriedTitles(by: authors, hidden: false)
+                let hiddenTitles: Set<[String]> = BookScope.visibleOnly ? try reading.unseriedTitles(by: authors, hidden: true) : []
                 func has(_ entry: SeriesEntry, in set: Set<[String]>) -> Bool {
-                    entry.titles.contains { (title: String) -> Bool in set.contains(LookupText.comparable(title)) }
+                    entry.titles.contains { (title: String) -> Bool in set.contains(TitleMatch.words(title)) }
                 }
                 ownedEntries += unmatched.filter { has($0, in: shownTitles) }
                 unmatched.removeAll { has($0, in: shownTitles) || has($0, in: hiddenTitles) }
             }
         }
         // The same book again, under the title of one the library has.
-        let ownedTitles = Set(ownedEntries.flatMap { $0.titles.map { LookupText.comparable($0) } })
+        let ownedTitles = Set(ownedEntries.flatMap { $0.titles.map { TitleMatch.words($0) } })
         let missing = unmatched.compactMap { entry -> MissingEntry? in
-            let title = LookupText.comparable(entry.preferred.title)
+            let title = TitleMatch.words(entry.preferred.title)
             if !title.isEmpty, ownedTitles.contains(title) { return nil }
             guard let row = rows[key(entry)], let id = row.id else { return nil }
             return MissingEntry(id: id, entry: entry, isHidden: row.isHidden)
@@ -283,13 +387,13 @@ extension LibraryService {
             differences[owned.bookId] = owned.entry.number
         }
 
-        let takenASINs = Set(result.owned.flatMap { $0.entry.asins.map(SeriesMatch.tidyASIN) })
-        let takenTitles = Set(result.owned.flatMap { $0.entry.titles.map { LookupText.comparable($0) } })
+        let takenASINs = Set(result.owned.flatMap { $0.entry.ids.map(SeriesMatch.tidyASIN) })
+        let takenTitles = Set(result.owned.flatMap { $0.entry.titles.map { TitleMatch.words($0) } })
         let byId = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let notInList = result.notInList.filter { id in
             guard let book = byId[id] else { return true }
             if book.asins.contains(where: { takenASINs.contains(SeriesMatch.tidyASIN($0)) }) { return false }
-            let title = LookupText.comparable(book.title)
+            let title = TitleMatch.words(book.title)
             return title.isEmpty || !takenTitles.contains(title)
         }
 
@@ -297,18 +401,6 @@ extension LibraryService {
             link: link, ownedCount: ownedEntries.count,
             totalCount: ownedEntries.count + missing.filter { !$0.isHidden }.count,
             missing: missing, numberDifferences: differences, notInList: notInList)
-    }
-
-    /// Every ASIN the library holds: each book's own, and the item IDs of its Audible
-    /// copies, tidied for comparing. One read of the catalogue.
-    /// - Parameter hiddenOnly: Only those of the hidden books.
-    private func libraryASINs(hiddenOnly: Bool = false) throws -> Set<String> {
-        var held: Set<String> = []
-        for book in try hiddenOnly ? store.hiddenBooks() : store.books() {
-            let own = [book.asin] + book.externalCopies.filter { $0.kind == .audible }.map(\.itemId)
-            for asin in own.compactMap({ $0?.nonBlank }) { held.insert(SeriesMatch.tidyASIN(asin)) }
-        }
-        return held
     }
 
     /// Hides an entry of a stored list, or shows it again. Nothing else changes.

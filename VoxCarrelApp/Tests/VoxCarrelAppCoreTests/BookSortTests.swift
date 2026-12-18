@@ -218,6 +218,15 @@ import VoxCarrelCore
         #expect(ids(BookSort(key: .status, ascending: false), rows) == [1, 3, 2, 4])
     }
 
+    @Test func didNotFinishSortsBetweenInProgressAndFinished() {
+        let rows = [
+            row(1, "F", status: .finished), row(2, "D", status: .didNotFinish), row(3, "P", status: .inProgress),
+            row(4, "U", status: .unread),
+        ]
+        #expect(ids(BookSort(key: .status), rows) == [4, 3, 2, 1])
+        #expect(rows.sorted { $0.statusSortKey < $1.statusSortKey }.map(\.id) == [4, 3, 2, 1])
+    }
+
     // MARK: G3 The list's column headers
 
     /// G3: every key has a column, and a click on its header comes back as that key.

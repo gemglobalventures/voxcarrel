@@ -15,7 +15,7 @@ struct SettingsView: View {
         width + CGFloat(max(0, tabs - tabsThatFit)) * 72
     }
     /// The app's own tabs, before any that are added to it.
-    static let ownTabs = 7
+    static let ownTabs = 8
 
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -53,6 +53,12 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.tab.accounts")
                 }
                 .tag("accounts")
+            PatronsSettings()
+                .tabItem {
+                    Label("People", systemImage: "person.2")
+                        .accessibilityIdentifier("settings.tab.people")
+                }
+                .tag("people")
             LookupSettings()
                 .tabItem {
                     Label("Lookup", systemImage: "magnifyingglass")
@@ -484,6 +490,11 @@ private struct HardcoverAccountSettings: View {
                 }
                 Toggle(HardcoverSyncText.privateTitle, isOn: $model.hardcoverAddsPrivately)
                     .accessibilityIdentifier("settings.hardcover.private")
+                Text(HardcoverText.seriesNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.hardcover.series")
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(model.hardcoverIsConnecting ? HardcoverText.waiting : HardcoverText.explanation)

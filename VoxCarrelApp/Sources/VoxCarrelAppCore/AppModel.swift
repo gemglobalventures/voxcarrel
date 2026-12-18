@@ -76,6 +76,8 @@ public final class AppModel {
     @ObservationIgnored let opener: FileOpener
     /// The acknowledgements this copy of the app carries; nil when it carries none. A test gives its own.
     @ObservationIgnored public var acknowledgementsFile: URL? = Acknowledgements.file()
+    /// Where Import Highlights looks for a Kindle on USB that shows no disk; a made-up one in tests.
+    @ObservationIgnored public var usbKindles: any USBKindleReading = USBKindleReader()
     @ObservationIgnored let defaults: UserDefaults
     /// What has been added to the app by a package that adds features; empty when the
     /// app was started by itself.
@@ -87,7 +89,12 @@ public final class AppModel {
     @ObservationIgnored var trashItem: (@Sendable (URL) throws -> Void)?
     /// Nil until a library is open.
     @ObservationIgnored var worker: LibraryWorker? {
-        didSet { isLibraryOpen = worker != nil }
+        didSet {
+            isLibraryOpen = worker != nil
+            if oldValue?.libraryRoot != worker?.libraryRoot || (oldValue == nil) != (worker == nil) {
+                for told in extensions.onLibraryRootChange { told(worker?.libraryRoot) }
+            }
+        }
     }
 
     /// - Parameters:
@@ -352,6 +359,11 @@ public final class AppModel {
         mergeSession = nil
         // The genres, and anything open about them, were those of the library shown before.
         closeGenreSheets()
+        // The Statistics page was of the library shown before.
+        statisticsPick = nil
+        statistics.reset()
+        libraryCard?.close()
+        libraryCard = nil
         worker = nil
         libraryIsAway = false
         catalogueIsOnMac = false
@@ -362,6 +374,8 @@ public final class AppModel {
         closeInbox()
         openFailure = nil
         sidebar = SidebarData(counts: [:], browse: [:], collections: [])
+        patrons = []
+        patronNames = [:]
         rows = []
         rowsLoaded = false
         shownSeries = nil
@@ -553,7 +567,18 @@ public final class AppModel {
     /// behind its list (`openLibrary`): the status bar says so.
     public internal(set) var isCheckingLibrary = false
 
+    /// The books a figure of the Statistics page opened, while `.statisticsBooks` is shown;
+    /// nil whenever anything else is.
+    public internal(set) var statisticsPick: StatisticsPick?
+
+    /// The Statistics page's figures. Made when first asked for.
+    @ObservationIgnored public private(set) lazy var statistics = StatisticsModel(model: self)
+
     public internal(set) var sidebar = SidebarData(counts: [:], browse: [:], collections: [])
+    /// The people of the open library who are not removed, the owner first.
+    public internal(set) var patrons: [Patron] = []
+    /// Every person the library has had, removed ones too: for a name beside an old reading.
+    public internal(set) var patronNames: [Int64: String] = [:]
 
     /// Setting it reloads `rows`.
     public var sidebarSelection: SidebarItem {
@@ -562,6 +587,9 @@ public final class AppModel {
             guard newValue != storedSidebarSelection else { return }
             // The Hidden list is there to be chosen only while hidden books are shown.
             if newValue == .hidden, !showsHiddenBooks { return }
+            // The books of a figure are shown only while there are some to show.
+            let newValue = newValue == .statisticsBooks && statisticsPick == nil ? .statistics : newValue
+            guard newValue != storedSidebarSelection else { return }
             storedSidebarSelection = newValue
             // GS19: chosen by the owner, not by going back from a series.
             if !isGoingBack { forgetSeriesReturn() }
@@ -791,7 +819,7 @@ public final class AppModel {
     @ObservationIgnored private var rowsGeneration = 0
     @ObservationIgnored var inspectorGeneration = 0
 
-    private func browseChanged() {
+    func browseChanged() {
         latestReload = spawn { await self.reloadRows() }
     }
 
@@ -808,7 +836,8 @@ public final class AppModel {
         let generation = rowsGeneration
         do {
             // WF24: the inbox has no book rows, and the library is not asked for any.
-            let read = item == .inbox
+            if item == .statisticsBooks { await worker.setStatisticsBookIds(statisticsPick?.bookIds ?? []) }
+            let read = item.showsNoBookRows
                 ? ShownBooks(rows: [], series: nil) : try await worker.shownBooks(for: item, search: search)
             await beforeApplyingRows?(search)
             // A5: a newer reload has started (or finished) since; its answer is the one wanted.
@@ -822,9 +851,10 @@ public final class AppModel {
             }
             shownSeries = read.series
             shownMissingLinks = read.missingLinks
-            if item != .inbox { highlightCounts = read.highlightCounts }
+            if !item.showsNoBookRows { highlightCounts = read.highlightCounts }
             // Before the rows: the items are worked out from the rows and what they are of.
             shown = (item, search)
+            if item != .statisticsBooks { statisticsPick = nil }
             rows = storedSort.sorted(fetched, showing: item)
             rowsLoaded = true
             // GS19
@@ -863,6 +893,9 @@ public final class AppModel {
             // is offered can change while the library is open.
             await worker.setTidyChecksActedOn(tidyChecksActedOn)
             sidebar = try await worker.sidebar()
+            let everyone = try await worker.patrons(includingRemoved: true)
+            patrons = everyone.filter { !$0.isRemoved }
+            patronNames = Dictionary(everyone.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             heldEditCount = (try? await worker.heldEditCount()) ?? 0
             undoLabel = try await worker.undoLabel()
             // GH-b: what Undo would reverse is no longer the change to the genres.
@@ -885,18 +918,21 @@ public final class AppModel {
                 // WF13
                 if storedSidebarSelection == .inbox, !showsInbox { storedSidebarSelection = .allBooks }
                 if storedSidebarSelection == .hidden, !showsHiddenBooks { storedSidebarSelection = .allBooks }
+                if storedSidebarSelection == .statisticsBooks, statisticsPick == nil { storedSidebarSelection = .statistics }
                 let item = storedSidebarSelection
                 let search = storedSearchText
                 // WF24
-                let read = item == .inbox
+                if item == .statisticsBooks { await worker.setStatisticsBookIds(statisticsPick?.bookIds ?? []) }
+                let read = item.showsNoBookRows
                     ? ShownBooks(rows: [], series: nil) : try await worker.shownBooks(for: item, search: search)
                 if generation == rowsGeneration {
                     // SV13: the series' list is read again with its books, from the catalogue.
                     let fetched = withMissingRows(read, search: search)
                     shownSeries = read.series
                     shownMissingLinks = read.missingLinks
-                    if item != .inbox { highlightCounts = read.highlightCounts }
+                    if !item.showsNoBookRows { highlightCounts = read.highlightCounts }
                     shown = (item, search)
+                    if item != .statisticsBooks { statisticsPick = nil }
                     rows = storedSort.sorted(fetched, showing: item)
                     rowsLoaded = true
                     if !(keepEdits && hasUnsavedChanges) {
@@ -910,6 +946,10 @@ public final class AppModel {
             show(error)
         }
         await refreshInspector(keepEdits: keepEdits)
+        // The Statistics page, while it is shown, follows the library: an import, an undo
+        // or a change of a reading counts at once.
+        if showsStatistics { await statistics.reload() }
+        await checkBadges()
         // Books that have just come in are counted too, once the library has been checked.
         if libraryWasChecked { countWordsBehind() }
     }
@@ -1130,7 +1170,7 @@ public final class AppModel {
     /// to what the rows show.
     func cancelPending() {
         if case .browse = pending {
-            storedSidebarSelection = shown.item
+            storedSidebarSelection = shown.item == .statisticsBooks && statisticsPick == nil ? .statistics : shown.item
             storedSearchText = shown.search
             returnSelection = nil
         }
@@ -1175,6 +1215,12 @@ public final class AppModel {
     }
     /// A plain sentence, dismissed by the view.
     public var alert: String?
+
+    /// Badges just earned, said once in a strip at the top of the window; nil when there
+    /// are none to say.
+    public internal(set) var newBadges: NewBadges?
+    /// How many of the nine badges the owner has, for the sidebar.
+    public internal(set) var earnedBadgeCount = 0
     /// Shown as a sheet when not clean.
     public var result: ResultSummary?
 
@@ -1807,6 +1853,10 @@ public final class AppModel {
     @ObservationIgnored var hardcoverReadFolder = HardcoverKept.standardFolder
     /// The sheet that keeps books in step with Hardcover, while it is up.
     public internal(set) var hardcoverSync: HardcoverSyncSession?
+    /// The sheet that brings in a Goodreads or StoryGraph export, while it is up.
+    public internal(set) var readingHistory: ReadingHistorySession?
+    /// The sheet that makes a library card, while it is up.
+    public internal(set) var libraryCard: LibraryCardSession?
     /// The books the owner has ticked to be kept in step, as the catalogue has them.
     public internal(set) var hardcoverTracked: Set<Int64> = []
 

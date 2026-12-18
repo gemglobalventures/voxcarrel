@@ -48,6 +48,20 @@ public enum SidebarItem: Hashable, Sendable {
     /// The books the owner has hidden. Shown only while hidden books are being shown
     /// (`AppModel.showsHiddenBooks`), and not one of `fixed`: no other list has them.
     case hidden
+    /// What has been read and what the library holds, in figures. A place of its own: it
+    /// has no book rows, and the inspector is hidden while it is shown. Always the first
+    /// line of the Library section, and not one of `fixed`.
+    case statistics
+    /// The books one figure of the Statistics page opens (`AppModel.statisticsPick`). Never
+    /// a line of the sidebar, where Statistics stays marked while it is shown.
+    case statisticsBooks
+    /// Quill, the badges and the book goal, of the person picked. A place of its own, as
+    /// Statistics is: no book rows, no inspector. Right after Statistics.
+    case badges
+
+    /// Whether the middle of the window shows no book rows for this item: the Inbox's
+    /// arrivals, the Statistics page or the Badges page.
+    public var showsNoBookRows: Bool { self == .inbox || self == .statistics || self == .badges }
 
     /// The eight items every library has, in sidebar order.
     public static let fixed: [SidebarItem] = [
@@ -88,6 +102,8 @@ public struct BookRow: Identifiable, Equatable, Sendable {
     /// Audible's list of the series shown has and the library lacks. Such a row has a
     /// negative id, which is no book's, and no files, cover or copies.
     public var missing: MissingEntry?
+    /// For such a row, whose list the book is on: "Audible", "Hardcover", "Wikidata".
+    public var missingListOwner: String?
     /// For a book of a series that has been checked against Audible, how the book
     /// stands with Audible's list when that is worth saying: "Audible: #7" when Audible
     /// numbers it differently, "Not on Audible's list" when the list does not have it.
@@ -250,11 +266,15 @@ public struct BookDetail: Equatable, Sendable {
     public var mergeOffer: MergeOffer?
     /// The book's highlights, in the order of the book; empty until they have been read.
     public var highlights: [Highlight] = []
+    /// How many marks each other person made of the book, by their id; empty for none.
+    public var othersMarkCounts: [Int64: Int] = [:]
     /// The chapters of the first audio file, in order; empty when it has none.
     public var chapters: [ChapterLine] = []
     /// The other editions of this book that the library has, each as its title and
     /// what sets it apart: "Der Wüstenplanet (German)". Empty for a book that stands alone.
     public var otherEditions: [String] = []
+    /// The times the book was read to the end, oldest first, those of unknown date last.
+    public var readings: [Reading] = []
 
     /// "Other editions here: Der Wüstenplanet (German); Dune (read by Simon Vance)";
     /// nil for a book that stands alone.
@@ -372,6 +392,9 @@ public struct ImportScan: Equatable, Sendable {
     public var skipped: [URL]
     /// Files the library already has, byte for byte: not offered again.
     public var alreadyInLibrary: [URL] = []
+    /// The library's own files could not be read to compare: what is offered may
+    /// include books the library has.
+    public var libraryNotCompared = false
 }
 
 /// What reading a calibre library for importing found.

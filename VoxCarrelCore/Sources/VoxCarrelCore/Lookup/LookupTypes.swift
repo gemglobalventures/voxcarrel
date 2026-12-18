@@ -108,6 +108,13 @@ public struct LookupQuery: Equatable, Sendable {
         self.wantsAudioEditions = wantsAudioEditions
     }
 
+    /// The title to search with: the words at its end that only say which edition it is,
+    /// "(Unabridged)", "[Abridged]", " - Audiobook" and the like, are left out, since the
+    /// sources find nothing with them. A title that is nothing else is kept.
+    public static func searchTitle(_ title: String) -> String {
+        TitleMatch.settingAsideEditionWords(title.trimmingCharacters(in: .whitespaces)).body
+    }
+
     /// True when there is nothing to search with.
     public var isEmpty: Bool {
         [title, author, isbn ?? "", asin ?? ""].allSatisfy(\.isBlank)

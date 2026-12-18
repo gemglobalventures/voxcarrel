@@ -28,6 +28,8 @@ public actor LibraryWorker {
     public nonisolated let strayIds = OSAllocatedUnfairLock<[Int64]>(initialState: [])
     /// The library's size on disk as last worked out, and for which files (`diskBytes(of:)`).
     private var keptDiskBytes: (signature: Int, bytes: Int64)?
+    /// Each file's size on disk as last asked, by the file and where it was then.
+    private var keptFileSizes: [Int64: (path: String, size: Int64)] = [:]
 
     /// Opens (creating if new) the library at `libraryRoot`.
     ///
@@ -167,6 +169,110 @@ public actor LibraryWorker {
     /// books that are not hidden.
     private func seeing<T>(_ item: SidebarItem, _ read: () throws -> T) rethrows -> T {
         try BookScope.readingOnce { try item == .hidden ? read() : BookScope.visible(read) }
+    }
+
+    /// The books the Statistics page's figure opened, for `.statisticsBooks` to list.
+    private var statisticsBookIds: [Int64] = []
+
+    public func setStatisticsBookIds(_ ids: [Int64]) {
+        statisticsBookIds = ids
+    }
+
+    /// Everything the Statistics page works its figures out of, read in one go. Readings
+    /// and books are those of the books that are not hidden. The figures themselves leave out what they do not count.
+    public func statisticsRead() throws -> StatisticsRead {
+        try BookScope.readingOnce {
+            try BookScope.visible {
+                var read = StatisticsRead()
+                read.readings = try store.allReadings()
+                for book in try store.books() { if let id = book.id { read.books[id] = book } }
+                // As the sidebar counts its lists of audiobooks, ebooks and comics.
+                read.audioBookIds = try store.bookIds(having: .audio)
+                read.ebookBookIds = try store.bookIds(having: .ebook)
+                read.comicBookIds = try store.comicBookIds()
+                for file in try store.allFiles() {
+                    guard let id = file.bookId else { continue }
+                    if file.role != .extra { read.formats[id, default: []].insert(file.format.rawValue) }
+                    read.bytes[id, default: 0] += size(of: file)
+                }
+                read.patrons = try store.patrons()
+                try addBadgeSettings(to: &read)
+                return read
+            }
+        }
+    }
+
+    /// The goals and the dates of the marks of the owner and of each person.
+    private func addBadgeSettings(to read: inout StatisticsRead) throws {
+        for who in [ReadingsOf.owner] + read.patrons.filter { !$0.isOwner }.map(\.readingsOf) {
+            read.goals[who] = try store.readingGoal(for: who)
+            read.markDates[who] = try store.markDates(for: who)
+        }
+    }
+
+    /// What the badges of everyone are worked out from, without the files Statistics
+    /// also reads: light enough to read after every change.
+    public func badgeRead() throws -> (read: StatisticsRead, announced: [ReadingsOf: Set<Badge>]) {
+        try BookScope.readingOnce {
+            try BookScope.visible {
+                var read = StatisticsRead()
+                read.readings = try store.allReadings()
+                for book in try store.books() { if let id = book.id { read.books[id] = book } }
+                read.audioBookIds = try store.bookIds(having: .audio)
+                read.patrons = try store.patrons()
+                try addBadgeSettings(to: &read)
+                var announced: [ReadingsOf: Set<Badge>] = [:]
+                for who in read.markDates.keys {
+                    if let got = try store.announcedBadges(for: who) { announced[who] = got }
+                }
+                return (read, announced)
+            }
+        }
+    }
+
+    public func setAnnouncedBadges(_ badges: Set<Badge>, for who: ReadingsOf) throws {
+        try store.setAnnouncedBadges(badges, for: who)
+    }
+
+    public func setReadingGoal(_ goal: ReadingGoal?, for who: ReadingsOf) throws {
+        try store.setReadingGoal(goal, for: who)
+    }
+
+    public func patrons(includingRemoved: Bool) throws -> [Patron] {
+        try store.patrons(includingRemoved: includingRemoved)
+    }
+
+    public func addPatron(named name: String) throws {
+        try store.addPatron(named: name)
+    }
+
+    public func renamePatron(id: Int64, to name: String) throws {
+        try store.renamePatron(id: id, to: name)
+    }
+
+    public func removePatron(id: Int64) throws {
+        try store.removePatron(id: id)
+    }
+
+    public func removedPatron(named name: String) throws -> Patron? {
+        try store.removedPatron(named: name)
+    }
+
+    public func restorePatron(id: Int64) throws {
+        try store.restorePatron(id: id)
+    }
+
+    /// The stored covers of these books, as the bytes of their pictures. A book with no
+    /// stored cover is not in it.
+    public func coverData(for ids: [Int64]) -> [Int64: Data] {
+        var found: [Int64: Data] = [:]
+        for id in ids { if let cover = service.covers.image(for: id) { found[id] = cover.data } }
+        return found
+    }
+
+    /// Marks readings as having no known date, or puts their dates back.
+    public func setDateUnknown(_ unknown: Bool, forReadings ids: [Int64], restoring dates: [Int64: Date]) throws {
+        try store.setDateUnknown(unknown, forReadings: ids, restoring: dates)
     }
 
     /// The most rows a list has for its books to be asked about one by one.
@@ -395,11 +501,21 @@ public actor LibraryWorker {
         }
         let signature = hasher.finalize()
         if let kept = keptDiskBytes, kept.signature == signature { return kept.bytes }
-        let bytes = files.reduce(Int64(0)) { total, file in
-            total + Int64((try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        }
+        // The files have changed: each is asked again, as the total always was.
+        keptFileSizes = [:]
+        let bytes = files.reduce(Int64(0)) { total, file in total + size(of: file) }
         keptDiskBytes = (signature, bytes)
         return bytes
+    }
+
+    /// One file's size on disk, asked once and kept for as long as the file is at the
+    /// same place. A file that only changed inside keeps the size it had, as the total does.
+    private func size(of file: BookFile) -> Int64 {
+        if let id = file.id, let kept = keptFileSizes[id], kept.path == file.path { return kept.size }
+        // A file not there to ask (a drive away) counts as nothing now, and is asked again.
+        guard let found = (try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return 0 }
+        if let id = file.id { keptFileSizes[id] = (file.path, Int64(found)) }
+        return Int64(found)
     }
 
     // MARK: Genres
@@ -534,6 +650,12 @@ public actor LibraryWorker {
         return try service.highlights(forBook: bookId)
     }
 
+    /// The marks other people made of a book on their devices, by person and then in the order of the book.
+    public func marksOfOthers(ofBook bookId: Int64) throws -> [PatronMark] {
+        guard isBookId(bookId) else { return [] }
+        return try service.marksOfOthers(ofBook: bookId)
+    }
+
     /// Adds a highlight of the owner's own to a book: a passage, a note, or both.
     public func addHighlight(text: String, note: String?, toBook bookId: Int64) throws {
         guard isBookId(bookId) else { throw LibraryError.bookNotFound(bookId) }
@@ -614,18 +736,15 @@ public actor LibraryWorker {
         }
         let firstAudio = files.first { $0.role == .audio }.map { store.url(for: $0) }
         let chapters = firstAudio.flatMap { DriveProbe.shared.answers($0) ? try? FileMetadataIO().read($0).chapters : nil } ?? []
-        var collectionIds = Set<Int64>()
-        for collection in try store.collections() {
-            guard let id = collection.id else { continue }
-            if try store.books(inCollection: id).contains(where: { $0.id == bookId }) {
-                collectionIds.insert(id)
-            }
-        }
+        let collectionIds = try store.collectionIds(ofBook: bookId)
         let highlights = try store.highlights(forBook: bookId)
         var detail = BookDetail(
             row: row(for: book, id: bookId, files: files, highlights: highlights.count), files: fileRows,
             chapterCount: chapters.count, collectionIds: collectionIds)
         detail.highlights = highlights
+        detail.othersMarkCounts = Dictionary(
+            grouping: try service.marksOfOthers(ofBook: bookId), by: \.patronId).mapValues(\.count)
+        detail.readings = try store.readings(forBook: bookId)
         detail.chapters = ChapterLine.lines(chapters)
         detail.missingForFiling = try service.tokensMissingForFiling(book, files: files)
         // FL14
@@ -704,28 +823,32 @@ public actor LibraryWorker {
         service.plannedFolder(for: metadata, firstFiles: firstFiles)
     }
 
-    /// FL14: where the first files of a book that has none would be filed, or why the
-    /// import would refuse them: a book is never filed into another book's folder.
-    public func plannedFirstFiling(for book: Book, firstFiles: [CandidateFile]) -> PlannedFirstFiling {
-        guard let folder = service.plannedFolder(for: book.metadata, firstFiles: firstFiles) else {
-            return PlannedFirstFiling(folder: nil, refusal: nil)
-        }
-        if service.isFolderOfAnotherBook(folder, than: book.id, kind: BookKind(of: firstFiles)) {
-            return PlannedFirstFiling(folder: nil, refusal: LibraryService.folderTakenReason)
-        }
-        return PlannedFirstFiling(folder: folder, refusal: nil)
+    /// FL14: where the first files of each book that has none would be filed, or why
+    /// the import would refuse them: a book is never filed into another book's folder.
+    /// In their order; the library's folders are read once for all of them.
+    public func plannedFirstFilings(for asked: [(book: Book, firstFiles: [CandidateFile])]) -> [PlannedFirstFiling] {
+        let planned = asked.map { (folder: service.plannedFolder(for: $0.book.metadata, firstFiles: $0.firstFiles), book: $0.book, kind: BookKind(of: $0.firstFiles)) }
+        return refused(planned.map { ($0.folder, $0.book.id, $0.kind) }, reason: LibraryService.folderTakenReason)
     }
 
-    /// FP41: where a new book with these details would be filed, or why the import
-    /// would refuse it: a new book is never filed into another book's folder.
-    public func plannedNewFiling(for metadata: BookMetadata, kind: BookKind) -> PlannedFirstFiling {
-        guard let folder = service.plannedFolder(for: metadata, kind: kind) else {
-            return PlannedFirstFiling(folder: nil, refusal: nil)
+    /// FP41: where a new book with each set of details would be filed, or why the
+    /// import would refuse it: a new book is never filed into another book's folder.
+    /// In their order; the library's folders are read once for all of them.
+    public func plannedNewFilings(for asked: [(metadata: BookMetadata, kind: BookKind)]) -> [PlannedFirstFiling] {
+        refused(asked.map { (service.plannedFolder(for: $0.metadata, kind: $0.kind), nil, $0.kind) },
+                reason: LibraryService.newBookFolderTakenReason)
+    }
+
+    /// Each planned folder, or `reason` where it is another book's.
+    private func refused(_ planned: [(folder: String?, than: Int64?, kind: BookKind)], reason: String) -> [PlannedFirstFiling] {
+        let named = planned.compactMap { entry in entry.folder.map { (folder: $0, than: entry.than, kind: entry.kind) } }
+        var taken = service.areFoldersOfAnotherBook(named).makeIterator()
+        return planned.map { entry in
+            guard let folder = entry.folder else { return PlannedFirstFiling(folder: nil, refusal: nil) }
+            return taken.next() == true
+                ? PlannedFirstFiling(folder: nil, refusal: reason)
+                : PlannedFirstFiling(folder: folder, refusal: nil)
         }
-        if service.isFolderOfAnotherBook(folder, than: nil, kind: kind) {
-            return PlannedFirstFiling(folder: nil, refusal: LibraryService.newBookFolderTakenReason)
-        }
-        return PlannedFirstFiling(folder: folder, refusal: nil)
     }
 
     /// Whether the library's stored folder pattern is one this version cannot read.
@@ -737,8 +860,7 @@ public actor LibraryWorker {
     /// layout is shown with. Nil when no book is in one. Reads the catalogue only.
     /// Never a hidden book.
     public func layoutSample() throws -> LayoutSample? {
-        let books = try BookScope.visible { try store.books() }
-        guard let book = books.first(where: { $0.series?.trimmedOrNil != nil }), let id = book.id
+        guard let book = try BookScope.visible({ try store.firstBookInASeries() }), let id = book.id
         else { return nil }
         return LayoutSample(
             metadata: book.metadata, hasAudio: try store.files(bookId: id).contains { $0.role == .audio })
@@ -815,7 +937,9 @@ public actor LibraryWorker {
         // What one check of the library's tidiness finds.
         case .tidy(let check): try books(withIds: try service.tidyFindings(including: tidyChecksActedOn)[check] ?? [])
         // The inbox lists arrivals, which are not yet books.
-        case .inbox: []
+        case .inbox, .statistics, .badges: []
+        // The books a figure of the Statistics page opened.
+        case .statisticsBooks: try books(withIds: statisticsBookIds)
         // Asked for by name: these are the books every other list leaves out.
         case .hidden: try store.hiddenBooks()
         }
@@ -917,7 +1041,9 @@ public actor LibraryWorker {
     ) throws -> ImportScan {
         let scan = service.scan(urls, progress: progress)
         let seeds = try seeds(for: scan.candidates)
-        return ImportScan(seeds: seeds, skipped: scan.skipped, alreadyInLibrary: scan.alreadyInLibrary)
+        return ImportScan(
+            seeds: seeds, skipped: scan.skipped, alreadyInLibrary: scan.alreadyInLibrary,
+            libraryNotCompared: scan.libraryNotCompared)
     }
 
     /// Reads a calibre library for importing: its books as `prepareImport(_:)` gives
@@ -927,7 +1053,9 @@ public actor LibraryWorker {
         let read = try service.scanCalibreLibrary(folder)
         let seeds = try seeds(for: read.scan.candidates)
         return CalibreImportScan(
-            scan: ImportScan(seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary),
+            scan: ImportScan(
+                seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary,
+                libraryNotCompared: read.scan.libraryNotCompared),
             extras: read.extras, withoutFiles: read.withoutFiles, formatsLeftOut: read.formatsLeftOut,
             columns: read.columns)
     }
@@ -1205,6 +1333,21 @@ public actor LibraryWorker {
         try service.setReadStatus(status, for: ids)
     }
 
+    // MARK: Readings
+
+    public func addReading(toBook bookId: Int64, on date: Date?, for patronId: Int64?) throws {
+        guard isBookId(bookId) else { throw LibraryError.bookNotFound(bookId) }
+        try store.addReading(toBook: bookId, on: date, basis: .byHand, for: patronId)
+    }
+
+    public func changeReading(id: Int64, to date: Date?) throws {
+        try store.changeReading(id: id, to: date)
+    }
+
+    public func removeReading(id: Int64) throws {
+        try store.removeReading(id: id)
+    }
+
     // MARK: Editions
 
     /// What the book's own files say that bears on which edition it is. Reads the
@@ -1287,6 +1430,21 @@ public actor LibraryWorker {
         try service.bringInHeldList(items, on: kind, placeName: placeName, form: form, holding: holding, apply: apply)
     }
 
+    /// Reads a Goodreads or StoryGraph export from a file. Nothing is changed.
+    public func readingHistory(inFile file: URL) throws -> (
+        source: ReadingHistoryFile.Source, items: [ReadingHistoryItem], unreadable: [Int]
+    ) {
+        try ReadingHistoryFile.items(in: try Data(contentsOf: file))
+    }
+
+    /// Brings such a history into the library, or says what doing so would do.
+    public func bringInReadingHistory(
+        _ items: [ReadingHistoryItem], from source: ReadingHistoryFile.Source, unreadable: [Int], apply: Bool,
+        for patronId: Int64?
+    ) throws -> ReadingHistoryReport {
+        try service.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: apply, for: patronId)
+    }
+
     /// Says that a book is no longer held in a place. False when that would leave a
     /// book with no files held nowhere: it is then left as it is.
     public func release(copyWithIdentity identity: String, ofBook bookId: Int64) throws -> Bool {
@@ -1353,9 +1511,23 @@ public actor LibraryWorker {
     public func seriesCheckBooks(named name: String) throws -> [SeriesCheckBook] {
         try BookScope.visible { try service.librarySeriesBooks(named: name) }.map { book in
             let author = try store.book(id: book.id)?.authors.lazy.compactMap(\.trimmedOrNil).first
-            return SeriesCheckBook(
+            var asked = SeriesCheckBook(
                 id: book.id, title: book.title, author: author, number: book.number, asin: book.asins.first)
+            asked.isbn = book.isbn
+            return asked
         }
+    }
+
+    /// The library's books of a series, as a list's entries are matched with them.
+    /// Hidden books are left out, as they are of what is asked about.
+    public func librarySeriesBooks(named name: String) throws -> [LibrarySeriesBook] {
+        try BookScope.visible { try service.librarySeriesBooks(named: name) }
+    }
+
+    public func saveSeriesList(
+        _ list: SeriesList, forSeries name: String, now: Date, origin: SeriesLinkOrigin, fellFrom: SeriesPass?
+    ) throws {
+        try service.saveSeriesList(list, forSeries: name, now: now, origin: origin, fellFrom: fellFrom)
     }
 
     public func saveSeriesList(_ series: WikidataSeries, forSeries name: String, now: Date) throws {

@@ -43,6 +43,14 @@ import VoxCarrelFixtures
         ImportReview(seeds: seeds, skipped: [], copyInsteadOfMove: copy)
     }
 
+    /// When the library could not be compared, the review says books may be offered again.
+    @Test func aLibraryNotComparedIsSaid() {
+        var review = review([seed("Atlas", files: [file("atlas.m4b")])])
+        #expect(review.tidyingLines.isEmpty)
+        review.libraryNotCompared = true
+        #expect(review.tidyingLines == [ImportReview.libraryNotComparedLine])
+    }
+
     // MARK: R1
 
     /// R1

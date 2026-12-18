@@ -187,12 +187,13 @@ public struct BookSort: Equatable, Sendable {
         }
     }
 
-    /// Unread, in progress, finished.
+    /// Unread, in progress, did not finish, finished.
     static func statusRank(_ status: ReadStatus) -> Int {
         switch status {
         case .unread: 0
         case .inProgress: 1
-        case .finished: 2
+        case .didNotFinish: 2
+        case .finished: 3
         }
     }
 
@@ -231,18 +232,9 @@ public struct BookSort: Equatable, Sendable {
         a < b ? .orderedAscending : (a > b ? .orderedDescending : .orderedSame)
     }
 
-    /// Numbers first, in numeric order; then numbers that are not numbers ("1-3") as
-    /// text; then books with no number.
+    /// In `SeriesOrder`, the one order of a series' books.
     static func compareSeriesNumbers(_ a: String?, _ b: String?) -> ComparisonResult {
-        func parts(_ value: String?) -> (group: Int, number: Double, text: String) {
-            guard let value = text(value) else { return (2, 0, "") }
-            if let number = Double(value), number.isFinite { return (0, number, value) }
-            return (1, 0, value)
-        }
-        let (x, y) = (parts(a), parts(b))
-        if x.group != y.group { return compareValues(x.group, y.group) }
-        if x.number != y.number { return compareValues(x.number, y.number) }
-        return compareText(x.text, y.text)
+        SeriesOrder.compare(a, b)
     }
 
     /// The ascending order for the key, ending with title and then id.
@@ -336,7 +328,8 @@ extension BookRow {
     public var lengthSortKey: Double { book.durationSeconds ?? 0 }
     public var pagesSortKey: Int { book.pageCount ?? 0 }
     public var dateAddedSortKey: Date { book.dateAdded }
-    public var statusSortKey: String { book.readStatus.rawValue }
+    /// In the order of `BookSort.statusRank`, not of the raw words.
+    public var statusSortKey: String { String(BookSort.statusRank(book.readStatus)) }
     public var editionSortKey: String {
         guard let kind = book.editionKind?.kind, kind != .notKnown else { return "" }
         return kind.rawValue

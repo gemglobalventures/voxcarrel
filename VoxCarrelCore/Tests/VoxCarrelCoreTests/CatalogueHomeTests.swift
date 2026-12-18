@@ -54,6 +54,27 @@ import VoxCarrelFixtures
         #expect(throws: CatalogueHome.Problem.alreadyThere) { try CatalogueHome.moveToMac(libraryAt: m.root, libraries: m.libraries) }
     }
 
+    // A drive that goes while the launch check is under way flags no book: what was
+    // found is dropped, and the check says the books cannot be reached.
+    @Test func CH_aDriveLostDuringTheCheckFlagsNothing() throws {
+        let m = try made()
+        _ = try CatalogueHome.moveToMac(libraryAt: m.root, libraries: m.libraries)
+        let drive = m.root.deletingLastPathComponent()
+        let parked = drive.deletingLastPathComponent().appendingPathComponent("Unplugged")
+        let store = try LibraryStore.opening(m.root, libraries: m.libraries)
+        let service = LibraryService(store: store)
+        #expect(store.booksAreReachable)
+        let unplug: @Sendable () -> Void = {
+            if FileManager.default.fileExists(atPath: drive.path) { try? FileManager.default.moveItem(at: drive, to: parked) }
+        }
+        ReconcileSeam.$beforeBook.withValue(unplug) {
+            #expect(throws: LibraryError.booksNotReachable) { try service.reconcile() }
+        }
+        try FileManager.default.moveItem(at: parked, to: drive)
+        #expect(try store.book(id: m.bookId)?.needsAttention == false)
+        #expect(try service.reconcile().booksWithMissingFiles.isEmpty)
+    }
+
     // CH3: with the drive away the library still opens and reads, its covers are
     // there, the books' folder is not made, and whatever touches files is refused.
     @Test func CH3_withTheDriveAwayTheLibraryStillOpens() throws {

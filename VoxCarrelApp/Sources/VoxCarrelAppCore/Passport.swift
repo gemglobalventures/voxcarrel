@@ -118,8 +118,10 @@ public enum PassportText {
     }
 
     /// The sentence of one event.
-    public static func line(for event: BookEvent, day: (Date) -> String) -> String {
+    public static func line(for event: BookEvent, names: [Int64: String] = [:], day: (Date) -> String) -> String {
         let detail = event.detail
+        // "by Maya" for a line that is not the owner's; "by someone else" when no name is known.
+        let by = event.patronId.map { " by \(names[$0] ?? PatronsText.someoneElse.lowercased())" } ?? ""
         func placed(_ verb: String) -> String {
             let form = form(detail["form"]).map { " (\($0))" } ?? ""
             return "\(verb) \(place(detail))\(form)"
@@ -144,9 +146,10 @@ public enum PassportText {
             }
         case .noLongerHeld:
             return detail["holding"] == Holding.borrowed.rawValue ? placed("Returned to") : placed("No longer held on")
-        case .started: return "Started"
-        case .finished: return "Finished"
+        case .started: return "Started\(by)"
+        case .finished: return event.dateIsUnknown ? "Finished\(by), date unknown" : "Finished\(by)"
         case .markedUnread: return "Marked unread"
+        case .didNotFinish: return event.dateIsUnknown ? "Did not finish, date unknown" : "Did not finish"
         case .merged:
             return detail["title"]?.trimmedOrNil.map { "Merged with “\($0)”" } ?? "Merged with another entry"
         case .removed: return "Removed from the library"
@@ -154,13 +157,18 @@ public enum PassportText {
         }
     }
 
-    /// How a date is known, when it was not seen happen.
-    public static func note(for basis: BookEvent.Basis) -> String? {
-        switch basis {
-        case .seen: nil
-        case .recovered: "date from the book’s record"
-        case .source: "date from where it is held"
-        case .byHand: "date as entered"
+    /// How an event's date is known, when it was not seen happen: the list it was imported
+    /// from when the date still is that list's, otherwise by its basis. A reading of
+    /// unknown date has no date to account for.
+    public static func note(for event: BookEvent) -> String? {
+        if event.dateIsUnknown { return nil }
+        switch event.basis {
+        case .seen: return nil
+        case .recovered: return "date from the book’s record"
+        case .source:
+            if event.kind == .finished || event.kind == .didNotFinish, let list = event.detail[BookEvent.listKey]?.trimmedOrNil { return "date from \(list)" }
+            return "date from where it is held"
+        case .byHand: return "date as entered"
         }
     }
 
@@ -186,7 +194,7 @@ extension Passport {
     ///   - first: The edition the passport was asked for: its title heads the page.
     ///   - events: The history of every edition, in any order.
     public static func make(
-        editions: [PassportEdition], first: Int64, events: [BookEvent], now: Date = Date(), calendar: Calendar = .current,
+        editions: [PassportEdition], first: Int64, events: [BookEvent], names: [Int64: String] = [:], now: Date = Date(), calendar: Calendar = .current,
         day: (Date) -> String = PassportText.day
     ) -> Passport? {
         let editions = editions.sorted { ($0.book.id ?? 0) < ($1.book.id ?? 0) }
@@ -277,8 +285,8 @@ extension Passport {
         let ordered = events.sorted { ($0.at, $0.id ?? 0) < ($1.at, $1.id ?? 0) }
         let history = ordered.enumerated().map { index, event in
             PassportEvent(
-                id: index, day: day(event.at), text: PassportText.line(for: event, day: day),
-                edition: editions.count > 1 ? labels[event.bookId] : nil, note: PassportText.note(for: event.basis))
+                id: index, day: (event.kind == .finished || event.kind == .didNotFinish) && event.dateIsUnknown ? "" : day(event.at), text: PassportText.line(for: event, names: names, day: day),
+                edition: editions.count > 1 ? labels[event.bookId] : nil, note: PassportText.note(for: event))
         }
 
         return Passport(
@@ -301,7 +309,7 @@ extension AppModel {
     public func beginPassport(for books: Set<Int64>) async {
         guard canShowPassport(for: books), let id = books.first, let worker else { return }
         guard let parts = try? await worker.passportParts(forBook: id), canShowPassport(for: books) else { return }
-        passport = Passport.make(editions: parts.editions, first: id, events: parts.events)
+        passport = Passport.make(editions: parts.editions, first: id, events: parts.events, names: patronNames)
     }
 
     public func closePassport() {

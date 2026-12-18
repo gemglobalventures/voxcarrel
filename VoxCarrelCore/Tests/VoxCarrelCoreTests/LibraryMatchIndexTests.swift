@@ -25,6 +25,13 @@ import VoxCarrelFixtures
             }
             if let match = earliest(sameId) { return ExistingMatch(book: match, strength: .audibleID) }
         }
+        if let isbn = HardcoverMatching.isbn13(metadata.isbn) {
+            let sameISBN = books.filter { book in
+                HardcoverMatching.isbn13(book.isbn) == isbn
+                    && (asin.isEmpty || key(book.asin).isEmpty || key(book.asin) == asin)
+            }
+            if sameISBN.count == 1, let match = sameISBN.first { return ExistingMatch(book: match, strength: .isbn) }
+        }
         let title = TitleMatch.parts(metadata.title)
         guard !title.core.isEmpty else { return nil }
         let author = KnownNames.authorKey(metadata.authors.first ?? "")
@@ -53,6 +60,8 @@ import VoxCarrelFixtures
     ]
     static let authors = ["Mick Herron", "herron, mick", "Andy Weir", "Frank Herbert", "", "  "]
     static let asins = [nil, "", "B01ABC", "b01abc ", "B02XYZ"]
+    /// The same book's ISBN as ten digits and as thirteen, another, and none.
+    static let isbns: [String?] = [nil, "0593135202", "9780593135204", "9780441172719", "not an isbn"]
 
     /// A made-up book from a seed, the same each run.
     static func book(_ n: Int, id: Int64) -> Book {
@@ -61,6 +70,7 @@ import VoxCarrelFixtures
             folderPath: nil, needsAttention: n % 11 == 0, dateAdded: Date(timeIntervalSince1970: Double((n * 7) % 5) * 1000))
         book.id = id
         book.asin = asins[(n / 5) % asins.count]
+        book.isbn = isbns[(n / 7) % isbns.count]
         if n % 4 == 0 { book.externalCopies = [ExternalCopy(kind: .audible, form: .audio, itemId: asins[(n / 2) % asins.count])] }
         return book
     }
@@ -69,6 +79,7 @@ import VoxCarrelFixtures
         var metadata = BookMetadata(title: titles[(n * 5) % titles.count], authors: [authors[(n * 3) % authors.count]])
         if n % 6 == 0 { metadata.authors = [] }
         metadata.asin = asins[(n * 7) % asins.count]
+        metadata.isbn = isbns[(n * 3) % isbns.count]
         return metadata
     }
 
@@ -95,6 +106,7 @@ import VoxCarrelFixtures
             changed.title = Self.titles[(n + 4) % Self.titles.count]
             changed.needsAttention = n == 21
             if n == 33 { changed.externalCopies.append(ExternalCopy(kind: .audible, form: .audio, itemId: "B02XYZ")) }
+            if n == 8 { changed.isbn = "9780441172719" }
             books[n] = changed
             index.update(changed)
         }

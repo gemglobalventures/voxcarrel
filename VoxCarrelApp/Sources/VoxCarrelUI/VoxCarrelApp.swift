@@ -244,8 +244,14 @@ private struct ImportCommand: View {
             Button(ImportMenuText.short(HeldText.listMenuTitle)) { Panels.bringInListFile(into: model) }
                 .disabled(!model.canBringInHeldList)
                 .accessibilityIdentifier("menu.library.listFile")
+            Button(ImportMenuText.short(ReadingHistoryText.menuTitle)) { Panels.bringInReadingHistory(into: model) }
+                .disabled(!model.canBringInHeldList)
+                .accessibilityIdentifier("menu.library.readingHistory")
         }
         .accessibilityIdentifier("menu.file.importFrom")
+        Button(LibraryCardText.menuTitle) { Task { await model.beginLibraryCard() } }
+            .disabled(!model.canMakeLibraryCard)
+            .accessibilityIdentifier("menu.file.libraryCard")
         // The selected arrivals, or all of them when none is selected.
         Button("Review Inbox…") {
             Task { await model.reviewInbox() }

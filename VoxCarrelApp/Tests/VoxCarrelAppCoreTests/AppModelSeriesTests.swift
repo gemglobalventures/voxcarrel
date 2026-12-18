@@ -334,23 +334,22 @@ private let notChecked = "Not checked against Audible"
     @Test func noSeriesIsFound() async throws {
         let h = try await shown([])
         await h.model.checkSeries()
-        #expect(h.model.alert == "Audible does not list a series for these books.")
+        #expect(h.model.alert == "Audible does not list this series.")
         #expect(h.model.seriesHeader?.summary == notChecked)
         #expect(h.model.seriesChoices == nil)
         #expect(h.model.busyLabel == nil)
         #expect(h.lookup.catalogue.listRequests.isEmpty)
     }
 
-    /// SV4: when Audible cannot be reached the alert is the lookup's own for that, and
-    /// what was stored before stays as it was.
+    /// SV4: when Audible cannot be reached the alert says it did not answer, and what
+    /// was stored before stays as it was.
     @Test func aNetworkFailureChangesNothing() async throws {
         let h = try await checked()
         let before = h.model.seriesHeader
         let rows = h.model.rows
         h.lookup.catalogue.fail(.notReachable)
         await h.model.checkSeries()
-        #expect(h.model.alert == UserMessage.text(for: LookupError.notReachable, source: .audible))
-        #expect(h.model.alert == "Audible could not be reached.")
+        #expect(h.model.alert == "Audible did not answer. The list you had is unchanged.")
         #expect(h.model.seriesHeader == before)
         #expect(h.model.rows == rows)
         #expect(h.model.busyLabel == nil)
@@ -359,7 +358,7 @@ private let notChecked = "Not checked against Audible"
         let fresh = try await shown()
         fresh.lookup.catalogue.fail(.refused(status: 503))
         await fresh.model.checkSeries()
-        #expect(fresh.model.alert == "Audible answered with an error.")
+        #expect(fresh.model.alert == "Audible did not answer.")
         #expect(fresh.model.seriesHeader?.summary == notChecked)
         #expect(fresh.model.rows.count == 3)
     }
@@ -371,7 +370,7 @@ private let notChecked = "Not checked against Audible"
         let choices = try #require(h.model.seriesChoices)
         h.lookup.catalogue.fail(.notReachable)
         await h.model.chooseSeries(choices[0].id)
-        #expect(h.model.alert == "Audible could not be reached.")
+        #expect(h.model.alert == "Audible did not answer.")
         #expect(h.model.seriesChoices == nil)
         #expect(h.model.seriesHeader?.summary == notChecked)
         #expect(h.model.busyLabel == nil)
@@ -409,7 +408,7 @@ private let notChecked = "Not checked against Audible"
         let row = try missingRow(h, "The Glass Tide")
         let entry = try #require(row.missing)
         #expect(row.id == -entry.id)
-        #expect(entry.entry.preferred.asin == "B0GLASSTID")
+        #expect(entry.entry.preferred.id == "B0GLASSTID")
         #expect(row.book.id == nil)
         #expect(row.book.series == seriesName)
         #expect(row.book.seriesNumber == "4")

@@ -35,7 +35,7 @@ extension AppModel {
         switch item {
         // Up Next is a list in its own order: a group would take its books out of it.
         // A check of the library's tidiness lists books one by one: each is a finding.
-        case .browse(.series, _), .inbox, .upNext, .missingFromSeries, .tidy: false
+        case .browse(.series, _), .inbox, .statistics, .badges, .upNext, .missingFromSeries, .tidy: false
         default: search.trimmed.isEmpty
         }
     }
@@ -50,7 +50,7 @@ extension AppModel {
     }
 
     func group(named name: String) -> SeriesGroup? {
-        groups.first { $0.name == name }
+        groups.first { SeriesName.same($0.name, name) }
     }
 
     /// The group this book is shown in; nil for a book that is an item of its own.
@@ -451,7 +451,7 @@ extension AppModel {
             return
         }
         returnSelection = nil
-        let books = rows.filter { !$0.isMissing && $0.book.series == back.series }.map(\.id)
+        let books = rows.filter { !$0.isMissing && SeriesName.same($0.book.series, back.series) }.map(\.id)
         guard let first = books.first else { return }
         if let group = group(named: back.series), let leading = group.books.first?.id {
             groupAnchor = (group.name, leading)

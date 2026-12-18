@@ -390,6 +390,10 @@ public enum DemoContent {
             case 3:
                 book.setReadStatus(.finished, on: added.addingTimeInterval(7 * 86_400))
                 book.rating = number % 4 + 2
+            case 4 where number % 20 == 4:
+                // One in twenty begun and given up on.
+                book.setReadStatus(.inProgress, on: added.addingTimeInterval(86_400))
+                book.setReadStatus(.didNotFinish, on: added.addingTimeInterval(9 * 86_400))
             default: break
             }
             if number % 6 == 0 { book.tags = ["to sort"] }

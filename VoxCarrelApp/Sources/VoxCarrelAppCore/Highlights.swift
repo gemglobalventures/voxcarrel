@@ -18,6 +18,11 @@ enum HighlightText {
         }
     }
 
+    /// "3 marks", "1 mark".
+    static func marks(_ count: Int) -> String {
+        count == 1 ? "1 mark" : "\(number(count)) marks"
+    }
+
     /// "Location 1,204", "Page 87", "at 16 h 54 min", and for a clip with an end
     /// "at 16 h 54 min, 30 seconds long". Nil when there is no place to name: none
     /// given, or only the highlight's turn in its source's own order.
@@ -96,6 +101,20 @@ public struct HighlightRow: Identifiable, Equatable, Sendable {
         isEmptyMark = text.isEmpty && note == nil
     }
 
+    /// Another person's mark, said as a highlight is.
+    public init(_ mark: PatronMark, calendar: Calendar = .current, locale: Locale = .current) {
+        id = mark.id ?? 0
+        text = mark.text.trimmed
+        note = mark.note?.trimmedOrNil
+        placeText = HighlightText.place(location: mark.location, end: mark.endLocation, kind: mark.locationKind)
+        dateText = mark.madeAt.map { HighlightText.date($0, calendar: calendar, locale: locale) }
+        source = mark.source
+        sourceText = mark.source.title
+        link = nil
+        isOwn = false
+        isEmptyMark = text.isEmpty && note == nil
+    }
+
     /// Where and when, on one line: "Location 1,204 · 4 May 2016". Nil when neither is known.
     public var captionText: String? {
         let parts = [placeText, dateText].compactMap { $0 }
@@ -132,6 +151,17 @@ public struct HighlightRow: Identifiable, Equatable, Sendable {
     }
 }
 
+/// One other person's marks of a book, shown under the book's own highlights and not changed here.
+public struct OthersMarks: Equatable, Identifiable, Sendable {
+    /// The person's id.
+    public var id: Int64
+    public var name: String
+    public var rows: [HighlightRow]
+
+    /// "Maya's marks".
+    public var title: String { "\(name)'s marks" }
+}
+
 /// What the inspector says of the one inspected book's highlights.
 public struct HighlightsSummary: Equatable, Sendable {
     /// "12 highlights", "1 highlight", "No highlights".
@@ -140,6 +170,8 @@ public struct HighlightsSummary: Equatable, Sendable {
     public var first: [HighlightRow]
     /// Whether the book has more than those.
     public var hasMore: Bool
+    /// One line for each other person with marks of the book, by name: "Maya: 3 marks".
+    public var others: [String] = []
 
     static let shown = 3
 
@@ -148,6 +180,10 @@ public struct HighlightsSummary: Equatable, Sendable {
         first = highlights.prefix(Self.shown).map { HighlightRow($0) }
         hasMore = count > first.count
     }
+
+    /// Whether there is anything for the sheet to show: the book's own highlights, or
+    /// someone else's marks.
+    public var canShowAll: Bool { hasMore || !first.isEmpty || !others.isEmpty }
 }
 
 extension BookRow {
@@ -182,7 +218,13 @@ extension AppModel {
         guard case .one(let detail, _) = inspecting else { return nil }
         // Until the book's own have been read, how many is known from its row.
         let count = detail.highlights.isEmpty ? highlightCount(for: detail.row.id) : detail.highlights.count
-        return HighlightsSummary(count: count, highlights: detail.highlights)
+        var summary = HighlightsSummary(count: count, highlights: detail.highlights)
+        // As in the sheet, someone with no name here is left out.
+        summary.others = detail.othersMarkCounts
+            .compactMap { id, count in patronNames[id].map { (name: $0, count: count) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map { "\($0.name): \(HighlightText.marks($0.count))" }
+        return summary
     }
 
     /// Whether the inspected book's highlights can be shown now: one book of the
@@ -241,13 +283,32 @@ public final class HighlightsSession {
     public let title: String
     /// Every highlight of the book, in the order of the book.
     private var all: [HighlightRow]
-    /// Narrows `rows` to the highlights whose passage or note holds its words.
+    /// Narrows `rows` and `others` to the highlights and marks whose passage or note holds its words.
     public var filterText = ""
+
+    /// Each other person's marks of the book, under their name, whatever the filter.
+    private var allOthers: [OthersMarks] = []
+
+    private var filterWords: [String] {
+        filterText.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
 
     /// The highlights shown: all of them, or those the filter leaves.
     public var rows: [HighlightRow] {
-        let words = filterText.split(whereSeparator: \.isWhitespace).map(String.init)
+        let words = filterWords
         return words.isEmpty ? all : all.filter { $0.holds(words) }
+    }
+
+    /// Each other person's marks of the book that the filter leaves, under their name: shown
+    /// only, never changed, removed or exported here. A person none of whose marks is left is not.
+    public var others: [OthersMarks] {
+        let words = filterWords
+        guard !words.isEmpty else { return allOthers }
+        return allOthers.compactMap { part in
+            var part = part
+            part.rows = part.rows.filter { $0.holds(words) }
+            return part.rows.isEmpty ? nil : part
+        }
     }
 
     /// "12 highlights": all the book has, whatever the filter.
@@ -269,6 +330,18 @@ public final class HighlightsSession {
     private func reload() async {
         guard let read = try? await worker.highlights(forBook: bookId) else { return }
         all = read.map { HighlightRow($0) }
+        let marks = (try? await worker.marksOfOthers(ofBook: bookId)) ?? []
+        let names = model.patronNames
+        var parts: [OthersMarks] = []
+        for mark in marks {
+            guard let name = names[mark.patronId] else { continue }
+            if parts.last?.id == mark.patronId {
+                parts[parts.count - 1].rows.append(HighlightRow(mark))
+            } else {
+                parts.append(OthersMarks(id: mark.patronId, name: name, rows: [HighlightRow(mark)]))
+            }
+        }
+        allOthers = parts
     }
 
     /// One change to the book's highlights, as an operation of the model's: everything

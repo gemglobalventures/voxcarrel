@@ -148,7 +148,7 @@ public struct GenreFill: Sendable {
         }
 
         guard let title = book.title.nonBlank else { return proposal }
-        let query = LookupQuery(title: title, author: book.author?.nonBlank ?? "")
+        let query = LookupQuery(title: LookupQuery.searchTitle(title), author: book.author?.nonBlank ?? "")
         for source in [LookupSource.audible, .openLibrary] {
             let results = try await search(query, in: source, noting: &proposal)
                 .filter { !$0.metadata.genres.isEmpty }

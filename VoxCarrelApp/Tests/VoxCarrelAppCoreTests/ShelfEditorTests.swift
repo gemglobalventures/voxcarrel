@@ -80,8 +80,10 @@ import VoxCarrelCore
         #expect(format.choices.map(\.title) == ["Audiobook", "Ebook", "Audiobook and ebook", "Comic"])
         #expect(format.condition == .format(.audiobook))
         let status = try row(editor, .status)
-        #expect(status.choices.map(\.title) == ["Unread", "In Progress", "Finished"])
+        #expect(status.choices.map(\.title) == ["Unread", "In Progress", "Finished", "Did Not Finish"])
         #expect(status.condition == .status(.unread))
+        editor.setChoice(ReadStatus.didNotFinish.rawValue, for: status.id)
+        #expect(try row(editor, .status).condition == .status(.didNotFinish))
         #expect(try row(editor, .genreGroup).choices.count == GenreGroup.allCases.count)
         #expect(try row(editor, .genreGroup).condition == .genreGroup(GenreGroup.allCases[0]))
 

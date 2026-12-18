@@ -158,11 +158,13 @@ extension ShelfCondition {
         case .format(.both): return item.hasAudio && item.hasEbook
         case .format(.comic): return item.isComic
         case .status(let status): return book.readStatus == status
-        case .genre(let name): return has(book.genres, name)
+        case .genre(let name):
+            let wanted = name.trimmingCharacters(in: .whitespaces)
+            return !wanted.isEmpty && book.genres.contains { GenreName.same($0.trimmingCharacters(in: .whitespaces), wanted) }
         case .genreGroup(let group): return item.genreGroups.contains(group)
         case .author(let name): return has(book.authors, name)
         case .narrator(let name): return has(book.narrators, name)
-        case .series(let name): return has([book.series ?? ""], name)
+        case .series(let name): return SeriesName.same(book.series, name)
         case .tag(let name): return has(book.tags, name)
         case .ratingAtLeast(let stars): return book.rating >= max(1, stars)
         case .unrated: return book.rating <= 0

@@ -275,6 +275,7 @@ public enum HardcoverPlan {
         case .unread: .wantToRead
         case .inProgress: .reading
         case .finished: .read
+        case .didNotFinish: .didNotFinish
         }
     }
 
@@ -284,18 +285,11 @@ public enum HardcoverPlan {
         case .wantToRead: .unread
         case .reading, .paused: .inProgress
         case .read: .finished
-        case .didNotFinish, .ignored: nil
+        case .didNotFinish: .didNotFinish
+        case .ignored: nil
         }
     }
 
-    /// How far along a status is: not begun, begun, finished.
-    private static func rank(_ status: ReadStatus) -> Int {
-        switch status {
-        case .unread: 0
-        case .inProgress: 1
-        case .finished: 2
-        }
-    }
 
     public static func changes(here: Here, there: HardcoverOwnedBook?, before: Before? = nil) -> [Change] {
         guard let there else {
@@ -315,10 +309,15 @@ public enum HardcoverPlan {
                 // Never put in step before, or both moved: the side further along is followed,
                 // so that nothing read is ever marked unread by this.
                 if let thereAsHere {
-                    if rank(here.status) > rank(thereAsHere) {
+                    if here.status.rank > thereAsHere.rank {
                         changes.append(.statusThere(from: there.status, to: Self.there(for: here.status)))
-                    } else if rank(thereAsHere) > rank(here.status) {
+                    } else if thereAsHere.rank > here.status.rank {
                         changes.append(.statusHere(from: here.status, to: thereAsHere))
+                    } else if thereAsHere == .didNotFinish {
+                        // As far along, but given up on says more than being read.
+                        changes.append(.statusHere(from: here.status, to: .didNotFinish))
+                    } else if here.status == .didNotFinish {
+                        changes.append(.statusThere(from: there.status, to: .didNotFinish))
                     }
                 } else if here.status == .finished {
                     // Set aside there, finished here: finished is the later word.

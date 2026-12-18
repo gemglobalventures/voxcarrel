@@ -307,4 +307,22 @@ import VoxCarrelCore
         #expect(edits.map(\.metadata.publisher) == ["Ace", "Ace", "Ace"])
         #expect(edits.map(\.metadata.genres) == [["Fantasy"], ["History", "Fantasy"], ["fantasy"]])
     }
+
+    /// Five thousand books selected, sixty genres among them: their genres are summed
+    /// up at once, since the inspector does it on every redraw.
+    @Test(.timeLimit(.minutes(1))) func aBigSelectionsGenresAreSummedQuickly() {
+        let names = (0..<60).map { "Genre \($0)" }
+        let books = (0..<5_000).map { i in
+            var book = Book(metadata: BookMetadata(title: "Book \(i)", authors: ["A"]))
+            book.id = Int64(i + 1)
+            book.genres = [names[i % 60], names[(i * 7) % 60].uppercased(), names[(i * 13) % 60]]
+            return book
+        }
+        var genres: [BulkGenre] = []
+        let took = ContinuousClock().measure { genres = BulkDraft(books: books).genres }
+        #expect(genres.count == 60)
+        #expect(genres.map(\.count).reduce(0, +) >= 5_000)
+        #expect(took < .milliseconds(150), "took \(took)")
+    }
 }
+

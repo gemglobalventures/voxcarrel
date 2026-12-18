@@ -221,17 +221,17 @@ import Testing
         // By Audible's ordering value, then number, then ASIN. The abridged series the
         // answer also names (B07651NXNZ, not a "series" relationship) is no member.
         #expect(list.editions == [
-            AudibleSeriesEdition(
-                asin: "B004FG2QGQ", title: "Without Remorse", number: "1", sort: 1, authors: ["Tom Clancy"],
+            SeriesEdition(
+                id: "B004FG2QGQ", title: "Without Remorse", number: "1", sort: 1, authors: ["Tom Clancy"],
                 narrators: ["Michael Prichard"], minutes: 1627, isAbridged: false, releaseDate: Self.day(2011, 1, 20)),
-            AudibleSeriesEdition(
-                asin: "B00IO1KSDG", title: "Without Remorse", number: "1", sort: 1, authors: ["Tom Clancy"],
+            SeriesEdition(
+                id: "B00IO1KSDG", title: "Without Remorse", number: "1", sort: 1, authors: ["Tom Clancy"],
                 narrators: ["Michael Prichard"], minutes: 1628, isAbridged: false, releaseDate: Self.day(2014, 3, 4)),
-            AudibleSeriesEdition(
-                asin: "B004I6ZR78", title: "Rainbow Six", number: "2", sort: 2, authors: ["Tom Clancy"],
+            SeriesEdition(
+                id: "B004I6ZR78", title: "Rainbow Six", number: "2", sort: 2, authors: ["Tom Clancy"],
                 narrators: ["Michael Prichard"], minutes: 2155, isAbridged: false, releaseDate: Self.day(2011, 1, 7)),
-            AudibleSeriesEdition(
-                asin: "B00J54P7XM", title: "Rainbow Six", number: "2", sort: 2, authors: ["Tom Clancy"],
+            SeriesEdition(
+                id: "B00J54P7XM", title: "Rainbow Six", number: "2", sort: 2, authors: ["Tom Clancy"],
                 narrators: ["Michael Prichard"], minutes: 2155, isAbridged: false, releaseDate: Self.day(2014, 3, 24)),
         ])
     }
@@ -246,14 +246,14 @@ import Testing
         })
         #expect(list.ref == Self.ryan)
         #expect(list.editions.count == 49)
-        #expect(Set(list.editions.map(\.asin)).count == 49)
+        #expect(Set(list.editions.map(\.id)).count == 49)
         // Numbers 1 to 27, in order, each once or twice.
         var numbers: [String] = []
         for edition in list.editions where numbers.last != edition.number { numbers.append(edition.number ?? "?") }
         #expect(numbers == (1...27).map(String.init))
         #expect(list.editions.map(\.sort) == list.editions.map { Double($0.number ?? "") ?? -1 })
         // Within a number, by ASIN.
-        #expect(list.editions.prefix(4).map(\.asin) == ["B078XLLJBN", "B07D2HN6PP", "B004KAPD4Y", "B00I0G84HC"])
+        #expect(list.editions.prefix(4).map(\.id) == ["B078XLLJBN", "B07D2HN6PP", "B004KAPD4Y", "B00I0G84HC"])
         // Two editions of one number, read by different people.
         let first = list.editions.filter { $0.number == "1" }
         #expect(first.map(\.title) == ["The Hunt for Red October", "The Hunt for Red October"])
@@ -310,7 +310,7 @@ import Testing
         // Each member once, as first named, in the order the series names them.
         #expect(queryItems(http.urls[1])["asins"]
             == "B00000000C,B00000000B,B00000000A,B00000000D,B00000000E,B00000000F,B00000000G,B00000000H,B00000000I")
-        #expect(list.editions.map(\.asin) == [
+        #expect(list.editions.map(\.id) == [
             "B00000000G", "B00000000F", "B00000000H", "B00000000A", "B00000000B", "B00000000C", "B00000000D",
             "B00000000E", "B00000000I",
         ])
@@ -336,7 +336,7 @@ import Testing
             url.path.hasSuffix("/B0764TX3PG") ? (fixture("au-series-clark"), 200) : (members, 200)
         }
         let list = try await AudibleSeriesProvider(http: http, store: .us).list(Self.clark)
-        #expect(list.editions.map(\.asin) == ["B004FG2QGQ", "B00J54P7XM"])
+        #expect(list.editions.map(\.id) == ["B004FG2QGQ", "B00J54P7XM"])
         #expect(list.editions.map(\.title) == ["Without Remorse", "Rainbow Six"])
     }
 
@@ -365,15 +365,15 @@ import Testing
     // The entry Audible holds a place with: dated 2200, no length, nobody reading.
     @Test func SC5_aPlaceholderEdition() async throws {
         let list = try await AudibleSeriesProvider(http: Self.recorded(), store: .us).list(Self.chrono)
-        #expect(list.editions.map(\.asin) == [
+        #expect(list.editions.map(\.id) == [
             "1405939958", "B07DK2KCJD", "0593106792", "B07RC4LDGB", "0593287371", "1405948957",
         ])
         #expect(list.editions.map(\.number) == ["19", "19", "20", "20", "21", "21"])
-        #expect(list.editions[3] == AudibleSeriesEdition(
-            asin: "B07RC4LDGB", title: "Tom Clancy Code of Honor", number: "20", sort: 20, authors: ["Marc Cameron"],
+        #expect(list.editions[3] == SeriesEdition(
+            id: "B07RC4LDGB", title: "Tom Clancy Code of Honor", number: "20", sort: 20, authors: ["Marc Cameron"],
             narrators: [], minutes: nil, isAbridged: false, releaseDate: Self.day(2200, 1, 1)))
-        #expect(list.editions[2] == AudibleSeriesEdition(
-            asin: "0593106792", title: "Tom Clancy Code of Honor", number: "20", sort: 20, authors: ["Marc Cameron"],
+        #expect(list.editions[2] == SeriesEdition(
+            id: "0593106792", title: "Tom Clancy Code of Honor", number: "20", sort: 20, authors: ["Marc Cameron"],
             narrators: ["Scott Brick"], minutes: 819, isAbridged: false, releaseDate: Self.day(2019, 11, 19)))
     }
 
@@ -409,8 +409,8 @@ import Testing
         #expect(list.ref.title == String(repeating: "x", count: LookupText.nameLimit))
         let editions = list.editions
         #expect(editions.count == 8)
-        #expect(editions[0] == AudibleSeriesEdition(
-            asin: "B000000001", title: "A Title here", number: "1 .5", sort: 1,
+        #expect(editions[0] == SeriesEdition(
+            id: "B000000001", title: "A Title here", number: "1 .5", sort: 1,
             authors: ["Ann Author", String(repeating: "x", count: LookupText.nameLimit)], narrators: ["Ned Narrator"],
             minutes: nil, isAbridged: true, releaseDate: Self.day(2019, 11, 19)))
         #expect(editions[1].title == String(repeating: "x", count: LookupText.nameLimit))
@@ -648,7 +648,7 @@ import Testing
         let service = Self.service([.audible], [.uk, .us], http: http)
         let list = try await service.audibleSeriesList(Self.clark)
         #expect(list.ref == Self.clark)
-        #expect(list.editions.map(\.asin) == ["B004FG2QGQ", "B00IO1KSDG", "B004I6ZR78", "B00J54P7XM"])
+        #expect(list.editions.map(\.id) == ["B004FG2QGQ", "B00IO1KSDG", "B004I6ZR78", "B00J54P7XM"])
         #expect(http.urls.count == 2)
         #expect(http.urls.allSatisfy { $0.host == "api.audible.com" })
         // Its failure is thrown as it is.

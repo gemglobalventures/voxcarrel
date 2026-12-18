@@ -34,6 +34,12 @@ public final class LibraryService {
     /// catalogue has them: set while changes that were held are caught up with.
     var forcedWrites: Set<Int64> = []
 
+    /// What the newest batch of the journal allows: `undoLabel`.
+    var keptUndo: KeptUndo?
+
+    /// What each batch of the journal involves: `newestBatchInvolving`.
+    var keptJournalIndex: JournalIndex?
+
     /// Test seam: called immediately before every `store.apply`. Throwing from it stands
     /// in for a failed commit.
     var beforeCommit: (() throws -> Void)?
@@ -199,10 +205,20 @@ public final class LibraryService {
     func setAsideWhatTheLibraryHolds(
         in result: inout ScanResult, progress: ((_ done: Int, _ total: Int) -> Void)? = nil
     ) {
-        guard (try? store.knowsFilesAgain()) ?? true,
-              let arrived = try? store.arrivedPrints(), let contents = try? store.contentPrints(),
-              !arrived.isEmpty || !contents.isEmpty, let rows = try? store.allFiles()
-        else { return }
+        let arrived: [String: Int64]
+        let contents: Set<String>
+        let rows: [BookFile]
+        do {
+            guard try store.knowsFilesAgain() else { return }
+            arrived = try store.arrivedPrints()
+            contents = try store.contentPrints()
+            guard !arrived.isEmpty || !contents.isEmpty else { return }
+            rows = try store.allFiles()
+        } catch {
+            // Not "all new": the review says the library could not be compared.
+            result.libraryNotCompared = true
+            return
+        }
         let own = Set(rows.filter { $0.bookId != nil }.map { Self.comparablePath(store.url(for: $0)) })
         // Only a file whose cheap measure a library file shares is read through.
         let prefixes = Set(contents.compactMap(ContentPrint.prefix(of:)))
@@ -750,6 +766,14 @@ public final class LibraryService {
         var sentRecordMoves: [LibraryChange.SentRecordMove] = []
         /// For a merge: the collections the kept book joins.
         var membershipsAdded: [LibraryChange.Membership] = []
+        /// When true, undo puts back the books' read status and dates as well.
+        var restoresReading = false
+        /// Finished lines the operation gives another date, as they were.
+        var readingLinesBefore: [ReadingLineBefore] = []
+        /// Books the operation puts at the end of Up Next, which undo takes out again.
+        var upNextAdded: [Int64] = []
+        /// Books the operation takes out of Up Next, which undo puts back at the end.
+        var upNextRemoved: [Int64] = []
 
         mutating func add(
             _ write: LibraryChange.BookWrite, snapshot: BookSnapshot, storedCover: CoverChange,
@@ -776,6 +800,8 @@ public final class LibraryService {
         change.deletedBookIds = operation.deletedBookIds
         change.sentRecordMoves = operation.sentRecordMoves
         change.membershipsAdded = operation.membershipsAdded
+        change.upNextAdded = operation.upNextAdded
+        change.upNextRemoved = operation.upNextRemoved
         if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
@@ -785,6 +811,10 @@ public final class LibraryService {
             books = try store.apply(change) { written in
                 var snapshot = OperationSnapshot(token: operation.token, books: operation.snapshots)
                 snapshot.merge = operation.merge
+                snapshot.restoresReading = operation.restoresReading
+                snapshot.readingLinesBefore = operation.readingLinesBefore
+                snapshot.upNextAdded = operation.upNextAdded
+                snapshot.upNextRemoved = operation.upNextRemoved
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }

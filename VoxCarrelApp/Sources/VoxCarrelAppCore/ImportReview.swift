@@ -286,6 +286,9 @@ public struct ImportReview: Equatable, Sendable {
     /// How many of the files that were read the library already has, byte for byte.
     /// They are not among the entries.
     public var alreadyInLibrary = 0
+    /// The library's own files could not be read to compare: some entries may be books
+    /// it has (`libraryNotComparedLine`).
+    public var libraryNotCompared = false
     /// Which entries the list shows.
     public var filter: Filter = .all
     public var copyInsteadOfMove: Bool

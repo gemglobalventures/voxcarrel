@@ -6,6 +6,18 @@ public enum ReadStatus: String, Codable, Sendable, CaseIterable {
     case unread
     case inProgress
     case finished
+    /// Given up on. Saved as "didNotFinish", which 1.0 cannot read.
+    case didNotFinish
+
+    /// How far along a status is: unread 0, begun 1, finished 2. Did not finish is begun.
+    /// Where two are equal, the one already held is kept.
+    public var rank: Int {
+        switch self {
+        case .unread: 0
+        case .inProgress, .didNotFinish: 1
+        case .finished: 2
+        }
+    }
 }
 
 /// A place other than the library's own files where a book can be held.
@@ -313,7 +325,19 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
     public var isHidden = false
     public var dateAdded: Date
     /// Change with `setReadStatus(_:on:)` so the dates stay consistent.
-    public var readStatus: ReadStatus
+    public var readStatus: ReadStatus {
+        didSet { (storedStatus, gaveUp) = Self.stored(readStatus) }
+    }
+    /// The status as the catalogue keeps it, in the three words 1.0 knows: a book given
+    /// up on is kept as in progress, with `gaveUp` beside it. 1.0 reads it as begun and
+    /// cannot be stopped from opening the library by it; 1.1 reads it as given up on
+    /// while the two still agree.
+    private var storedStatus: ReadStatus = .unread
+    private var gaveUp = false
+
+    private static func stored(_ status: ReadStatus) -> (ReadStatus, Bool) {
+        status == .didNotFinish ? (.inProgress, true) : (status, false)
+    }
     public var dateStarted: Date?
     public var dateFinished: Date?
     /// Fields that no file of this book holds; they live in the database only.
@@ -363,7 +387,8 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         case id, title, subtitle, authors, narrators, series, seriesNumber, genres, genreSource, genreTag
         case year, publisher, summary
         case language, isbn, asin, durationSeconds, pageCount, wordCount, tags, rating, folderPath, needsAttention, isHidden
-        case dateAdded, readStatus, dateStarted, dateFinished, appOnlyFields
+        case dateAdded, dateStarted, dateFinished, appOnlyFields
+        case storedStatus = "readStatus", gaveUp
         case storedCopies = "externalCopies"
         case editionKind, partsAppearMissing, workKey, editionSuffix, keptOutside, customValues
     }
@@ -408,7 +433,8 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
 
     /// Sets the read status and keeps the dates consistent with it:
     /// unread clears both; in progress records when it started and clears the
-    /// finish date; finished records the finish date (and a start date if none).
+    /// finish date; finished records the finish date (and a start date if none); did not
+    /// finish changes neither date.
     public mutating func setReadStatus(_ status: ReadStatus, on date: Date = Date()) {
         readStatus = status
         switch status {
@@ -421,6 +447,9 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         case .finished:
             dateStarted = dateStarted ?? date
             dateFinished = date
+        case .didNotFinish:
+            // Both dates stay: when it was begun, and any earlier finish.
+            break
         }
     }
 
@@ -463,7 +492,11 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         needsAttention = try c.decodeIfPresent(Bool.self, forKey: .needsAttention) ?? false
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
         dateAdded = try c.decodeIfPresent(Date.self, forKey: .dateAdded) ?? Date(timeIntervalSinceReferenceDate: 0)
-        readStatus = try c.decodeIfPresent(ReadStatus.self, forKey: .readStatus) ?? .unread
+        // "didNotFinish" as itself was written by 1.1 test builds; it is read still.
+        let stored = try c.decodeIfPresent(ReadStatus.self, forKey: .storedStatus) ?? .unread
+        let gaveUp = (try? c.decodeIfPresent(Bool.self, forKey: .gaveUp)) ?? false
+        readStatus = stored == .inProgress && gaveUp ? .didNotFinish : stored
+        (storedStatus, self.gaveUp) = Self.stored(readStatus)
         dateStarted = try c.decodeIfPresent(Date.self, forKey: .dateStarted)
         dateFinished = try c.decodeIfPresent(Date.self, forKey: .dateFinished)
         appOnlyFields = try c.decodeIfPresent([MetadataField].self, forKey: .appOnlyFields) ?? []
@@ -765,6 +798,11 @@ struct SeriesLinkRecord: Codable, Equatable, Sendable, FetchableRecord, MutableP
     /// `audibleSeriesId` and `audibleSeriesTitle` hold that source's id and title for
     /// the series, and `store` says nothing.
     var source: String = SeriesSource.audible.rawValue
+    /// A `SeriesLinkOrigin` raw value: how the list came to be the series' list.
+    var origin: String = SeriesLinkOrigin.first.rawValue
+    /// For a list kept because an earlier source was passed over: that source and why,
+    /// as `SeriesPass.stored` writes it. Nil otherwise.
+    var fellFrom: String?
 
     mutating func didInsert(_ inserted: InsertionSuccess) {
         id = inserted.rowID
@@ -800,6 +838,8 @@ struct SeriesEntryRecord: Codable, Equatable, Sendable, FetchableRecord, Mutable
     var isAbridged: Bool?
     var releaseDate: Date?
     var isHidden: Bool
+    /// The ISBNs its editions give, the preferred's first.
+    var isbns: [String] = []
 
     mutating func didInsert(_ inserted: InsertionSuccess) {
         id = inserted.rowID
@@ -813,8 +853,9 @@ struct SeriesEntryRecord: Codable, Equatable, Sendable, FetchableRecord, Mutable
         number = entry.number
         sort = entry.sort.isFinite ? entry.sort : .greatestFiniteMagnitude
         title = entry.preferred.title
-        asins = entry.asins
+        asins = entry.ids
         titles = entry.titles
+        isbns = entry.isbns
         authors = entry.preferred.authors
         narrators = entry.preferred.narrators
         minutes = entry.preferred.minutes
@@ -828,10 +869,11 @@ struct SeriesEntryRecord: Codable, Equatable, Sendable, FetchableRecord, Mutable
     var entry: SeriesEntry {
         SeriesEntry(
             number: number, sort: sort,
-            preferred: AudibleSeriesEdition(
-                asin: asins.first ?? "", title: title, number: number, sort: sort, authors: authors,
-                narrators: narrators, minutes: minutes, isAbridged: isAbridged, releaseDate: releaseDate),
-            asins: asins, titles: titles.isEmpty ? [title] : titles)
+            preferred: SeriesEdition(
+                id: asins.first ?? "", title: title, number: number, sort: sort, authors: authors,
+                narrators: narrators, minutes: minutes, isAbridged: isAbridged, releaseDate: releaseDate,
+                isbn: isbns.first),
+            ids: asins, titles: titles.isEmpty ? [title] : titles, isbns: isbns)
     }
 }
 

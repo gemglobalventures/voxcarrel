@@ -1,0 +1,37 @@
+{
+ "data": {
+  "search": {
+   "results": {
+    "found": 1,
+    "hits": [
+     {
+      "document": {
+       "author": {
+        "id": 192259,
+        "name": "Mick Herron",
+        "slug": "mick-herron"
+       },
+       "author_name": "Mick Herron",
+       "books": [
+        "Slow Horses",
+        "Dead Lions",
+        "Real Tigers",
+        "Spook Street",
+        "London Rules"
+       ],
+       "books_count": 18,
+       "flags_librarian_only": false,
+       "id": "6427",
+       "name": "Slough House",
+       "primary_books_count": 9,
+       "readers_count": 2746,
+       "slug": "slough-house"
+      }
+     }
+    ],
+    "out_of": 295415,
+    "page": 1
+   }
+  }
+ }
+}

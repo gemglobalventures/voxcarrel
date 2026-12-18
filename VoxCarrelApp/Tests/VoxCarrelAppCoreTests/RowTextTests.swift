@@ -104,7 +104,7 @@ import VoxCarrelCore
 
     /// T3
     @Test func readStatusesHaveNames() {
-        #expect(ReadStatus.allCases.map(\.title) == ["Unread", "In Progress", "Finished"])
+        #expect(ReadStatus.allCases.map(\.title) == ["Unread", "In Progress", "Finished", "Did Not Finish"])
     }
 
     // MARK: T4 The cell's tooltip

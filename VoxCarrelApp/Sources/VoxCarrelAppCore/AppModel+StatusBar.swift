@@ -14,7 +14,7 @@ extension AppModel {
     /// SB1–SB4: the status bar; nil where there is no list of books to speak of (the
     /// Inbox, or a library that is not open).
     public var statusBar: StatusBar? {
-        guard sidebarSelection != .inbox, rowsLoaded else { return nil }
+        guard !sidebarSelection.showsNoBookRows, rowsLoaded else { return nil }
         // SV6: the books of the library; not the rows for books it does not have.
         let listed = rows.filter { !$0.isMissing }
         let chosen = listed.filter { selection.contains($0.id) }

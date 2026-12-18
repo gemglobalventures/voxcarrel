@@ -6,10 +6,11 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 
 ## Next: what you have read
 
-- [ ] Reading history from a Goodreads or StoryGraph export: the dates you read, your ratings and what you want to read
+- [ ] Reading history from a Goodreads or StoryGraph export: the dates you read, your ratings, and the books you want to read that the library has, put in Up Next
 - [ ] A Statistics page: the books and hours you finished, by month and year, and by genre, author and narrator
 - [ ] Your library in figures: books by form and format, size on disk, how much is unread
 - [ ] A library card: one picture of your year or your library, made to be shared
+- [ ] Quill, Gleeman's raven, on the Statistics page with an odd fact about your year, nine badges, and a goal of books a year, for each reader
 
 ## Then: a collection in many places
 
@@ -33,6 +34,7 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 - [ ] Older ebook formats made into EPUB without calibre installed
 - [ ] Several libraries, with a switcher
 - [ ] Export to a calibre library or a plain folder
+- [ ] Chapters read from a cue sheet that comes with an audiobook
 
 ---
 

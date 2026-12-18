@@ -23,6 +23,13 @@ extension AppModel {
         return draft.appOnlyMarkers(hasCover: detail.row.coverURL != nil)
     }
 
+    /// The lines of the "Read" list for the one inspected book; empty when one book is not
+    /// what is inspected.
+    public var readingsOfSelected: [ReadingLine] {
+        guard case .one(let detail, _) = inspecting else { return [] }
+        return detail.readings.map { ReadingLine($0, names: patronNames) }
+    }
+
     /// N3
     public var draftCover: DraftCover {
         guard case .one(let detail, let draft) = inspecting else { return .none }
@@ -241,4 +248,49 @@ extension BulkDraft {
         guard isBlank else { return nil }
         return "Will be cleared on \(books.count == 1 ? "1 book" : "\(books.count) books")"
     }
+}
+
+/// One line of the "Read" list: a reading of the book, as the day it was finished.
+public struct ReadingLine: Equatable, Identifiable, Sendable {
+    /// The id of the reading.
+    public var id: Int64
+    /// "12 Jan 2026" (as the Mac writes a short date), or "Date unknown".
+    public var text: String
+    /// The day, when it is known: what the line's date picker starts at.
+    public var date: Date?
+    /// The name for a reading that is not the owner's, a removed person's too; nil for the owner's.
+    public var who: String?
+
+    public init(
+        _ reading: Reading, names: [Int64: String] = [:], locale: Locale = .current, timeZone: TimeZone = .current
+    ) {
+        id = reading.id
+        who = reading.patronId.map { names[$0] ?? PatronsText.someoneElse }
+        date = reading.finished
+        text = reading.finished.map { Self.dayText($0, locale: locale, timeZone: timeZone) } ?? Self.unknownText
+    }
+
+    public static let unknownText = "Date unknown"
+
+    /// The line as read out and shown: the day, then "· Maya" for a reading that is not the owner's.
+    public var shown: String { who.map { "\(text) · \($0)" } ?? text }
+
+    public static func dayText(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: timeZone))
+    }
+}
+
+/// What the popover of "Add a Reading…" and "Set Date…" holds until it is confirmed: a day,
+/// and whether the date is unknown. Nothing is written until the person confirms.
+public struct ReadingDraft: Equatable, Sendable {
+    public var day: Date
+    public var isUnknown = false
+
+    public init(day: Date = Date(), isUnknown: Bool = false) {
+        self.day = day
+        self.isUnknown = isUnknown
+    }
+
+    /// The day to write; nil when the date is unknown.
+    public var chosen: Date? { isUnknown ? nil : day }
 }

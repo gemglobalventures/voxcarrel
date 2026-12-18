@@ -51,6 +51,16 @@ struct HighlightBody: View {
     }
 }
 
+private extension OthersMarks {
+    /// What the list knows this person's part by.
+    var listKey: String { "person.\(id)" }
+}
+
+private extension HighlightRow {
+    /// What the list knows another person's mark by.
+    var markKey: String { "mark.\(id)" }
+}
+
 /// Lets text be selected, or leaves it as it is.
 private struct Selectable: ViewModifier {
     let isOn: Bool
@@ -155,7 +165,7 @@ struct HighlightsSheet: View {
     @ViewBuilder private var list: some View {
         let session = session
         Group {
-            if let empty = session.emptyText {
+            if let empty = session.emptyText, session.others.isEmpty {
                 Text(empty)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -163,6 +173,13 @@ struct HighlightsSheet: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        if let empty = session.emptyText {
+                            Text(empty)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 8)
+                                .accessibilityIdentifier("highlights.sheet.empty")
+                            Divider()
+                        }
                         ForEach(session.rows) { row in
                             // Handed what it shows and what its commands do.
                             HighlightSheetRow(
@@ -173,6 +190,23 @@ struct HighlightsSheet: View {
                                 editNote: { session.editNote(row) }, cancelNote: { session.cancelEditNote() },
                                 saveNote: { Task { await session.saveNote() } }, delete: { session.delete(row) })
                             Divider()
+                        }
+                        // Each other person's marks, shown and nothing more: they are changed only on their devices.
+                        // Keyed apart from the highlights above and from each other: a mark whose number is
+                        // also its person's was drawn as an empty row.
+                        ForEach(session.others, id: \.listKey) { part in
+                            Text(part.title)
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.top, 14)
+                                .padding(.bottom, 2)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("highlights.sheet.others.\(part.id)")
+                            ForEach(part.rows, id: \.markKey) { row in
+                                HighlightBody(row: row, isInSheet: true)
+                                    .padding(.vertical, 8)
+                                    .accessibilityIdentifier("highlights.sheet.others.\(part.id).row.\(row.id)")
+                                Divider()
+                            }
                         }
                     }
                     .padding(.horizontal, 10)

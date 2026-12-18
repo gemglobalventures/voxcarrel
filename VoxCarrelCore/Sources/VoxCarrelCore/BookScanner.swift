@@ -52,6 +52,9 @@ public struct ScanResult: Equatable, Sendable {
     /// Files that are byte for byte the same as a file the library already has. They
     /// are not offered: the book is there. Filled in only by a library's own scan.
     public var alreadyInLibrary: [URL] = []
+    /// True when the library's own files could not be read to hold these against: what
+    /// is offered may include books the library has.
+    public var libraryNotCompared = false
 
     public init() {}
 }
