@@ -1229,6 +1229,27 @@ public final class LibraryStore: Sendable {
         try dbQueue.read { db in try BookFile.fetchOne(db, key: id) }
     }
 
+    /// The file rows of one role, of every book, ordered as `allFiles()`.
+    public func files(role: FileRole) throws -> [BookFile] {
+        let scope = BookScope.ofBookIds
+        return try dbQueue.read { db in
+            try BookFile.fetchAll(
+                db, sql: "SELECT * FROM bookFile WHERE role = ?\(scope) ORDER BY bookId, position", arguments: [role.rawValue])
+        }
+    }
+
+    /// How many file rows of one role there are, the newest row's id and the sum of their
+    /// ids: one row read, which changes whenever a file of that role is added, removed
+    /// or written again.
+    public func fileRowStamp(role: FileRole) throws -> [Int64] {
+        try dbQueue.read { db in
+            let row = try Row.fetchOne(
+                db, sql: "SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(id), 0) FROM bookFile WHERE role = ?",
+                arguments: [role.rawValue])
+            return [row?[0] ?? 0, row?[1] ?? 0, row?[2] ?? 0]
+        }
+    }
+
     /// Every file row of every book, ordered by book and then position.
     public func allFiles() throws -> [BookFile] {
         let visibleOnly = BookScope.visibleOnly
