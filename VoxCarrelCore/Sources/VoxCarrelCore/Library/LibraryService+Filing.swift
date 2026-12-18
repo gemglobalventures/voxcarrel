@@ -272,8 +272,11 @@ extension LibraryService {
         var owners = FolderOwners()
         let comics = try store.comicBookIds()
         for (id, path) in try store.bookFolders() {
-            let name = path.split(separator: "/").last.map(loose)
-            guard bookIds.contains(id) || path.hasPrefix("/") || name.map(lasts.contains) == true else { continue }
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            // A path that goes round about is keyed by where it leads: always looked at.
+            let roundAbout = parts.contains { $0.isEmpty || $0 == "." || $0 == ".." }
+            guard bookIds.contains(id) || path.hasPrefix("/") || roundAbout || parts.last.map(loose).map(lasts.contains) == true
+            else { continue }
             owners.set(storedFolderKey(path), for: id, kind: comics.contains(id) ? .comic : .ebook)
         }
         return owners

@@ -61,7 +61,8 @@ extension LibraryService {
             for: book.metadata, kind: BookKind(of: files), pattern: pattern,
             titleSuffix: book.editionSuffix)
         else { return nil }
-        var owners = try folderKey(folder).map { try folderOwners(near: $0, including: bookId) }
+        // As before, a folder list that cannot be read takes nothing.
+        var owners = folderKey(folder).flatMap { try? folderOwners(near: $0, including: bookId) }
         guard isAnotherBooksFolder(folder, for: bookId, kind: BookKind(of: files), owners: &owners)
         else { return nil }
         return Self.folderTakenReason

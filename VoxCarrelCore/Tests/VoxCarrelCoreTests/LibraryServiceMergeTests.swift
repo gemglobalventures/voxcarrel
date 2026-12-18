@@ -1179,4 +1179,14 @@ final class EndingFailingFileManager: FileManager, @unchecked Sendable {
         #expect(try f.service.unfiledReason(for: a) == LibraryService.folderTakenReason)
         #expect(try f.service.bookUsingFolder(of: a)?.id == b)
     }
+
+    /// Nor when the other book's folder is stored by a path that goes down and back up.
+    @Test func aFolderStoredByAWayRoundIsStillFoundTaken() throws {
+        let f = try F()
+        let (a, b, _) = try ownersCase(f)
+        var other = try book(f, b)
+        other.folderPath = try #require(other.folderPath) + "/Extras/.."
+        try f.store.update(other)
+        #expect(try f.service.unfiledReason(for: a) == LibraryService.folderTakenReason)
+    }
 }
