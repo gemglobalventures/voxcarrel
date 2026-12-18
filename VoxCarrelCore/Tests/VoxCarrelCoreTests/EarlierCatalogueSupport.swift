@@ -9,8 +9,9 @@ typealias EarlierRow = [String: DatabaseValue]
 /// added. They are left out of the comparison, and have tests of their own.
 /// So is the column v13 added to the file table, for what a file was when it arrived,
 /// and the one v18 added to the book table, for a book kept out of sight (HB1 onwards).
-/// And the one v28 added to the book table, for the owner's own fields (CF5 tests it).
-private let genreColumns: Set<String> = ["genre", "genreSource", "genres", "genreTag", "arrivedPrint", "contentPrint", "isHidden", "lengthMeasured", "wordCount", "workKey", "editionSuffix", "keptOutside", "customValues", "checked"]
+/// And the one v28 added to the book table, for the owner's own fields (CF5 tests it),
+/// and the one v33 adds, for a book given up on (DidNotFinishTests test it).
+private let genreColumns: Set<String> = ["genre", "genreSource", "genres", "genreTag", "arrivedPrint", "contentPrint", "isHidden", "lengthMeasured", "wordCount", "workKey", "editionSuffix", "keptOutside", "customValues", "checked", "gaveUp"]
 
 /// The column v21 added to the table of series links, for whose list a link holds.
 /// Left out of the comparison of that table alone; WL1 and WL2 test it.
