@@ -304,6 +304,9 @@ import VoxCarrelFixtures
         // Said to have changed something: read again.
         #expect(await h.model.performQuietly(retitle("Seen")) == true)
         #expect(h.model.rows.first { $0.id == id }?.book.metadata.title == "Seen")
+        // Work that failed is not done: nil, so that it is tried again.
+        struct Failure: Error {}
+        #expect(await h.model.performQuietly { _ in throw Failure() } == nil)
     }
 
     @Test func EX5b_extensionWorkIsNotRunWithoutALibrary() async throws {

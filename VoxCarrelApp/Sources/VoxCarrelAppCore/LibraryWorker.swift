@@ -501,6 +501,8 @@ public actor LibraryWorker {
         }
         let signature = hasher.finalize()
         if let kept = keptDiskBytes, kept.signature == signature { return kept.bytes }
+        // The files have changed: each is asked again, as the total always was.
+        keptFileSizes = [:]
         let bytes = files.reduce(Int64(0)) { total, file in total + size(of: file) }
         keptDiskBytes = (signature, bytes)
         return bytes
@@ -510,9 +512,10 @@ public actor LibraryWorker {
     /// same place. A file that only changed inside keeps the size it had, as the total does.
     private func size(of file: BookFile) -> Int64 {
         if let id = file.id, let kept = keptFileSizes[id], kept.path == file.path { return kept.size }
-        let size = Int64((try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        if let id = file.id { keptFileSizes[id] = (file.path, size) }
-        return size
+        // A file not there to ask (a drive away) counts as nothing now, and is asked again.
+        guard let found = (try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return 0 }
+        if let id = file.id { keptFileSizes[id] = (file.path, Int64(found)) }
+        return Int64(found)
     }
 
     // MARK: Genres

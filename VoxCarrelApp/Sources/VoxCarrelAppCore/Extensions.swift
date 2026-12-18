@@ -410,6 +410,25 @@ extension AppModel {
         return succeeded
     }
 
+    /// Work done out of sight that says whether it changed anything: what is shown is
+    /// read again only when it did, or when it failed part way. Nil when the app is busy
+    /// or the work threw, so that the caller tries again; otherwise whether it changed
+    /// something.
+    public func performQuietly(_ work: (LibraryWorker) async throws -> Bool) async -> Bool? {
+        guard busyLabel == nil, let worker, layoutPreview == nil,
+              sendSession == nil || sendIsActing, mergeSession == nil || mergeIsActing
+        else { return nil }
+        do {
+            let changed = try await work(worker)
+            if changed { await reloadAll(keepEdits: true) }
+            return changed
+        } catch {
+            show(error)
+            await reloadAll(keepEdits: true)
+            return nil
+        }
+    }
+
     /// EX7: runs work nobody asked for (what a device reports, a place to set against a
     /// book's text) out of sight: `busyLabel` is not set, so no progress sheet comes up
     /// over the window, and a sheet put up while the app is in the background bounces its
@@ -420,24 +439,6 @@ extension AppModel {
     /// throws is shown as a sentence, as an operation's is.
     ///
     /// - Returns: What the work returned; nil when it was not run or threw.
-    /// Work done out of sight that says whether it changed anything: what is shown is
-    /// read again only when it did (or when it failed part way). Nil when the app is busy
-    /// and the work was not done; otherwise whether it changed something.
-    public func performQuietly(_ work: (LibraryWorker) async throws -> Bool) async -> Bool? {
-        guard busyLabel == nil, let worker, layoutPreview == nil,
-              sendSession == nil || sendIsActing, mergeSession == nil || mergeIsActing
-        else { return nil }
-        var changed: Bool
-        do {
-            changed = try await work(worker)
-        } catch {
-            show(error)
-            changed = true
-        }
-        if changed { await reloadAll(keepEdits: true) }
-        return changed
-    }
-
     public func performQuietly<T>(changing: Bool, _ work: (LibraryWorker) async throws -> T) async -> T? {
         guard busyLabel == nil, let worker, layoutPreview == nil,
               sendSession == nil || sendIsActing, mergeSession == nil || mergeIsActing

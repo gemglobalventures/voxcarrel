@@ -99,6 +99,16 @@ import VoxCarrelFixtures
         files[0].path = "Calloway/Harbour Lights/Moved.m4b"
         try store.replaceFiles(bookId: id, files: files)
         #expect(try await worker.statisticsRead().bytes[id] == 9_000)
+        // A file not there to ask (a drive away) is asked again when it is back.
+        let moved = folder.appendingPathComponent("Moved.m4b")
+        let aside = root.appendingPathComponent("aside.m4b")
+        try FileManager.default.moveItem(at: moved, to: aside)
+        var later = try store.files(bookId: id)
+        later[0].path = "Calloway/Harbour Lights/Later.m4b"
+        try store.replaceFiles(bookId: id, files: later)
+        #expect(try await worker.statisticsRead().bytes[id] == 0)
+        try FileManager.default.moveItem(at: aside, to: folder.appendingPathComponent("Later.m4b"))
+        #expect(try await worker.statisticsRead().bytes[id] == 9_000)
     }
 
     @Test func changingTheYearChangesTheFigures() async throws {
