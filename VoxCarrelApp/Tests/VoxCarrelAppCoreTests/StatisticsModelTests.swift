@@ -74,6 +74,33 @@ import VoxCarrelFixtures
         #expect(stats.library.bytes == 2_500)
     }
 
+    /// Statistics is read again after every change while it is open: the size of each
+    /// file is asked of the disk once, and kept for as long as the file is where it was,
+    /// as the sidebar's total is. 50,000 files asked again each time took seconds, and
+    /// far longer on a network drive.
+    @Test func eachFilesSizeIsAskedOnceAndKept() async throws {
+        let root = try makeTempDir()
+        let store = try LibraryStore(libraryRoot: root)
+        let folder = root.appendingPathComponent("Calloway/Harbour Lights")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let audio = folder.appendingPathComponent("Harbour Lights.m4b")
+        try Data(count: 2_000).write(to: audio)
+        let id = try #require(try store.insert(
+            Book(metadata: BookMetadata(title: "Harbour Lights", authors: ["Ines Calloway"]), folderPath: "Calloway/Harbour Lights", needsAttention: false),
+            files: [BookFile(path: "Calloway/Harbour Lights/Harbour Lights.m4b", format: .m4b, role: .audio, position: 0)]).id)
+        let worker = try LibraryWorker(libraryRoot: root)
+        #expect(try await worker.statisticsRead().bytes[id] == 2_000)
+        // Rewritten where it is: the size kept is given, the disk not asked again.
+        try Data(count: 9_000).write(to: audio)
+        #expect(try await worker.statisticsRead().bytes[id] == 2_000)
+        // Moved: asked again.
+        try FileManager.default.moveItem(at: audio, to: folder.appendingPathComponent("Moved.m4b"))
+        var files = try store.files(bookId: id)
+        files[0].path = "Calloway/Harbour Lights/Moved.m4b"
+        try store.replaceFiles(bookId: id, files: files)
+        #expect(try await worker.statisticsRead().bytes[id] == 9_000)
+    }
+
     @Test func changingTheYearChangesTheFigures() async throws {
         let h = try await Harness.demo()
         let titles = sixTitles(h)

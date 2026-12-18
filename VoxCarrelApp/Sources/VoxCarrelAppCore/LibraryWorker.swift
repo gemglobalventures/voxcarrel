@@ -28,6 +28,8 @@ public actor LibraryWorker {
     public nonisolated let strayIds = OSAllocatedUnfairLock<[Int64]>(initialState: [])
     /// The library's size on disk as last worked out, and for which files (`diskBytes(of:)`).
     private var keptDiskBytes: (signature: Int, bytes: Int64)?
+    /// Each file's size on disk as last asked, by the file and where it was then.
+    private var keptFileSizes: [Int64: (path: String, size: Int64)] = [:]
 
     /// Opens (creating if new) the library at `libraryRoot`.
     ///
@@ -191,8 +193,7 @@ public actor LibraryWorker {
                 for file in try store.allFiles() {
                     guard let id = file.bookId else { continue }
                     if file.role != .extra { read.formats[id, default: []].insert(file.format.rawValue) }
-                    let size = (try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-                    read.bytes[id, default: 0] += Int64(size)
+                    read.bytes[id, default: 0] += size(of: file)
                 }
                 read.patrons = try store.patrons()
                 try addBadgeSettings(to: &read)
@@ -500,11 +501,18 @@ public actor LibraryWorker {
         }
         let signature = hasher.finalize()
         if let kept = keptDiskBytes, kept.signature == signature { return kept.bytes }
-        let bytes = files.reduce(Int64(0)) { total, file in
-            total + Int64((try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        }
+        let bytes = files.reduce(Int64(0)) { total, file in total + size(of: file) }
         keptDiskBytes = (signature, bytes)
         return bytes
+    }
+
+    /// One file's size on disk, asked once and kept for as long as the file is at the
+    /// same place. A file that only changed inside keeps the size it had, as the total does.
+    private func size(of file: BookFile) -> Int64 {
+        if let id = file.id, let kept = keptFileSizes[id], kept.path == file.path { return kept.size }
+        let size = Int64((try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        if let id = file.id { keptFileSizes[id] = (file.path, size) }
+        return size
     }
 
     // MARK: Genres
