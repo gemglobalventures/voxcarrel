@@ -24,6 +24,13 @@ extension LibraryService {
         try shelfBooks().filter { shelf.holds($0, now: now) }.map(\.book)
     }
 
+    /// The books any of these shelves holds now, by id: the library is read once for
+    /// all of them.
+    public func bookIds(onAny shelves: [SmartShelf], now: Date = Date()) throws -> Set<Int64> {
+        guard !shelves.isEmpty else { return [] }
+        return Set(try shelfBooks().filter { book in shelves.contains { $0.holds(book, now: now) } }.compactMap(\.book.id))
+    }
+
     /// How many books each of these shelves holds now, by the shelf's id: the library
     /// is read once for all of them.
     public func bookCounts(on shelves: [SmartShelf], now: Date = Date()) throws -> [Int64: Int] {
