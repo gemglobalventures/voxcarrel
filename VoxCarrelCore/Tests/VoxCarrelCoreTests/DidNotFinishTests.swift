@@ -141,5 +141,27 @@ import Testing
         #expect(try again.dbQueue.read { db in try String.fetchOne(db, sql: "SELECT readStatus FROM book WHERE id = ?", arguments: [id]) } == "inProgress")
         #expect(try again.book(id: id)?.readStatus == .didNotFinish)
     }
+
+    /// 1.0 changes the status and leaves the mark alone, for it knows nothing of it: a
+    /// book given up on, made unread and then begun again in 1.0, is begun in 1.1, not
+    /// given up on again.
+    @Test func aStatusChangedInOneZeroTakesTheMarkAway() throws {
+        let f = try F()
+        let id = try add(f, "Gave Up")
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        for status in ["unread", "inProgress"] {
+            try f.store.dbQueue.write { db in
+                try db.execute(sql: "UPDATE book SET readStatus = ? WHERE id = ?", arguments: [status, id])
+            }
+        }
+        #expect(try f.store.book(id: id)?.readStatus == .inProgress)
+        // Given up on again in 1.1, and changed in 1.0 by a write of all it knows that
+        // leaves the status as it was: still given up on.
+        try f.service.setReadStatus(.didNotFinish, for: [id], on: now)
+        try f.store.dbQueue.write { db in
+            try db.execute(sql: "UPDATE book SET readStatus = 'inProgress', rating = 3 WHERE id = ?", arguments: [id])
+        }
+        #expect(try f.store.book(id: id)?.readStatus == .didNotFinish)
+    }
 }
 

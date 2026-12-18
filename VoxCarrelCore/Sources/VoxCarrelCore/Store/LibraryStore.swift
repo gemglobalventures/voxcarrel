@@ -660,6 +660,14 @@ public final class LibraryStore: Sendable {
             // A book given up on is kept in words 1.0 can read: in progress, marked.
             try db.alter(table: "book") { t in t.add(column: "gaveUp", .boolean).notNull().defaults(to: false) }
             try db.execute(sql: "UPDATE book SET readStatus = 'inProgress', gaveUp = 1 WHERE readStatus = 'didNotFinish'")
+            // 1.0 changes the status and knows nothing of the mark: a change of status
+            // that leaves the mark as it was takes it away, so that a book begun again
+            // in 1.0 is not given up on again here. 1.1 writes the two together.
+            try db.execute(sql: """
+                CREATE TRIGGER IF NOT EXISTS bookStatusTakesTheMark AFTER UPDATE OF readStatus ON book
+                WHEN NEW.readStatus <> OLD.readStatus AND NEW.gaveUp = OLD.gaveUp AND NEW.gaveUp = 1
+                BEGIN UPDATE book SET gaveUp = 0 WHERE id = NEW.id; END
+                """)
         }
         return migrator
     }
