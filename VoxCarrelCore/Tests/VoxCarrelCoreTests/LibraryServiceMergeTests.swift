@@ -1165,4 +1165,18 @@ final class EndingFailingFileManager: FileManager, @unchecked Sendable {
         finished.readStatus = .finished
         #expect(LibraryService.mergedDetails(kept: stopped, others: [finished]).readStatus == .finished)
     }
+
+    /// The folder a book belongs in is found taken however the other book's folder is
+    /// spelled in the catalogue: only books whose folder could be it are looked at, and a
+    /// name that differs only in capitals or in how an accent is written can be.
+    @Test func aFolderSpelledOtherwiseIsStillFoundTaken() throws {
+        let f = try F()
+        let (a, b, _) = try ownersCase(f)
+        var other = try book(f, b)
+        let folder = try #require(other.folderPath)
+        other.folderPath = folder.lowercased()
+        try f.store.update(other)
+        #expect(try f.service.unfiledReason(for: a) == LibraryService.folderTakenReason)
+        #expect(try f.service.bookUsingFolder(of: a)?.id == b)
+    }
 }

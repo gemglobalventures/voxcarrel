@@ -55,12 +55,14 @@ extension LibraryService {
             for: book.metadata, kind: BookKind(of: files), pattern: pattern) {
             return reason
         }
-        // FP41
-        var owners: FolderOwners?
+        // FP41. Only the books whose folder could be this one are looked at: this runs
+        // each time a book is selected.
         guard let folder = bookFolder(
             for: book.metadata, kind: BookKind(of: files), pattern: pattern,
-            titleSuffix: book.editionSuffix),
-            isAnotherBooksFolder(folder, for: bookId, kind: BookKind(of: files), owners: &owners)
+            titleSuffix: book.editionSuffix)
+        else { return nil }
+        var owners = try folderKey(folder).map { try folderOwners(near: $0, including: bookId) }
+        guard isAnotherBooksFolder(folder, for: bookId, kind: BookKind(of: files), owners: &owners)
         else { return nil }
         return Self.folderTakenReason
     }

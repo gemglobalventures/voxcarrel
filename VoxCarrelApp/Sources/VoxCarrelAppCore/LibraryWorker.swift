@@ -725,13 +725,7 @@ public actor LibraryWorker {
         }
         let firstAudio = files.first { $0.role == .audio }.map { store.url(for: $0) }
         let chapters = firstAudio.flatMap { DriveProbe.shared.answers($0) ? try? FileMetadataIO().read($0).chapters : nil } ?? []
-        var collectionIds = Set<Int64>()
-        for collection in try store.collections() {
-            guard let id = collection.id else { continue }
-            if try store.books(inCollection: id).contains(where: { $0.id == bookId }) {
-                collectionIds.insert(id)
-            }
-        }
+        let collectionIds = try store.collectionIds(ofBook: bookId)
         let highlights = try store.highlights(forBook: bookId)
         var detail = BookDetail(
             row: row(for: book, id: bookId, files: files, highlights: highlights.count), files: fileRows,

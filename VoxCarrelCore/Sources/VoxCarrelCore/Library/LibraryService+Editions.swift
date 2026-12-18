@@ -153,7 +153,8 @@ extension LibraryService {
     /// for a book that stands alone. Inside `BookScope.visible`, hidden ones are left out.
     public func otherEditions(ofBook id: Int64) throws -> [Book] {
         guard let key = try store.book(id: id)?.workKey else { return [] }
-        return try store.books().filter { $0.workKey == key && $0.id != id }.sorted {
+        let visibleOnly = BookScope.visibleOnly
+        return try store.books(ofWorks: [key]).filter { $0.id != id && !(visibleOnly && $0.isHidden) }.sorted {
             let order = $0.title.localizedCaseInsensitiveCompare($1.title)
             return order == .orderedSame ? ($0.id ?? 0) < ($1.id ?? 0) : order == .orderedAscending
         }

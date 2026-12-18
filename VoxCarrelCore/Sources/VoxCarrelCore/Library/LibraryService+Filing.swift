@@ -252,6 +252,24 @@ extension LibraryService {
         return owners
     }
 
+    /// The folders of the books whose folder could be `key`, and of `bookId`: as
+    /// `folderOwners()` for a question about that one folder, without working out the
+    /// key of every other book's folder. A folder of the library whose last name does
+    /// not match `key`'s, however spelled, cannot be it; one outside the library is
+    /// always looked at, as its key is that of where it leads.
+    func folderOwners(near key: [String], including bookId: Int64?) throws -> FolderOwners {
+        func loose(_ name: Substring) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
+        guard let last = key.last.map({ loose(Substring($0)) }) else { return try folderOwners() }
+        var owners = FolderOwners()
+        let comics = try store.comicBookIds()
+        for (id, path) in try store.bookFolders() {
+            let name = path.split(separator: "/").last.map(loose)
+            guard id == bookId || path.hasPrefix("/") || name == last else { continue }
+            owners.set(storedFolderKey(path), for: id, kind: comics.contains(id) ? .comic : .ebook)
+        }
+        return owners
+    }
+
     /// FP41: whether filing the book in `folder` would put it in another book's
     /// folder. A book is never filed there: it stays where it is and is flagged. A book
     /// that is in the folder already is not being filed into it.

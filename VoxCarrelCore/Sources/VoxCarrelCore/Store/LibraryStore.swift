@@ -1361,6 +1361,15 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// The collections a book is in, by id. In `BookScope.visible`, none for a hidden book.
+    public func collectionIds(ofBook bookId: Int64) throws -> Set<Int64> {
+        let scope = BookScope.ofBookIds
+        return try dbQueue.read { db in
+            Set(try Int64.fetchAll(
+                db, sql: "SELECT collectionId FROM collectionBook WHERE bookId = ?\(scope)", arguments: [bookId]))
+        }
+    }
+
     public func books(inCollection collectionId: Int64) throws -> [Book] {
         let scope = BookScope.sql
         return try dbQueue.read { db in
