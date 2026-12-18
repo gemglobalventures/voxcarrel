@@ -103,10 +103,11 @@ extension AppModel {
                 let files = scan.seeds.flatMap(\.candidate.files).map(\.url)
                 let moveOnly = await worker.areInsideLibrary(files)
                 reviewIsOfUntracked = untracked
-                await openReview(
-                    ImportReview(
-                        seeds: scan.seeds, skipped: scan.skipped, copyInsteadOfMove: copyOnImport,
-                        moveOnly: moveOnly, alreadyInLibrary: scan.alreadyInLibrary.count))
+                var opened = ImportReview(
+                    seeds: scan.seeds, skipped: scan.skipped, copyInsteadOfMove: copyOnImport,
+                    moveOnly: moveOnly, alreadyInLibrary: scan.alreadyInLibrary.count)
+                opened.libraryNotCompared = scan.libraryNotCompared
+                await openReview(opened)
             }
             // Reading changes nothing in the library, so there is nothing to reload.
             busyLabel = nil

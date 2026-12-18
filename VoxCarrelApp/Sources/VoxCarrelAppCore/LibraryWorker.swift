@@ -1030,7 +1030,9 @@ public actor LibraryWorker {
     ) throws -> ImportScan {
         let scan = service.scan(urls, progress: progress)
         let seeds = try seeds(for: scan.candidates)
-        return ImportScan(seeds: seeds, skipped: scan.skipped, alreadyInLibrary: scan.alreadyInLibrary)
+        return ImportScan(
+            seeds: seeds, skipped: scan.skipped, alreadyInLibrary: scan.alreadyInLibrary,
+            libraryNotCompared: scan.libraryNotCompared)
     }
 
     /// Reads a calibre library for importing: its books as `prepareImport(_:)` gives
@@ -1040,7 +1042,9 @@ public actor LibraryWorker {
         let read = try service.scanCalibreLibrary(folder)
         let seeds = try seeds(for: read.scan.candidates)
         return CalibreImportScan(
-            scan: ImportScan(seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary),
+            scan: ImportScan(
+                seeds: seeds, skipped: read.scan.skipped, alreadyInLibrary: read.scan.alreadyInLibrary,
+                libraryNotCompared: read.scan.libraryNotCompared),
             extras: read.extras, withoutFiles: read.withoutFiles, formatsLeftOut: read.formatsLeftOut,
             columns: read.columns)
     }
