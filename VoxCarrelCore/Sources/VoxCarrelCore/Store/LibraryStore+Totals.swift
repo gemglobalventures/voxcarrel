@@ -43,6 +43,18 @@ extension LibraryStore {
         }
     }
 
+    /// The books that have a file with earlier prints, in one query that reads no row
+    /// whole: almost every library has none.
+    func booksHoldingEarlierPrints() throws -> Set<Int64> {
+        try dbQueue.read { db in
+            Set(try Int64.fetchAll(
+                db, sql: """
+                    SELECT DISTINCT bookId FROM bookFile
+                    WHERE bookId IS NOT NULL AND earlierPrints IS NOT NULL AND earlierPrints NOT IN ('', '[]', 'null')
+                    """))
+        }
+    }
+
     /// A file's content print has changed (it was mended): the old one is kept among its
     /// earlier prints (`BookFile.replacePrint`). A file that is not there is passed over.
     public func replacePrint(ofFile id: Int64, with print: String) throws {

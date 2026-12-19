@@ -181,11 +181,11 @@ import VoxCarrelFixtures
         let other = row("A/b.m4b", id: 2, earlier: ["other1"])
         // The current rows are at other paths and ids: nothing matches.
         let now = [row("B/x.m4b", id: 11, earlier: ["now1", "own1"]), row("B/y.m4b", id: 12, earlier: ["now2"])]
-        let kept = f.service.earlierPrintsKept(for: [mine, other], current: now, undoing: [])
+        let kept = f.service.earlierPrintsKept(for: [mine, other], current: now, paths: UndoPaths([]))
         #expect(kept[0] == ["own1", "own2", "now1", "now2"])
         #expect(kept[1] == ["other1", "now1", "own1", "now2"])
         // Nothing to borrow from: the snapshot's list as it is.
-        #expect(f.service.earlierPrintsKept(for: [mine], current: [], undoing: []) == [["own1", "own2"]])
+        #expect(f.service.earlierPrintsKept(for: [mine], current: [], paths: UndoPaths([])) == [["own1", "own2"]])
     }
 
     @Test func AM14c_aJoinedListIsCappedKeepingTheOldestAndTheRowsOwnBeforeBorrowedOnes() throws {
@@ -194,12 +194,92 @@ import VoxCarrelFixtures
         let borrowed = (0..<15).map { "borrowed\($0)" }
         let mine = row("A/a.m4b", id: 1, earlier: own)
         let now = [row("B/x.m4b", id: 11, earlier: borrowed)]
-        let kept = try #require(f.service.earlierPrintsKept(for: [mine], current: now, undoing: []).first)
+        let kept = try #require(f.service.earlierPrintsKept(for: [mine], current: now, paths: UndoPaths([])).first)
         #expect(kept.count == BookFile.mostEarlierPrints)
         // The row's own list is whole, and the oldest print of the whole list stays.
-        #expect(Array(kept.prefix(15)) == own)
-        #expect(kept.last == "borrowed14")
-        #expect(Array(kept[15..<19]) == (0..<4).map { "borrowed\($0)" })
+        #expect(Array(kept.prefix(14)) == Array(own.prefix(14)))
+        #expect(Array(kept[14..<19]) == (0..<5).map { "borrowed\($0)" })
+        #expect(kept.last == "own14")
+    }
+
+    @Test func AM14g_aFullListKeepsItsOriginalWhateverJoinsIt() throws {
+        let f = try F()
+        // A full list: newest first, the print the file came in with last.
+        let full = (0..<19).map { "s\($0)" } + ["original"]
+        // A certain match: the current row holds one more mend, and has dropped nothing.
+        let snapshot = row("A/a.m4b", id: 1, earlier: full)
+        let current = row("A/a.m4b", id: 1, earlier: ["new"] + full.prefix(19))
+        let certain = try #require(f.service.earlierPrintsKept(for: [snapshot], current: [current], paths: UndoPaths([])).first)
+        #expect(certain.count == BookFile.mostEarlierPrints && certain.last == "original" && certain.first == "new")
+        // The current row's list was capped with its original pinned: so it is the same list but for the new print.
+        let capped = ["new"] + full.prefix(18) + ["original"]
+        let matched = try #require(f.service.earlierPrintsKept(
+            for: [snapshot], current: [row("A/a.m4b", id: 1, earlier: capped)], paths: UndoPaths([])).first)
+        #expect(matched.count == BookFile.mostEarlierPrints && matched.last == "original" && matched.first == "new")
+
+        // No certain match: another row's prints are borrowed, the row's own original stays.
+        let borrowed = (0..<20).map { "other\($0)" }
+        let none = try #require(f.service.earlierPrintsKept(
+            for: [snapshot], current: [row("B/x.m4b", id: 9, earlier: borrowed)], paths: UndoPaths([])).first)
+        #expect(none.count == BookFile.mostEarlierPrints && none.last == "original" && none.first == "s0")
+
+        // A mend of a file with a full list keeps the original too.
+        var mended = BookFile(path: "c.m4b", format: .m4b, role: .audio, position: 0)
+        mended.contentPrint = "now"
+        mended.earlierPrints = full
+        mended.replacePrint(with: "newer")
+        #expect(mended.earlierPrints.count == BookFile.mostEarlierPrints)
+        #expect(mended.earlierPrints.first == "now" && mended.earlierPrints.last == "original")
+    }
+
+    /// A catalogue of `books` books with one file each, and a batch of `moves` moves.
+    private func bigUndo(_ f: F, books: Int, moves: Int, earlier: Bool) throws -> (snapshots: [BookSnapshot], moves: [MoveRecord]) {
+        var snapshots: [BookSnapshot] = []
+        let book = Book(metadata: BookMetadata(title: "B", authors: ["A"]))
+        for number in 0..<books {
+            var current = BookFile(path: "A/B\(number)/B.m4b", format: .m4b, role: .audio, position: 0)
+            if earlier { current.earlierPrints = ["e\(number)"] }
+            let stored = try f.store.insert(book, files: [current])
+            let id = try #require(stored.id)
+            // The snapshot's row is the file as it was, at the path it will be moved back to.
+            var before = BookFile(path: "Old/B\(number)/B.m4b", format: .m4b, role: .audio, position: 0)
+            before.id = nil
+            snapshots.append(BookSnapshot(bookId: id, bookBefore: book, filesBefore: [before], fileStates: [], storedCoverBefore: nil))
+        }
+        let list = (0..<moves).map { index in
+            MoveRecord(from: f.store.libraryRoot.path + "/Old/B\(index % books)/m\(index).m4b",
+                       to: f.store.libraryRoot.path + "/A/B\(index % books)/m\(index).m4b", wasCopy: false)
+        }
+        return (snapshots, list)
+    }
+
+    @Test func AM14h_undoingAManyBookBatchResolvesPathsOnceForEachMoveAndNotAtAllWhereItCannotMatter() throws {
+        let f = try F()
+        // No file holds an earlier print: nothing is resolved on disk.
+        let plain = try bigUndo(f, books: 2000, moves: 20_000, earlier: false)
+        var paths = UndoPaths(plain.moves)
+        var kept = try f.service.earlierPrintsToKeep(books: plain.snapshots, merge: nil, paths: paths)
+        #expect(paths.resolved == 0 && kept.byBook.count == 2000)
+
+        // Rows hold prints and none is found by id: every move is resolved once, not once for each book.
+        let g = try F()
+        let held = try bigUndo(g, books: 2000, moves: 20_000, earlier: true)
+        paths = UndoPaths(held.moves)
+        kept = try g.service.earlierPrintsToKeep(books: held.snapshots, merge: nil, paths: paths)
+        #expect(paths.resolved <= held.moves.count + 3 * 2000)
+        #expect(kept.byBook.values.allSatisfy { $0.count == 1 && $0[0].count == 1 })
+
+        // Rows hold prints and every snapshot row finds its current row by id: nothing is resolved.
+        let h = try F()
+        let byId = try bigUndo(h, books: 2000, moves: 20_000, earlier: true)
+        let withIds = try byId.snapshots.map { book -> BookSnapshot in
+            var book = book
+            book.filesBefore = try h.store.files(bookId: book.bookId)
+            return book
+        }
+        paths = UndoPaths(byId.moves)
+        kept = try h.service.earlierPrintsToKeep(books: withIds, merge: nil, paths: paths)
+        #expect(paths.resolved == 0 && kept.byBook.count == 2000)
     }
 
     @Test func AM14d_aRenamedBooksPartsEachKeepOnlyTheirOwnList() throws {
@@ -263,7 +343,7 @@ import VoxCarrelFixtures
         #expect(FileManager.default.fileExists(atPath: moved.path))
         // The catalogue's file rows can no longer be read.
         try f.store.dbQueue.write { db in
-            try db.execute(sql: "ALTER TABLE bookFile RENAME COLUMN position TO placing")
+            try db.execute(sql: "ALTER TABLE bookFile RENAME COLUMN earlierPrints TO earlier")
         }
         #expect(throws: (any Error).self) { try f.service.undoLast() }
         #expect(FileManager.default.fileExists(atPath: moved.path))

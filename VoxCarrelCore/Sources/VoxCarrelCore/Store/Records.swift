@@ -671,9 +671,11 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
     /// book's rows and inserts them again) change a print the same way.
     public mutating func replacePrint(with print: String) {
         if let old = contentPrint, !old.isEmpty {
+            // The oldest is the file's own, before the print it has now is put first.
+            let oldest = earlierPrints.last ?? old
             earlierPrints.removeAll { $0 == old }
             earlierPrints.insert(old, at: 0)
-            earlierPrints = Self.capped(earlierPrints)
+            earlierPrints = Self.capped(earlierPrints, keeping: oldest)
         }
         contentPrint = print
     }
@@ -685,12 +687,15 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
         contentPrint = print
     }
 
-    /// A list of prints, newest first, brought down to `mostEarlierPrints`: the oldest
-    /// print stays, being the one the file came into the library with, and what is
-    /// dropped is the oldest of the rest.
-    static func capped(_ prints: [String]) -> [String] {
-        guard prints.count > mostEarlierPrints, let oldest = prints.last else { return prints }
-        return Array(prints.prefix(mostEarlierPrints - 1)) + [oldest]
+    /// A list of prints, newest first, brought down to `mostEarlierPrints`. `oldest` is
+    /// the row's own oldest print, the one the file came into the library with: it stays
+    /// (at the end), and what is dropped is the oldest of the rest. Named by the caller,
+    /// since the last of a list that was joined from two is not necessarily it. With none
+    /// named, the oldest entries go.
+    static func capped(_ prints: [String], keeping oldest: String?) -> [String] {
+        guard prints.count > mostEarlierPrints else { return prints }
+        guard let oldest else { return Array(prints.prefix(mostEarlierPrints)) }
+        return Array(prints.filter { $0 != oldest }.prefix(mostEarlierPrints - 1)) + [oldest]
     }
 
     /// Two lists of prints as one: the first's entries, then those of the second it

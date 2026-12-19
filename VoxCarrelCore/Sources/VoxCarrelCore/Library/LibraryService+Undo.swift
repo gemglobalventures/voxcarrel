@@ -132,28 +132,63 @@ extension LibraryService {
     /// another file of its own book. Each list is capped (`BookFile.capped`).
     ///
     /// - Returns: A list for each row of `snapshot`, in its order.
-    func earlierPrintsKept(for snapshot: [BookFile], current: [BookFile], undoing moves: [MoveRecord]) -> [[String]] {
-        var movedBack: [String: String] = [:]
-        for move in moves { movedBack[Self.comparablePath(URL(fileURLWithPath: move.to))] = move.from }
-        let after = current.map { row -> String in
-            let path = Self.comparablePath(store.url(for: row))
-            return movedBack[path].map { Self.comparablePath(URL(fileURLWithPath: $0)) } ?? path
-        }
-        let candidates: [[Int]] = snapshot.map { row in
-            let path = Self.comparablePath(store.url(for: row))
-            return current.indices.filter { (row.id != nil && current[$0].id == row.id) || after[$0] == path }
+    func earlierPrintsKept(for snapshot: [BookFile], current: [BookFile], paths: UndoPaths) -> [[String]] {
+        // A row whose id still holds is the same row: no path need be looked at for it.
+        var byId: [Int64: Int] = [:]
+        for (index, row) in current.enumerated() { if let id = row.id { byId[id] = index } }
+        var candidates: [[Int]?] = snapshot.map { row in row.id.flatMap { byId[$0] }.map { [$0] } }
+        if candidates.contains(where: { $0 == nil }) {
+            let movedBack = paths.movedBack
+            let after = current.map { row -> String in
+                let path = paths.comparable(store.url(for: row))
+                return movedBack[path].map { paths.comparable(URL(fileURLWithPath: $0)) } ?? path
+            }
+            for (index, row) in snapshot.enumerated() where candidates[index] == nil {
+                let path = paths.comparable(store.url(for: row))
+                candidates[index] = current.indices.filter { after[$0] == path }
+            }
         }
         var claimed = Set<Int>()
-        for found in candidates where found.count == 1 { claimed.insert(found[0]) }
+        for case let found? in candidates where found.count == 1 { claimed.insert(found[0]) }
         let unclaimed = current.indices.filter { !claimed.contains($0) }
         return snapshot.enumerated().map { index, row in
-            let found = candidates[index]
+            let found = candidates[index] ?? []
             if found.count == 1 {
-                return BookFile.capped(BookFile.joinedPrints(current[found[0]].earlierPrints, row.earlierPrints))
+                let now = current[found[0]].earlierPrints
+                return BookFile.capped(
+                    BookFile.joinedPrints(now, row.earlierPrints), keeping: row.earlierPrints.last ?? now.last)
             }
             let others = found.isEmpty ? unclaimed : found
-            return BookFile.capped(others.reduce(row.earlierPrints) { BookFile.joinedPrints($0, current[$1].earlierPrints) })
+            return BookFile.capped(
+                others.reduce(row.earlierPrints) { BookFile.joinedPrints($0, current[$1].earlierPrints) },
+                keeping: row.earlierPrints.last)
         }
+    }
+
+    /// The earlier prints every row `undoLast` writes back is given: one list for each row of
+    /// each book of the snapshot, and for each file of each entry a merge removed (in order,
+    /// flattened). Read before any file is touched. A book none of whose current rows holds
+    /// earlier prints has nothing to join, and no file or path is looked at for it.
+    func earlierPrintsToKeep(
+        books: [BookSnapshot], merge: MergeSnapshot?, paths: UndoPaths
+    ) throws -> (byBook: [Int64: [[String]]], ofRemoved: [[String]]) {
+        var byBook: [Int64: [[String]]] = [:]
+        var ofRemoved: [[String]] = []
+        let removedFiles = merge?.removed.flatMap(\.files) ?? []
+        let holding = try store.booksHoldingEarlierPrints()
+        for (position, book) in books.enumerated() where book.bookBefore != nil {
+            // After a merge the removed entries' files are rows of the kept book (the first).
+            let rows = book.filesBefore + (position == 0 ? removedFiles : [])
+            let all: [[String]]
+            if holding.contains(book.bookId) {
+                all = earlierPrintsKept(for: rows, current: try store.files(bookId: book.bookId), paths: paths)
+            } else {
+                all = rows.map { BookFile.capped($0.earlierPrints, keeping: $0.earlierPrints.last) }
+            }
+            byBook[book.bookId] = Array(all.prefix(book.filesBefore.count))
+            if position == 0 { ofRemoved = Array(all.dropFirst(book.filesBefore.count)) }
+        }
+        return (byBook, ofRemoved)
     }
 
     /// Reverses the most recent import or edit. Returns its label. (A change of folder
@@ -222,17 +257,8 @@ extension LibraryService {
 
         // The earlier prints the rows are written back with, read now: a read that fails
         // stops the undo before any file is touched, and changes nothing.
-        var earlierByBook: [Int64: [[String]]] = [:]
-        var earlierOfRemoved: [[String]] = []
-        let removedFiles = snapshot?.merge?.removed.flatMap(\.files) ?? []
-        for (position, book) in (snapshot?.books ?? []).enumerated() where book.bookBefore != nil {
-            // After a merge the removed entries' files are rows of the kept book (the first).
-            let joined = position == 0 ? removedFiles : []
-            let all = earlierPrintsKept(
-                for: book.filesBefore + joined, current: try store.files(bookId: book.bookId), undoing: batch.moves)
-            earlierByBook[book.bookId] = Array(all.prefix(book.filesBefore.count))
-            if position == 0 { earlierOfRemoved = Array(all.dropFirst(book.filesBefore.count)) }
-        }
+        let (earlierByBook, earlierOfRemoved) = try earlierPrintsToKeep(
+            books: snapshot?.books ?? [], merge: snapshot?.merge, paths: UndoPaths(batch.moves))
 
         // U3, U4: files back first, all or nothing, then their tags (best effort).
         do {
@@ -422,5 +448,28 @@ extension LibraryService {
     /// The labels of the operations Undo would reverse, the next first.
     public func undoLabels() throws -> [String] {
         try store.batches().map(\.label)
+    }
+}
+
+/// What undoing an operation needs to know about where its moves put files, made once
+/// for the whole operation: a batch can hold every file of the library.
+final class UndoPaths {
+    let moves: [MoveRecord]
+    /// How many paths have been resolved on disk (`comparable`).
+    private(set) var resolved = 0
+
+    /// Where each move put its file, by that place, to where it came from: made once, the
+    /// first time it is asked for, resolving each move's destination once.
+    lazy var movedBack: [String: String] = {
+        var found: [String: String] = [:]
+        for move in moves { found[comparable(URL(fileURLWithPath: move.to))] = move.from }
+        return found
+    }()
+
+    init(_ moves: [MoveRecord]) { self.moves = moves }
+
+    func comparable(_ url: URL) -> String {
+        resolved += 1
+        return LibraryService.comparablePath(url)
     }
 }
