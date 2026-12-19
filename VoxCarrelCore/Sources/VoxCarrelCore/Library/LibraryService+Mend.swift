@@ -620,12 +620,20 @@ extension LibraryService {
     /// the file's folder gives ("CD 2"). It is nil when a part has no track number, or two have
     /// the same place, as the order would be a guess then. By name, numbers count as numbers.
     ///
+    /// `namesGoAgainstDiscs`: the order by name puts a part of a later disc before one of an
+    /// earlier disc, by the tags alone, in which the discs stay (`putPartsInOrder`).
+    ///
     /// Each file's tags are read once, and no other book's.
     /// - Throws: When a file could not be read now.
-    public func partsOrder(ofBook bookId: Int64) throws -> (byTracks: [Int64]?, byNames: [Int64]) {
+    public func partsOrder(
+        ofBook bookId: Int64
+    ) throws -> (byTracks: [Int64]?, byNames: [Int64], namesGoAgainstDiscs: Bool) {
         guard try store.book(id: bookId) != nil else { throw LibraryError.bookNotFound(bookId) }
-        guard let layout = partsLayout(of: try store.files(bookId: bookId)) else { return (nil, []) }
-        return (Self.trackOrder(of: layout, try partNumbers(of: layout)), layout.files.compactMap(\.id))
+        guard let layout = partsLayout(of: try store.files(bookId: bookId)) else { return (nil, [], false) }
+        let numbers = try partNumbers(of: layout)
+        let byNames = layout.files.compactMap(\.id)
+        let discs = byNames.map { numbers[$0]?.disc ?? 0 }
+        return (Self.trackOrder(of: layout, numbers), byNames, zip(discs, discs.dropFirst()).contains { $0 > $1 })
     }
 
     /// Puts a book's audio files in order as its parts, by the order the person chose
@@ -635,8 +643,8 @@ extension LibraryService {
     ///
     /// The disc numbers in the tags stay as they are. So where the order by name puts a part of a
     /// later disc before one of an earlier disc (one with no disc number counts as before the
-    /// first), the next Check Files finds `partsOrder` again. That is true: a player that sorts
-    /// by disc plays the book in another order.
+    /// first: `namesGoAgainstDiscs`), the next Check Files finds `partsOrder` again. That is
+    /// true: a player that sorts by disc plays the book in another order.
     ///
     /// Nothing is renamed or written where the names and the numbers are in that order already.
     /// A part that is missing or there twice is left as it is.
@@ -676,10 +684,9 @@ extension LibraryService {
         edit.audioOrder = wanted
         partNumbersRead = numbers
         defer { partNumbersRead = [:] }
-        return try save([edit]) { _, title in
-            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return "Put the parts of \(name.isEmpty ? "a book" : name) in order"
-        }
+        // The book's own: the save can write other editions of it too.
+        let name = book.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try save([edit], named: "Put the parts of \(name.isEmpty ? "a book" : name) in order")
     }
 
     /// A book's rows with its audio files in this order, and its others where they were. Nil

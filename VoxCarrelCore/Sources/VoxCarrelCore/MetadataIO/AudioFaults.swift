@@ -28,8 +28,9 @@ public enum AudioFaults {
     /// in their order by name, all below `root`. An MP3 among them is not read through,
     /// unless the files are of more than one format and it does not state its length.
     ///
-    /// BookMend counts the parts of each disc. Where the numbers run on from one disc to the
-    /// next, as VoxCarrel writes them, it finds parts missing that are not: that is left out.
+    /// BookMend counts the parts of each disc, and without the copies of any. Where the numbers
+    /// run on from one disc to the next, or a copy has one of its own, as VoxCarrel writes them,
+    /// it finds parts missing that are not: that is left out.
     ///
     /// - Throws: When a file could not be read now, or the files cannot be compared because an
     ///   earlier mend of them did not finish (`PartsNotCompared`).
@@ -51,18 +52,21 @@ public enum AudioFaults {
         let passedOver = notHandled.contains { $0.detail?.contains(Self.notRead) == true }
         // Said of the book and not of a part, it is all BookMend says: nothing was compared.
         if !notHandled.isEmpty, !passedOver { throw PartsNotCompared() }
-        let leavesOutMissing = try passedOver
-            || found.contains { $0.fault == .partMissing && $0.detail?.contains(Self.ofADisc) == true }
-            && numbersRunThrough(files, readNumber)
+        let missing = found.first { $0.fault == .partMissing }
+        let mayBeWrong = missing?.detail?.contains(Self.ofADisc) == true
+            || missing != nil && found.contains { $0.fault == .partDuplicated }
+        let leavesOutMissing = try passedOver || mayBeWrong && numbersRunThrough(files, readNumber)
         return fileFindings(leavesOutMissing ? found.filter { $0.fault != .partMissing } : found)
     }
 
     /// Whether the track numbers of these files, whatever their discs, are 1 to the number of
-    /// files, each once, and none of them says that there are more.
+    /// files, each once. Not where one of them says that there are more, or where they state
+    /// different totals: those are of each disc, and so are the numbers.
     private static func numbersRunThrough(_ files: [URL], _ readNumber: TrackNumberReader) throws -> Bool {
         let numbers = try files.map { try trackNumber(of: $0, readNumber) }
+        let totals = Set(numbers.compactMap(\.total))
         return numbers.compactMap(\.track).sorted() == Array(1...max(1, files.count))
-            && numbers.allSatisfy { ($0.total ?? 0) <= files.count }
+            && totals.count <= 1 && totals.allSatisfy { $0 <= files.count }
     }
 
     /// The track and disc numbers in a file's tags.

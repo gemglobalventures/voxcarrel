@@ -348,7 +348,112 @@ private final class OneMoveFails: FileManager, @unchecked Sendable {
         }
     }
 
+    /// Where a part is there twice BookMend counts without the copy, whose number is then missed.
+    @Test(arguments: [true, false]) func AM31n_theNumberOfACopyIsNotSaidToBeMissing(imported: Bool) throws {
+        let f = try F()
+        let id: Int64
+        if imported {
+            let parts = try [1.0, 2, 2, 3].enumerated().map { try f.makeM4B("C/\($0 + 1).m4a", tags: F.meta("x", "y"), seconds: $1) }
+            id = try f.importNew(parts, F.meta("Copies", "An Author"))
+        } else {
+            let paths = (1...4).map { "An Author/Copies/Part \($0).m4a" }
+            for (path, seconds) in zip(paths, [1.0, 2, 2, 3]) { try made.makeM4A(f, path, track: "1", seconds: seconds) }
+            id = try made.shelve(f, "Copies", paths)
+            #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .names)))
+        }
+        #expect(try tracks(f, id) == ["1/4", "2/4", "3/4", "4/4"])
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.partDuplicated])
+    }
+
+    /// Two discs of their own numbers that happen to follow on: the second lacks two parts.
+    @Test func AM31o_discsWithTotalsOfTheirOwnAreCountedByThem() throws {
+        let f = try F()
+        let id = try discs(f, "Own", [("1", "1", "1/2"), ("2", "1", "2/2"), ("3", "2", "3/3")])
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.partMissing])
+    }
+
+    // MARK: Names that differ in case
+
+    /// A save leaves names as they are that differ from the title only in case.
+    @Test func AM31p_partsSwapPlacesUnderNamesInAnotherCase() throws {
+        let f = try F()
+        let id = try filed(f, "the hobbit", tracks: ["2", "1"])
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.metadata.title = "The Hobbit"
+        #expect(isSaved(try f.service.save([edit])))
+        for (file, track) in zip(try rows(f, id), ["2", "1"]) { try made.setTrack(track, in: f.store.url(for: file)) }
+        try swapsAndComesBack(f, id, names: ["01 - the hobbit.m4a", "02 - the hobbit.m4a"])
+    }
+
+    @Test func AM31q_soDoPartsWithAnEndingInCapitals() throws {
+        let f = try F()
+        let paths = ["An Author/Loud/01 - Loud.MP3", "An Author/Loud/02 - Loud.MP3"]
+        try FileManager.default.createDirectory(at: f.lib("An Author/Loud"), withIntermediateDirectories: true)
+        for (index, path) in paths.enumerated() {
+            try M.makeSilentMP3(seconds: Double(index + 1)).write(to: f.lib(path))
+            let changes = CTBChanges()
+            changes.setItems = ["TRCK": ["\(2 - index)"]]
+            try CTBTagFile.writeMP3(atPath: f.lib(path).path, changes: changes)
+        }
+        try swapsAndComesBack(f, try made.shelve(f, "Loud", paths), names: ["01 - Loud.MP3", "02 - Loud.MP3"])
+    }
+
+    func swapsAndComesBack(_ f: F, _ id: Int64, names wanted: [String]) throws {
+        let (was, tree, numbers) = (try sounds(f, id), f.libraryTree(), try tracks(f, id))
+        #expect(try names(f, id) == wanted && was[0] != was[1])
+        let outcome = try f.service.putPartsInOrder(bookId: id, order: .tracks)
+        #expect(isSaved(outcome), "\(outcome)")
+        #expect(try sounds(f, id) == [was[1], was[0]] && tracks(f, id) == ["1/2", "2/2"] && names(f, id) == wanted)
+        #expect(f.libraryTree() == tree)
+        try f.service.undoLast()
+        #expect(try sounds(f, id) == was && tracks(f, id) == numbers && f.libraryTree() == tree)
+    }
+
+    /// The save names another edition's folder afresh too, and writes that book last.
+    @Test func AM31r_undoNamesTheBookWhosePartsWerePutInOrder() throws {
+        let f = try F()
+        let id = try filed(f, "Parts", tracks: ["2", "1"])
+        let other = try filed(f, "Parts!", tracks: ["1", "2"])
+        for (book, language) in [(id, "en"), (other, "de")] {
+            var edit = BookEdit(book: try #require(try f.store.book(id: book)))
+            edit.metadata.language = language
+            #expect(isSaved(try f.service.save([edit])))
+        }
+        for (file, track) in zip(try rows(f, id), ["2", "1"]) { try made.setTrack(track, in: f.store.url(for: file)) }
+        try f.store.setWorkKey("work", bookIds: [id, other])
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
+        #expect(try f.store.book(id: other)?.editionSuffix != nil)
+        #expect(try f.service.undoLabel() == "Put the parts of Parts in order")
+    }
+
     // MARK: By name
+
+    @Test func AM32b_itIsKnownBeforehandThatTheNamesGoAgainstTheDiscs() throws {
+        let f = try F()
+        func against(_ title: String, _ parts: [(name: String, disc: String, track: String)]) throws -> Bool {
+            let id = try discs(f, title, parts)
+            var read = 0
+            let real = f.service.readTrackNumber
+            defer { f.service.readTrackNumber = real }
+            f.service.readTrackNumber = { read += 1; return real($0) }
+            let said = try f.service.partsOrder(ofBook: id).namesGoAgainstDiscs
+            #expect(read == parts.count)
+            // It is so when Check Files finds the order wrong again.
+            try f.service.putPartsInOrder(bookId: id, order: .names)
+            try f.service.checkFiles()
+            #expect(try faults(f, id).contains(.partsOrder) == said)
+            return said
+        }
+        #expect(try against("Against", [("1", "2", "1"), ("2", "2", "2"), ("3", "1", "1")]))
+        // Within a disc the names go against the tracks, and not against the discs.
+        #expect(try !against("Within", [("1", "1", "2"), ("2", "1", "1"), ("3", "2", "1")]))
+        // A folder's number is in no tag, and gone once the book is filed.
+        let paths = ["B/CD 2/a.m4a", "B/CD 1 b/b.m4a"]
+        for path in paths { try made.makeM4A(f, path, track: "1") }
+        #expect(try !f.service.partsOrder(ofBook: made.shelve(f, "Folders", paths)).namesGoAgainstDiscs)
+    }
 
     @Test func AM32_byNamesUsesNaturalOrder() throws {
         let f = try F()
