@@ -164,14 +164,9 @@ extension LibraryService {
                 }
                 report.files += 1
                 if listen.hasDamage { report.damaged.append(kept) }
-            } catch let error as MP4Error {
-                report.notListened.append((item.id, error == .fragmented ? ListenText.notHandled : ListenText.notSound))
-            } catch is MP3Error {
-                report.notListened.append((item.id, ListenText.notSound))
-            } catch is DecodeError {
-                report.notListened.append((item.id, ListenText.notHandled))
-            } catch let error where error is POSIXError || error is CocoaError {
-                report.notListened.append((item.id, ListenText.away))
+            } catch {
+                guard let why = Self.whyNotListened(error) else { throw error }
+                report.notListened.append((item.id, why))
             }
         }
         if !report.stopped, report.notListened.isEmpty {
@@ -181,10 +176,21 @@ extension LibraryService {
         return report
     }
 
+    /// Why an error kept a file from being listened to; nil for one that says nothing of a file.
+    static func whyNotListened(_ error: Error) -> String? {
+        switch error {
+        case let error as MP4Error: error == .fragmented ? ListenText.notHandled : ListenText.notSound
+        case is MP3Error: ListenText.notSound
+        case is DecodeError: ListenText.notHandled
+        case is POSIXError, is CocoaError: ListenText.away
+        default: nil
+        }
+    }
+
     /// Asks BookMend whether the damage can be replaced with silence. Throws only when
     /// the file could not be read now: damage that was heard is never left unsaid because
     /// the engine failed to plan its mend.
-    private func whySilenceIsRefused(_ url: URL, _ result: ListenResult) throws -> String? {
+    func whySilenceIsRefused(_ url: URL, _ result: ListenResult) throws -> String? {
         do {
             return try listening.silenceRefused(url, result)
         } catch let error where error is POSIXError || error is CocoaError {
@@ -199,7 +205,7 @@ extension LibraryService {
     /// the file must still be as it was when the listen began.
     ///
     /// - Returns: The row it was recorded on; nil when it was dropped.
-    private func keep(_ listen: FileListen, of file: BookFile, inBook bookId: Int64) throws -> Int64? {
+    func keep(_ listen: FileListen, of file: BookFile, inBook bookId: Int64) throws -> Int64? {
         let rows = try store.files(bookId: bookId)
         guard let row = rows.first(where: { $0.id == file.id }) ?? rows.first(where: { $0.path == file.path }),
               let id = row.id, listen.describes(fileAt: store.url(for: row))

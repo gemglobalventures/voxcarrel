@@ -98,7 +98,7 @@ extension LibraryService {
             let parts = Self.partPositions(for: files.map(\.role))
             writeTags(
                 book.metadata, cover: .keep, part: parts[index], to: &files[index],
-                restorePart: parts[index], coverBefore: nil)
+                restorePart: parts[index], coverBefore: nil, token: operation.token)
         }
 
         var updated = book
@@ -185,7 +185,7 @@ extension LibraryService {
             for index in files.indices where writing(files[index]) {
                 writeTags(
                     book.metadata, cover: .keep, part: parts[index], to: &files[index],
-                    restorePart: parts[index], coverBefore: nil)
+                    restorePart: parts[index], coverBefore: nil, token: operation.token)
             }
             var updated = book
             updated.appOnlyFields = keepingCoverMembership(
@@ -494,6 +494,11 @@ extension LibraryService {
             return report
         }
         let keptRoot = layout.root.standardizedFileURL.path
+        // Folders where a book's file is missing: BookMend's working copy there may be the
+        // mended file itself, which could not be given its name.
+        let foldersShort = Set(
+            report.booksWithMissingFiles.flatMap { rowsByBook[$0] ?? [] }.map { store.url(for: $0) }
+                .filter { !fm.fileExists(atPath: $0.path) }.map { $0.deletingLastPathComponent().standardizedFileURL.path })
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -521,7 +526,10 @@ extension LibraryService {
             if hidden {
                 if Self.isStrandedMove(name) {
                     report.strandedFiles.append(url)
-                } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
+                } else if Self.isWorkingCopy(name),
+                          !Self.isBookMendCopy(name) || (isLeftBehind(url)
+                              && !foldersShort.contains(url.deletingLastPathComponent().standardizedFileURL.path)),
+                          (try? fm.removeItem(at: url)) != nil {
                     report.removedWorkingCopies += 1
                 }
             } else if FileFormat(url: url) != nil, !tracked.contains(comparable(url)) {
@@ -751,9 +759,28 @@ extension LibraryService {
 
     private static let uuidPattern = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
 
-    /// `.voxcarrel-<UUID>.<ext>`: the working copy of a tag write (`SafeFileUpdate`).
+    /// `.voxcarrel-<UUID>.<ext>`: the working copy of a tag write (`SafeFileUpdate`); or one
+    /// of BookMend's (`isBookMendCopy`).
     static func isWorkingCopy(_ name: String) -> Bool {
         name.range(of: "^\\.voxcarrel-\(uuidPattern)\\.[A-Za-z0-9]+$", options: .regularExpression) != nil
+            || isBookMendCopy(name)
+    }
+
+    /// `.bookmend-<UUID>.<ext>`: the working copy of a mend, with `.rebuild` after it for the
+    /// one an undo writes beside that. The bookmend command and BookMend for Mac make them
+    /// too, and may be at work on the same files: one is cleared only once `isLeftBehind`.
+    static func isBookMendCopy(_ name: String) -> Bool {
+        name.range(of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+(\\.rebuild)?$", options: .regularExpression) != nil
+    }
+
+    /// Whether nothing has been done to a working copy for over a day. A copy can have the
+    /// date of the file it was made from, so the latest of its dates counts, which is when
+    /// it was made where the disk keeps that.
+    private func isLeftBehind(_ url: URL) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return false }
+        let latest = max(info.st_mtimespec.tv_sec, info.st_ctimespec.tv_sec, info.st_birthtimespec.tv_sec)
+        return today().timeIntervalSince1970 - Double(latest) > 86400
     }
 
     /// `.voxcarrel-moving-<UUID>`: a real file parked mid-move by the organiser.

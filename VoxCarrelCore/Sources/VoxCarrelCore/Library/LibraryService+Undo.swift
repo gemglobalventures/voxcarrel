@@ -49,12 +49,13 @@ extension LibraryService {
         return .undoable(batch, snapshot)
     }
 
-    /// Whether every file that undoing `snapshot` would write into (to put tags back, or
-    /// a length header) belongs to this library: it is inside the library folder, or it
-    /// is a file of the same book that this library records where it was found.
+    /// Whether every file that undoing `snapshot` would write into (to put tags back,
+    /// a length header, or a mended file) belongs to this library: it is inside the
+    /// library folder, or it is a file of the same book that this library records where it was found.
     private func writesOnlyToThisLibrary(_ snapshot: OperationSnapshot, lookedAtFiles: inout Bool) throws -> Bool {
         for book in snapshot.books {
             let paths = book.fileStates.map(\.pathAfter) + book.headerRepairs.map(\.pathAfter)
+                + book.audioMends.map(\.path)
             let outside = paths.filter { layout.relativeComponents(of: URL(fileURLWithPath: $0)) == nil }
             guard !outside.isEmpty else { continue }
             lookedAtFiles = true
@@ -177,12 +178,13 @@ extension LibraryService {
     /// the undo. One of each for each row of each book of the snapshot, and for each file
     /// of each entry a merge removed (in order, flattened). Read before any file is touched.
     /// A book none of whose current rows holds either has nothing to join, and no file or
-    /// path is looked at for it.
+    /// path is looked at for it, unless its files were mended.
     ///
     /// Undo writes tags back, which are no sound, so a listen that holds right before a
     /// file is written holds after it (`putBack`). A file whose length header it puts back
-    /// is left out. So is a copy that undo deletes: the file the row then names is the
-    /// original, which is not the file that was listened to.
+    /// is left out, and so is a mended one, for which what its row is now is kept whole: it
+    /// is the file's still if the file has to be left mended. So is a copy that undo
+    /// deletes: the file the row then names is the original, which is not the file that was listened to.
     func knownToKeep(
         books: [BookSnapshot], merge: MergeSnapshot?, paths: UndoPaths
     ) throws -> (byBook: [Int64: [KeptOfFile]], ofRemoved: [KeptOfFile]) {
@@ -194,11 +196,12 @@ extension LibraryService {
             // After a merge the removed entries' files are rows of the kept book (the first).
             let rows = book.filesBefore + (position == 0 ? removedFiles : [])
             let all: [KeptOfFile]
-            if holding.contains(book.bookId) {
+            if holding.contains(book.bookId) || !book.audioMends.isEmpty {
                 let current = try store.files(bookId: book.bookId)
                 let candidates = currentRows(for: rows, current: current, paths: paths)
                 let prints = earlierPrintsKept(for: rows, current: current, candidates: candidates)
-                let repaired = Set(book.headerRepairs.map(\.pathAfter))
+                let mended = Set(book.audioMends.map(\.path))
+                let repaired = mended.union(book.headerRepairs.map(\.pathAfter))
                 let listens = current.map { row -> FileListen? in
                     guard let listen = row.checked?.listen else { return nil }
                     let url = store.url(for: row)
@@ -206,7 +209,10 @@ extension LibraryService {
                         ? listen : nil
                 }
                 all = zip(prints, candidates).map { prints, found in
-                    KeptOfFile(earlierPrints: prints, listen: found.count == 1 ? listens[found[0]] : nil)
+                    let now = found.count == 1 ? found[0] : nil
+                    return KeptOfFile(
+                        earlierPrints: prints, listen: now.flatMap { listens[$0] },
+                        mended: now.map { current[$0] }.flatMap { mended.contains(store.url(for: $0).path) ? $0 : nil })
                 }
             } else {
                 all = rows.map { KeptOfFile(earlierPrints: BookFile.capped($0.earlierPrints, keeping: $0.earlierPrints.last)) }
@@ -231,7 +237,8 @@ extension LibraryService {
     /// layout is reversed by `undoLayoutChange`, which see.)
     ///
     /// Works in this order: the files are moved back, all or nothing; the tags inside
-    /// them are put back, and the length headers a repair rewrote; the database is
+    /// them are put back, the length headers a repair rewrote, and the audio files a mend
+    /// changed; the database is
     /// restored in one transaction; the restored books' lengths are checked against
     /// their files (`checkLengths`); and last the stored covers are put back and the
     /// undo data deleted.
@@ -265,7 +272,13 @@ extension LibraryService {
     ///   fails its error is thrown; the files are then already back, and the call can be
     ///   retried.
     @discardableResult
-    public func undoLast() throws -> String {
+    public func undoLast() throws -> String { try undoLastReporting().label }
+
+    /// As `undoLast`, and says which mended files were left as they are: one that has changed
+    /// since it was mended, is not there, or cannot be shown to come back byte for byte is
+    /// not touched, and its row says what it is. The rest of the operation is undone.
+    @discardableResult
+    public func undoLastReporting() throws -> UndoReport {
         try refuseWhileLayoutChangeIsInterrupted()
         let batch: OperationBatch
         let snapshot: OperationSnapshot?
@@ -281,11 +294,11 @@ extension LibraryService {
         case .undoable(let recorded, let data):
             // A change of folder layout moved whole folders, and is undone its own way.
             if let data, let saved = data.layoutChange {
-                return try undoLayoutChange(recorded, token: data.token, saved)
+                return UndoReport(label: try undoLayoutChange(recorded, token: data.token, saved))
             }
             // A change to the list of genres touched no file, and is undone its own way.
             if let saved = data?.genreList {
-                return try undoGenreListChange(recorded, saved)
+                return UndoReport(label: try undoGenreListChange(recorded, saved))
             }
             batch = recorded
             snapshot = data
@@ -315,6 +328,13 @@ extension LibraryService {
             } catch {
                 stillRepaired.insert(repair.pathAfter)
             }
+        }
+
+        // Mended audio files are put back the same way: byte for byte, or not at all.
+        var report = UndoReport(label: batch.label)
+        var mends: [String: (state: AudioMendState, undone: Bool)] = [:]
+        for mend in snapshot?.books.flatMap(\.audioMends) ?? [] {
+            mends[mend.path] = (mend, undoMend(mend, token: snapshot?.token ?? ""))
         }
 
         // U5: this batch leaves the journal; the one before it is then the newest.
@@ -373,8 +393,26 @@ extension LibraryService {
                     // It holds for the file as it was then, and is found again if need be.
                     row.lengthUnmeasured = nil
                     row.lengthMeasured = nil
-                    if stillRepaired.contains(store.url(for: row).path) { row.lengthProblem = nil }
+                    let path = store.url(for: row).path
+                    if stillRepaired.contains(path) { row.lengthProblem = nil }
+                    if let mend = mends[path] {
+                        if mend.undone {
+                            row.restorePrint(to: mend.state.printBefore)
+                            row.checked = nil
+                        } else {
+                            report.leftMended.append(.init(fileId: row.id, name: store.url(for: row).lastPathComponent))
+                            if index < kept.count, let now = kept[index].mended {
+                                row.contentPrint = now.contentPrint
+                                row.checked = now.checked
+                            }
+                        }
+                    }
                     return row
+                }
+                // The length a mend put right stays with a file that is left mended.
+                if book.audioMends.contains(where: { mends[$0.path]?.undone == false }),
+                   let current = try store.book(id: book.bookId), current.durationSeconds != before.durationSeconds {
+                    before.durationSeconds = measuredLength(of: files) ?? current.durationSeconds
                 }
                 var write = LibraryChange.BookWrite(book: before, files: files)
                 write.restoresFileIds = true
@@ -469,7 +507,7 @@ extension LibraryService {
         forgetUndoData()
         refreshDetailsFiles(
             ofBooks: (snapshot?.books.map(\.bookId) ?? []) + (merge?.removed.compactMap(\.book.id) ?? []))
-        return batch.label
+        return report
     }
 
     /// Removes the undo data of every operation the journal no longer holds: all of
@@ -488,11 +526,30 @@ extension LibraryService {
     }
 }
 
+/// What undoing an operation came to.
+public struct UndoReport: Equatable, Sendable {
+    /// A mended file that undo did not put back: it is as it was found.
+    public struct LeftMended: Equatable, Sendable {
+        /// The file's row, once the operation is undone.
+        public var fileId: Int64?
+        /// The file's name.
+        public var name: String
+    }
+
+    /// The label of the operation that was undone.
+    public var label: String
+    /// The files that were left mended: each has changed since it was mended, was not
+    /// there, or could not be shown to come back as it was. The rest was undone.
+    public var leftMended: [LeftMended] = []
+}
+
 /// What a file row that undo writes back keeps of what is known of the file now.
 struct KeptOfFile {
     var earlierPrints: [String]
     /// What a listen found, where it describes the file as it was just before the undo.
     var listen: FileListen?
+    /// For a file the operation mended: its row as it is now.
+    var mended: BookFile?
 }
 
 /// What undoing an operation needs to know about where its moves put files, made once

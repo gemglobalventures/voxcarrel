@@ -605,7 +605,9 @@ extension LibraryService {
         for index in files.indices where writes[index] {
             writeTags(
                 merged.metadata, cover: .keep, part: partsAfter[index], to: &files[index],
-                restorePart: ordered[index].row.id.flatMap { partBefore[$0] }, coverBefore: nil)
+                restorePart: ordered[index].row.id.flatMap { partBefore[$0] }, coverBefore: nil,
+                // Every file a merge writes is kept whole already.
+                token: nil)
             tagsWritten += 1
             try mergeCheckpoint?(.tagsWritten(tagsWritten))
             guard var original = originals[index] else { continue }

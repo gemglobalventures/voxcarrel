@@ -1650,6 +1650,22 @@ extension LibraryStore {
         }
     }
 
+    /// The undo data of the oldest batch that mended audio files and of every batch since,
+    /// the oldest first; nothing when no batch did. No moves are read.
+    func snapshotsSinceFirstMend() throws -> [Data] {
+        try dbQueue.read { db in
+            try Data.fetchAll(
+                db, sql: """
+                    SELECT snapshot FROM operationBatch
+                    WHERE snapshot IS NOT NULL AND id >= (
+                        SELECT MIN(id) FROM operationBatch
+                        WHERE CASE WHEN json_valid(CAST(snapshot AS TEXT))
+                            THEN json_extract(CAST(snapshot AS TEXT), '$.version') >= 6 ELSE 0 END)
+                    ORDER BY id
+                    """)
+        }
+    }
+
     public func deleteBatch(id: Int64) throws {
         try dbQueue.write { db in
             try db.execute(sql: "DELETE FROM operationBatch WHERE id = ?", arguments: [id])

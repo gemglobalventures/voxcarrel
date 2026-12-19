@@ -204,7 +204,7 @@ extension LibraryService {
             for index in files.indices {
                 writeTags(
                     metadata, cover: edit.cover, part: parts[index], to: &files[index],
-                    restorePart: parts[index], coverBefore: coversBefore[index])
+                    restorePart: parts[index], coverBefore: coversBefore[index], token: operation.token)
             }
             // E9: from what the writes really stored.
             let hasStoredCover: Bool

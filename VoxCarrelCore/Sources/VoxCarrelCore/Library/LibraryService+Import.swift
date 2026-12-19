@@ -337,7 +337,7 @@ extension LibraryService {
         for index in files.indices {
             writeTags(
                 candidate.metadata, cover: item.cover, part: parts[index], to: &files[index],
-                restorePart: parts[index], coverBefore: coversBefore[index])
+                restorePart: parts[index], coverBefore: coversBefore[index], token: operation.token)
         }
 
         var book = Book(metadata: metadata, folderPath: store.storedPath(for: plan.folder))
@@ -532,7 +532,7 @@ extension LibraryService {
             }
             writeTags(
                 book.metadata, cover: .keep, part: partsAfter[index], to: &files[index],
-                restorePart: restorePart, coverBefore: nil)
+                restorePart: restorePart, coverBefore: nil, token: operation.token)
         }
 
         // A5. The duration is only recomputed when every audio file could be read: a
@@ -662,7 +662,7 @@ extension LibraryService {
         for index in files.indices {
             writeTags(
                 details, cover: cover, part: parts[index], to: &files[index],
-                restorePart: parts[index], coverBefore: coversBefore[index])
+                restorePart: parts[index], coverBefore: coversBefore[index], token: operation.token)
         }
 
         var updated = book

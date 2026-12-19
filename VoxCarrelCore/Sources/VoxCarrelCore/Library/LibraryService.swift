@@ -66,6 +66,18 @@ public final class LibraryService {
     /// How a file is listened to. Test seams.
     var listening = ListenSteps()
 
+    /// How BookMend is asked to mend one file. A test seam.
+    var audioMender: AudioMender = LibraryService.mendWithBookMend
+
+    /// The books the journal holds a mend of, for the operation with this token: `booksWithMends`.
+    var mendedBooks: (token: String, books: Set<Int64>)?
+
+    /// How often the journal has been read for which books it holds a mend of. A test seam.
+    var mendLookups = 0
+
+    /// The time now, for telling a working copy that was left behind from one in use. A test seam.
+    var today: () -> Date = { Date() }
+
     /// Test seam: how `removeBook` sends one file to the Trash.
     var trashItem: (URL) throws -> Void = { _ = try LibraryService.moveToSystemTrash($0) }
 
@@ -414,12 +426,36 @@ public final class LibraryService {
     ///   - restorePart: The part to give when undo writes the old tags back (see `FileState.part`).
     ///   - coverBefore: The file's cover before, already saved for undo; needed whenever
     ///     `cover` is not `.keep`.
+    ///   - token: The operation's, so that an audio file of a book the journal holds a mend
+    ///     of is kept whole before it is written: undoing the operation then gives back the
+    ///     very file, and the mend can be undone after it. Nil for an operation that
+    ///     records no undo, or keeps the files whole itself.
     func writeTags(
         _ metadata: BookMetadata, cover: CoverChange, part: PartPosition?,
-        to file: inout WorkingFile, restorePart: PartPosition?, coverBefore: CoverBefore?
+        to file: inout WorkingFile, restorePart: PartPosition?, coverBefore: CoverBefore?,
+        token: String?
     ) {
         guard file.role != .extra else { return }
         file.wasWritten = true
+        // Where no copy can be made the edit goes on without one.
+        var original: SavedOriginal?
+        if let token, file.role == .audio, let bookId = file.existing?.bookId, booksWithMends(for: token).contains(bookId) {
+            original = try? saveOriginal(of: file.url, token: token)
+        }
+        defer {
+            if let token, let original {
+                // Only where it was the file written over, and the file is as the write left
+                // it: one changed from outside in between, or just after, keeps that change.
+                let written = FileStamp(fileAt: file.url)
+                if file.state != nil, let rewritten = file.rewritten, let written,
+                   rewritten.before == QuickFileStamp(original.before), rewritten.after == QuickFileStamp(written) {
+                    file.state?.original = original
+                    file.state?.original?.written = written
+                } else {
+                    try? FileManager.default.removeItem(at: undoFolder(token).appendingPathComponent(original.fileName))
+                }
+            }
+        }
         // The genres go into the file as the book keeps them.
         var metadata = metadata
         metadata.genres = GenreName.distinct(metadata.genres)
@@ -920,12 +956,18 @@ public final class LibraryService {
     func rollBack(_ operation: PendingOperation) -> [String] {
         let fm = FileManager.default
         var stranded: [String] = []
+        var leftMended = false
         for index in operation.writes.indices.reversed() {
             let records = operation.itemRecords[index]
             let states = operation.snapshots[index].fileStates
             // Length headers the operation rewrote go back first: no file was moved since.
             for repair in operation.snapshots[index].headerRepairs {
                 try? headerRepair.restore(repair, at: URL(fileURLWithPath: repair.pathAfter))
+            }
+            // So do mended audio files.
+            for mend in operation.snapshots[index].audioMends where !undoMend(mend, token: operation.token) {
+                leftMended = true
+                stranded.append("\(mend.path) (still mended)")
             }
             do {
                 try undoFiles(records, states: states, token: operation.token)
@@ -940,7 +982,8 @@ public final class LibraryService {
                 stranded += records.filter { fm.fileExists(atPath: $0.to) }.map { "\($0.to) (from \($0.from))" }
             }
         }
-        removeUndoData(token: operation.token)
+        // What would still put a mended file back is not thrown away here.
+        if !leftMended { removeUndoData(token: operation.token) }
         return stranded
     }
 
