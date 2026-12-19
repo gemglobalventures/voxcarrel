@@ -115,6 +115,41 @@ extension LibraryService {
         return named
     }
 
+    /// The earlier prints each row of a snapshot is written back with. The rows go back
+    /// whole, so the print of an undone mend goes back with them (`BookFile.restorePrint`),
+    /// but the list of earlier prints is not taken back: it is as it is now, with the
+    /// snapshot's own entries it lacks.
+    ///
+    /// A snapshot row is matched to the current row of the same file: the one that holds
+    /// the same id, or whose path, once the undone moves are reversed, is the snapshot
+    /// row's. When that is one row, it is the one. When it is none or several, matching
+    /// is not certain, and the snapshot's list is joined with those of the current rows
+    /// it might be (or, with no candidate, those that no other snapshot row has):
+    /// nothing is lost, and at worst a file is known by a print of another file of its
+    /// own book.
+    func earlierPrintsKept(for snapshot: [BookFile], current: [BookFile], undoing moves: [MoveRecord]) -> [[String]] {
+        var movedBack: [String: String] = [:]
+        for move in moves { movedBack[Self.comparablePath(URL(fileURLWithPath: move.to))] = move.from }
+        let after = current.map { row -> String in
+            let path = Self.comparablePath(store.url(for: row))
+            return movedBack[path].map { Self.comparablePath(URL(fileURLWithPath: $0)) } ?? path
+        }
+        let candidates: [[Int]] = snapshot.map { row in
+            let path = Self.comparablePath(store.url(for: row))
+            return current.indices.filter { (row.id != nil && current[$0].id == row.id) || after[$0] == path }
+        }
+        var claimed = Set<Int>()
+        for found in candidates where found.count == 1 { claimed.insert(found[0]) }
+        let unclaimed = current.indices.filter { !claimed.contains($0) }
+        return snapshot.enumerated().map { index, row in
+            let found = candidates[index]
+            let others = found.isEmpty ? unclaimed : found
+            // The list as it is now first: it is the newest.
+            let now = others.reduce([String]()) { BookFile.joinedPrints($0, current[$1].earlierPrints) }
+            return BookFile.joinedPrints(now, row.earlierPrints)
+        }
+    }
+
     /// Reverses the most recent import or edit. Returns its label. (A change of folder
     /// layout is reversed by `undoLayoutChange`, which see.)
     ///
@@ -247,8 +282,12 @@ extension LibraryService {
                 }) {
                     before.needsAttention = true
                 }
-                let files = book.filesBefore.map { row -> BookFile in
+                let earlier = earlierPrintsKept(
+                    for: book.filesBefore, current: (try? store.files(bookId: book.bookId)) ?? [], undoing: batch.moves)
+                let files = book.filesBefore.enumerated().map { index, row -> BookFile in
                     var row = row
+                    // The prints the file has been known by since stay with it.
+                    row.earlierPrints = earlier[index]
                     // It holds for the file as it was then, and is found again if need be.
                     row.lengthUnmeasured = nil
                     row.lengthMeasured = nil

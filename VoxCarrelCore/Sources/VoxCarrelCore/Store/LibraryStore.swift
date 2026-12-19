@@ -673,6 +673,16 @@ public final class LibraryStore: Sendable {
             // The time spent with each book, and which book here a book of Readwise Books is.
             try addReadingSessions(db)
         }
+        migrator.registerMigration("v35") { db in
+            // The content prints a file had before it was mended, as a JSON list of
+            // texts, newest first. Added only when it is missing: a library opened by a
+            // test build of this version has the column without the migration done.
+            if try !db.columns(in: "bookFile").contains(where: { $0.name == "earlierPrints" }) {
+                try db.alter(table: "bookFile") { t in
+                    t.add(column: "earlierPrints", .text)
+                }
+            }
+        }
         return migrator
     }
 

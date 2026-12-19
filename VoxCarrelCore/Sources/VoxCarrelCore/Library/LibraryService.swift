@@ -492,6 +492,8 @@ public final class LibraryService {
             row.originalName = file.originalName
             row.arrivedPrint = file.arrivedPrint
             row.contentPrint = file.contentPrint
+            // Rows are made afresh, so what is not named here is lost at the next save.
+            row.earlierPrints = file.existing?.earlierPrints ?? []
             row.lengthProblem = file.role == .audio ? file.lengthProblem : nil
             if file.role == .audio {
                 if let before = file.before {

@@ -310,7 +310,7 @@ import VoxCarrelFixtures
     // MARK: Details
 
     /// Details the engine itself gives, for files made to have each fault.
-    @Test func AM11_theEnginesDetailsArePutInPlainWords() throws {
+    @Test func AM4e_theEnginesDetailsArePutInPlainWords() throws {
         let f = try F()
         let root = f.lib("P")
         try makeM4A(f, "P/1.m4a", track: "2", seconds: 1)
@@ -345,7 +345,7 @@ import VoxCarrelFixtures
         #expect(lists([0, 80_000, 5_000], nil, 100_000) == ["chapter 3 is counted from zero again after 24 hours"])
     }
 
-    @Test func AM11b_formatsInPlainWords() {
+    @Test func AM4f_formatsInPlainWords() {
         func plain(_ text: String) -> String? { AudioFaults.plainDetail(text, of: .mixedFormats) }
         #expect(plain("Most of the book is mp4a.40.2, 44100 Hz, stereo; a (1), b.m4a (mp4a.40.2, 22050 Hz, stereo) differ.")
             == "most of the book is AAC, 44.1 kHz; a (1), b.m4a is AAC, 22.05 kHz")
@@ -366,7 +366,7 @@ import VoxCarrelFixtures
         #expect(plain("2 sample descriptions") == "it holds 2 formats")
     }
 
-    @Test func AM11c_aDetailInAnotherShapeIsDropped() {
+    @Test func AM4g_aDetailInAnotherShapeIsDropped() {
         for fault in FileFault.allCases {
             #expect(AudioFaults.plainDetail("The moov of the Nero list is odd", of: fault) == nil, "\(fault)")
         }

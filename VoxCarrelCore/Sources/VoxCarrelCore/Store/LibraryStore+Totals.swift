@@ -25,12 +25,41 @@ extension LibraryStore {
         }
     }
 
-    /// The content prints of the library's files (`BookFile.contentPrint`), those
-    /// that could not be worked out left aside.
+    /// Every print the library's files are known by (`BookFile.allPrints`): their content
+    /// prints, and the earlier ones kept when a file was mended. Files that are no
+    /// book's, and prints that could not be worked out, are left aside. One query, and
+    /// no row is decoded whole.
     public func contentPrints() throws -> Set<String> {
         try dbQueue.read { db in
             Set(try String.fetchAll(
-                db, sql: "SELECT contentPrint FROM bookFile WHERE contentPrint IS NOT NULL AND contentPrint <> '' AND bookId IS NOT NULL"))
+                db, sql: """
+                    SELECT contentPrint FROM bookFile
+                    WHERE contentPrint IS NOT NULL AND contentPrint <> '' AND bookId IS NOT NULL
+                    UNION
+                    SELECT earlier.value FROM bookFile,
+                        json_each(CASE WHEN json_valid(bookFile.earlierPrints) THEN bookFile.earlierPrints ELSE '[]' END) AS earlier
+                    WHERE bookFile.bookId IS NOT NULL AND earlier.type = 'text' AND earlier.value <> ''
+                    """))
+        }
+    }
+
+    /// A file's content print has changed (it was mended): the old one is kept among its
+    /// earlier prints (`BookFile.replacePrint`). A file that is not there is passed over.
+    public func replacePrint(ofFile id: Int64, with print: String) throws {
+        try dbQueue.write { db in
+            guard var file = try BookFile.fetchOne(db, key: id) else { return }
+            file.replacePrint(with: print)
+            try file.update(db)
+        }
+    }
+
+    /// A change to a file's sound or text is undone: it has its old print again and
+    /// keeps its earlier ones (`BookFile.restorePrint`).
+    public func restorePrint(ofFile id: Int64, to print: String?) throws {
+        try dbQueue.write { db in
+            guard var file = try BookFile.fetchOne(db, key: id) else { return }
+            file.restorePrint(to: print)
+            try file.update(db)
         }
     }
 
