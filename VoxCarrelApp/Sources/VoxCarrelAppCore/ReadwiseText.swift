@@ -25,11 +25,11 @@ public enum ReadwiseText {
     public static let importTitle = "Import…"
     public static let booksTitle = "Readwise Books"
     public static let bringInTitle = "Bring In…"
+    static let highlightsLine = "What you marked on a Kindle or in Readwise's apps."
     static let notBroughtInYet = "Not brought in yet."
 
     /// "Last brought in today at 9:12".
-    static func lastBroughtIn(_ date: Date?) -> String {
-        guard let date else { return notBroughtInYet }
+    static func lastBroughtIn(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
@@ -65,6 +65,10 @@ public enum ReadwiseText {
     public static let working = "Bringing in Readwise Books…"
     public static let chooseGroupTitle = "Needs you to choose"
     public static let chooseTitle = "Choose…"
+    public static let changeTitle = "Change…"
+    /// Said when a book that is taken as one here is asked about again.
+    public static let changeNote =
+        "Its sessions go with your choice. A reading or rating already brought in to another book stays there."
     public static let useBookTitle = "Use This Book"
     public static let neither = "Neither: leave it out"
     public static let leaveOutTitle = "Leave It Out"

@@ -11,7 +11,18 @@ public struct ReadwiseBooksReport: Equatable, Sendable {
         public var authors: [String]
         public var note: String
         public var candidates: [Candidate]
+        /// The book it is taken as now; nil while it waits for an answer or is left out.
+        public var current: Int64?
         public var id: String { readwiseId }
+    }
+
+    /// A book here that gains something, with the books there it comes from: each can be
+    /// said to be another book, or left out.
+    public struct Matched: Equatable, Sendable {
+        public var title: String
+        public var authors: [String]
+        public var note: String
+        public var sources: [Choice]
     }
 
     /// A book here that it could be.
@@ -25,11 +36,13 @@ public struct ReadwiseBooksReport: Equatable, Sendable {
     }
 
     /// Books the library has that gain something.
-    public var matched: [Line] = []
+    public var matched: [Matched] = []
     /// Books only the owner can place.
     public var toChoose: [Choice] = []
     /// Books whose reading is here already.
     public var nothingNew = 0
+    /// Those of them that are taken as a book here, which the owner may change.
+    public var settled: [Choice] = []
     public var notInLibrary: [Line] = []
     /// Books on a shelf that says nothing VoxCarrel can use.
     public var leftOut: [Line] = []
@@ -70,7 +83,11 @@ extension LibraryService {
     ///
     /// A book is the one the owner said it is (`answers`, or an answer kept from before),
     /// the one it was brought in as before, or the one its edition, title and author
-    /// fit; when they fit more than one it is listed for the owner to choose.
+    /// fit; when they fit more than one it is listed for the owner to choose. Books that
+    /// need attention count too: one whose file is missing is still the book that was read.
+    ///
+    /// An answer can be changed: its sessions go to the book now named, or are taken out
+    /// when it is left out. A reading already added to the other book stays there.
     ///
     /// Everything is the owner's reading. With `apply` false nothing is written. With
     /// `apply` true it is one operation, which Undo takes back whole, answers too.
@@ -83,7 +100,8 @@ extension LibraryService {
         if apply { try refuseWhileLayoutChangeIsInterrupted() }
         var report = ReadwiseBooksReport()
         // All of the library that is needed is read once, here.
-        let library = try store.books(needsAttention: false)
+        let library = try store.books()
+        let files = Dictionary(grouping: try store.allFiles()) { $0.bookId ?? 0 }
         let index = LibraryMatchIndex(books: library)
         let bookOfId = Dictionary(library.compactMap { book in book.id.map { ($0, book) } }, uniquingKeysWith: { first, _ in first })
         var planner = HistoryPlanner(
@@ -95,8 +113,11 @@ extension LibraryService {
         let keptAnswers = Dictionary(try store.readwiseAnswers().map { ($0.readwiseId, $0.bookId) }, uniquingKeysWith: { first, _ in first })
         let sessionsOfBook = Dictionary(grouping: read.sessions, by: \.bookId)
         var writes = ReadwiseWrites()
-        /// The books there that each plan is made of.
-        var sourcesOfPlan: [Int: [String]] = [:]
+        /// The books there that each plan is made of, and those of them to be remembered.
+        var sourcesOfPlan: [Int: [ReadwiseBooksReport.Choice]] = [:]
+        var rememberedOfPlan: [Int: [String]] = [:]
+        /// The books there that only the owner's other answers, or none, were about.
+        var leftOutIds: Set<String> = []
 
         report.sessions = read.sessions.filter { !$0.isDeleted }.count
         for theirs in read.books where theirs.shelf != "deleted" {
@@ -113,10 +134,11 @@ extension LibraryService {
                 continue
             }
 
-            func choice(_ note: String, _ books: [Book]) throws -> ReadwiseBooksReport.Choice {
-                .init(
+            func choice(_ note: String, _ books: [Book], current: Book? = nil) -> ReadwiseBooksReport.Choice {
+                let all = books + (current.map { now in books.contains { $0.id == now.id } ? [] : [now] } ?? [])
+                return .init(
                     readwiseId: theirs.id, title: theirs.title, authors: theirs.authors, note: note,
-                    candidates: try books.compactMap { try candidate($0) })
+                    candidates: all.compactMap { Self.candidate($0, files: $0.id.flatMap { files[$0] } ?? []) }, current: current?.id)
             }
             // A book the owner named that has gone since is no answer.
             let given = answers[theirs.id].flatMap { answer in answer.map { bookOfId[$0] != nil } ?? true ? Optional(answer) : nil }
@@ -126,14 +148,15 @@ extension LibraryService {
                 report.newAnswers += 1
             }
             let book: Book
+            let fitting = index.candidates(for: Self.metadata(theirs))
             if let answer = given ?? kept {
                 guard let id = answer, let chosen = bookOfId[id] else {
-                    report.answeredOut.append(try choice("You chose to leave it out", index.candidates(for: Self.metadata(theirs))))
+                    report.answeredOut.append(choice("You chose to leave it out", fitting))
+                    leftOutIds.insert(theirs.id)
                     continue
                 }
                 book = chosen
             } else {
-                let fitting = index.candidates(for: Self.metadata(theirs))
                 guard let first = fitting.first else {
                     report.notInLibrary.append(line)
                     continue
@@ -144,7 +167,7 @@ extension LibraryService {
                     let loose = index.match(for: Self.metadata(theirs))?.strength == .possible
                     let note = (loose ? "Close to " : "Fits ") + (fitting.count == 1 ? "a book" : "\(Self.word(fitting.count)) books") + " you have"
                         + (waiting == 0 ? "" : waiting == 1 ? ". 1 session waiting" : ". \(waiting) sessions waiting")
-                    report.toChoose.append(try choice(note, fitting))
+                    report.toChoose.append(choice(note, fitting))
                     continue
                 }
                 book = first
@@ -156,19 +179,40 @@ extension LibraryService {
             let changes = Self.take(sessions, of: id, kept: keptSessions, holder: holder, into: &writes)
             planner.plans[at].sessionsAdded += changes.added
             planner.plans[at].sessionsUpdated += changes.updated
+            planner.plans[at].sessionsMoved += changes.moved
             planner.plans[at].sessionsRemoved += changes.removed
-            if !wasNew, changes == (0, 0, 0) { report.nothingNew += 1 }
-            if given == nil, kept == nil { sourcesOfPlan[at, default: []].append(theirs.id) }
+            let source = choice("", fitting, current: book)
+            if !wasNew, changes == (0, 0, 0, 0) {
+                report.nothingNew += 1
+                report.settled.append(source)
+            } else {
+                sourcesOfPlan[at, default: []].append(source)
+            }
+            if given == nil, kept == nil { rememberedOfPlan[at, default: []].append(theirs.id) }
         }
 
-        for plan in planner.plans where plan.changed {
-            report.matched.append(.init(title: plan.line.title, authors: plan.line.authors, note: plan.note))
+        // Sessions deleted there whose book has gone too, or is on a shelf of no use, and
+        // those of a book the owner leaves out: they go from the book that has them here.
+        let goneAlready = Set(writes.sessionsRemoved)
+        for theirs in read.sessions where theirs.isDeleted || leftOutIds.contains(theirs.bookId) {
+            guard !goneAlready.contains(theirs.id), let before = keptSessions[theirs.id],
+                  let book = bookOfId[holder(before.bookId)], let id = book.id
+            else { continue }
+            writes.sessionsRemoved.append(theirs.id)
+            writes.sessionsBefore.append(before)
+            let at = planner.plan(for: book, id: id)
+            if theirs.isDeleted { planner.plans[at].sessionsRemoved += 1 } else { planner.plans[at].sessionsTakenOut += 1 }
+        }
+
+        for (at, plan) in planner.plans.enumerated() where plan.changed {
+            report.matched.append(.init(
+                title: plan.line.title, authors: plan.line.authors, note: plan.note, sources: sourcesOfPlan[at] ?? []))
         }
         guard apply, !report.changesNothing else { return report }
 
         // Which book each was brought in as is remembered, so that a new title or a merge
         // here does not make it another book the next time.
-        for (at, sources) in sourcesOfPlan where planner.plans[at].changed {
+        for (at, sources) in rememberedOfPlan where planner.plans[at].changed {
             writes.answers += sources.map { ReadwiseAnswer(readwiseId: $0, bookId: planner.plans[at].book.id) }
         }
         let answered = Set(writes.answers.map(\.readwiseId))
@@ -184,8 +228,8 @@ extension LibraryService {
     private static func take(
         _ sessions: [ReadwiseBookSession], of bookId: Int64, kept: [String: ReadingSession], holder: (Int64) -> Int64,
         into writes: inout ReadwiseWrites
-    ) -> (added: Int, updated: Int, removed: Int) {
-        var counts = (added: 0, updated: 0, removed: 0)
+    ) -> (added: Int, updated: Int, moved: Int, removed: Int) {
+        var counts = (added: 0, updated: 0, moved: 0, removed: 0)
         for theirs in sessions {
             let before = kept[theirs.id]
             if theirs.isDeleted {
@@ -204,7 +248,7 @@ extension LibraryService {
                 held.bookId = holder(before.bookId)
                 guard !held.saysTheSame(as: session) else { continue }
                 writes.sessionsBefore.append(before)
-                counts.updated += 1
+                if held.bookId == bookId { counts.updated += 1 } else { counts.moved += 1 }
             } else {
                 // Paused from start to end: no time was spent.
                 guard session.seconds > 0 else { continue }
@@ -234,14 +278,13 @@ extension LibraryService {
         // Quarters of a star become whole ones; a rating given is never none.
         let rating = book.rating.map { $0 > 0 ? min(5, max(1, Int($0.rounded(.toNearestOrAwayFromZero)))) : 0 } ?? 0
         return ReadingHistoryItem(
-            title: book.title, authors: book.authors, isbn: book.isbn, shelf: shelf, readOn: days.map(day),
-            started: book.started.map(day), rating: rating)
+            title: book.title, authors: book.authors, isbn: book.isbn, shelf: shelf, readOn: days.map { readwiseDay($0) },
+            started: book.started.map { readwiseDay($0) }, rating: rating)
     }
 
     /// The day a moment falls on, at noon, as the exports' days are. Midnight exactly in
     /// London is a date given with no time, and is that date wherever the Mac is.
-    private static func day(_ moment: Date) -> Date {
-        let here = Calendar.current
+    static func readwiseDay(_ moment: Date, in here: Calendar = .current) -> Date {
         var from = here
         if moment.timeIntervalSince1970.truncatingRemainder(dividingBy: 86_400) == 0, let utc = TimeZone(secondsFromGMT: 0) {
             from = Calendar(identifier: here.identifier)
@@ -272,9 +315,8 @@ extension LibraryService {
         return words.indices.contains(count) ? words[count] : String(count)
     }
 
-    private func candidate(_ book: Book) throws -> ReadwiseBooksReport.Candidate? {
+    private static func candidate(_ book: Book, files: [BookFile]) -> ReadwiseBooksReport.Candidate? {
         guard let id = book.id else { return nil }
-        let files = try store.files(bookId: id)
         let isAudio = files.contains { $0.role == .audio } || book.externalCopies.contains { $0.form == .audio }
         let ebooks = files.filter { $0.role == .ebook }.map { $0.format.rawValue.uppercased() }
         var forms: [String] = []

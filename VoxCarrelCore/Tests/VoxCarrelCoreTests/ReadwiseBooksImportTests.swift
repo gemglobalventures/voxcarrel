@@ -124,13 +124,14 @@ import VoxCarrelFixtures
     }
 
     @Test func aDateWithNoTimeIsThatDateEverywhere() throws {
-        let f = try F()
-        let id = try add(f, "Walden", "Henry David Thoreau")
         // Midnight in London, the evening before in New York.
         let midnight = try #require(ISO8601DateFormatter().date(from: "2026-12-02T00:00:00Z"))
-        try bringIn(f, [walden(finished: midnight)])
-        let finished = try #require(try f.store.readings(forBook: id).first?.finished)
-        #expect(Calendar.current.dateComponents([.month, .day], from: finished) == DateComponents(month: 12, day: 2))
+        for zone in ["America/New_York", "Asia/Tokyo", "Europe/London"] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try #require(TimeZone(identifier: zone))
+            let day = LibraryService.readwiseDay(midnight, in: calendar)
+            #expect(calendar.dateComponents([.month, .day, .hour], from: day) == DateComponents(month: 12, day: 2, hour: 12))
+        }
     }
 
     // MARK: What is there stays
@@ -292,6 +293,119 @@ import VoxCarrelFixtures
         book.asin = "B00BBBBBBB"
         try bringIn(f, [book])
         #expect(try f.store.readings(forBook: audio).count == 1)
+    }
+
+    // MARK: Found by the review
+
+    @Test func aBookBroughtInAsBeingReadIsFinishedOnceItIsFinishedThere() throws {
+        for started in [evening(12, 1), nil] {
+            let f = try F()
+            let id = try add(f, "Walden", "Henry David Thoreau")
+            var reading = walden(shelf: "currently_reading")
+            reading.started = started
+            try bringIn(f, [reading])
+            #expect(try f.store.book(id: id)?.readStatus == .inProgress)
+            try bringIn(f, [walden(finished: evening(12, 14))])
+            #expect(try f.store.book(id: id)?.readStatus == .finished && f.store.readings(forBook: id).count == 1)
+            _ = try f.service.undoLast()
+            #expect(try f.store.book(id: id)?.readStatus == .inProgress && f.store.readings(forBook: id).isEmpty)
+        }
+    }
+
+    @Test func aBookBegunAgainHereAfterThatFinishStaysBeingRead() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau") { $0.readStatus = .inProgress; $0.dateStarted = evening(12, 10) }
+        try bringIn(f, [walden(finished: evening(12, 2))])
+        #expect(try f.store.book(id: id)?.readStatus == .inProgress && f.store.readings(forBook: id).count == 1)
+    }
+
+    @Test func anAnswerCanBeChangedAndItsSessionsMove() throws {
+        let f = try F()
+        let (first, second) = try twoSteps(f)
+        // Before it is brought in, and after, the book can be chosen again.
+        let picked = try bringIn(f, [steps], sessions(3, of: "6"), answers: ["6": second], apply: false)
+        #expect(picked.matched.first?.sources.first?.readwiseId == "6" && picked.matched.first?.sources.first?.current == second)
+        #expect(picked.matched.first?.sources.first?.candidates.count == 2)
+        try bringIn(f, [steps], sessions(3, of: "6"), answers: ["6": second])
+        let again = try bringIn(f, [steps], sessions(3, of: "6"))
+        #expect(again.changesNothing && again.settled.map(\.readwiseId) == ["6"] && again.settled.first?.current == second)
+        let moved = try bringIn(f, [steps], sessions(3, of: "6"), answers: ["6": first])
+        #expect(moved.matched.first?.note.hasSuffix("; moves 3 sessions here") == true)
+        #expect(try f.store.readingSessions(forBook: first).count == 3 && f.store.readingSessions(forBook: second).isEmpty)
+        _ = try f.service.undoLast()
+        #expect(try f.store.readingSessions(forBook: second).count == 3 && f.store.readingSessions(forBook: first).isEmpty)
+    }
+
+    @Test func leavingOutABookBroughtInTakesItsSessionsOut() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        let book = walden(shelf: "paused")
+        try bringIn(f, [book], sessions(2, of: "1"))
+        let out = try bringIn(f, [book], sessions(2, of: "1"), answers: ["1": nil])
+        #expect(out.matched.map(\.note) == ["Takes out 2 sessions"])
+        #expect(try f.store.readingSessions(forBook: id).isEmpty)
+        #expect(try bringIn(f, [book], sessions(2, of: "1")).changesNothing)
+    }
+
+    @Test func aBookThatNeedsAttentionKeepsItsAnswerAndItsReading() throws {
+        let f = try F()
+        let (first, second) = try twoSteps(f)
+        try bringIn(f, [steps], sessions(1, of: "6"), answers: ["6": second])
+        try f.store.setNeedsAttention(flagging: [second], clearing: [])
+        try bringIn(f, [steps], sessions(2, of: "6"))
+        #expect(try f.store.readings(forBook: first).isEmpty && f.store.readingSessions(forBook: first).isEmpty)
+        #expect(try f.store.readingSessions(forBook: second).count == 2)
+        #expect(try f.store.book(id: second)?.needsAttention == true)
+        // Alone, it is still a book the library has.
+        let g = try F()
+        let only = try add(g, "Walden", "Henry David Thoreau")
+        try g.store.setNeedsAttention(flagging: [only], clearing: [])
+        #expect(try bringIn(g, [walden(finished: evening(12, 2))], apply: false).notInLibrary.isEmpty)
+    }
+
+    @Test func sessionsDeletedWithTheirBookThereAreRemovedHere() throws {
+        for books in [[walden(shelf: "deleted")], [walden(shelf: "interested")], []] {
+            let f = try F()
+            let id = try add(f, "Walden", "Henry David Thoreau")
+            try bringIn(f, [walden(shelf: "paused")], sessions(2, of: "1"))
+            let gone = sessions(2, of: "1").map { one in
+                var one = one
+                one.isDeleted = true
+                return one
+            }
+            let report = try bringIn(f, books, gone)
+            #expect(report.matched.map(\.note) == ["Removes 2 sessions deleted in Readwise"])
+            #expect(try f.store.readingSessions(forBook: id).isEmpty)
+            _ = try f.service.undoLast()
+            #expect(try f.store.readingSessions(forBook: id).count == 2)
+        }
+    }
+
+    @Test func anUndatedFinishAndADatedOneOfOneBookAreOneReading() throws {
+        for finishes in [[nil, evening(12, 3)], [evening(12, 3), nil]] {
+            let f = try F()
+            let id = try add(f, "Walden", "Henry David Thoreau")
+            try bringIn(f, [walden("1", finished: finishes[0]), walden("2", finished: finishes[1])])
+            #expect(try f.store.readings(forBook: id).map { $0.finished != nil } == [true])
+        }
+    }
+
+    @Test func daysAreCountedRightWhereTheClocksChangeAtMidnight() throws {
+        var santiago = Calendar(identifier: .gregorian)
+        santiago.timeZone = try #require(TimeZone(identifier: "America/Santiago"))
+        let eve = try #require(santiago.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 12)))
+        for (day, apart) in [(5, 0), (6, 1), (7, 2), (9, 4)] {
+            let other = try #require(santiago.date(from: DateComponents(year: 2026, month: 9, day: day, hour: 12)))
+            #expect(HistoryPlan.daysApart(eve, other, in: santiago) == apart && HistoryPlan.daysApart(other, eve, in: santiago) == apart)
+        }
+    }
+
+    @Test func aStartGivenToABookBeingReadIsSaid() throws {
+        let f = try F()
+        try add(f, "Walden", "Henry David Thoreau") { $0.readStatus = .inProgress }
+        var reading = walden(shelf: "currently_reading")
+        reading.started = evening(12, 1)
+        #expect(try bringIn(f, [reading]).matched.map(\.note) == ["Adds the day it was started"])
     }
 
     // MARK: At the size of a library

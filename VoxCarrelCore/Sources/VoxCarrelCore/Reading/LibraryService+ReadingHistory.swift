@@ -273,6 +273,9 @@ struct HistoryPlan {
     var sessionsAdded = 0
     var sessionsUpdated = 0
     var sessionsRemoved = 0
+    /// Sessions that come from another book here, and that go as the owner left their book out.
+    var sessionsMoved = 0
+    var sessionsTakenOut = 0
 
     init(
         existing book: Book, readings: [Reading], replaceable: [Int64], inUpNext: Bool, for patronId: Int64?,
@@ -297,7 +300,7 @@ struct HistoryPlan {
 
     var changesBook: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
     var changed: Bool { changesBook || queued || changesSessions }
-    private var changesSessions: Bool { sessionsAdded + sessionsUpdated + sessionsRemoved > 0 }
+    private var changesSessions: Bool { sessionsAdded + sessionsUpdated + sessionsRemoved + sessionsMoved + sessionsTakenOut > 0 }
 
     /// The readings added, not counting those that give a reading the book has its date.
     private var added: Int { readings.filter { $0.replacing == nil }.count }
@@ -322,6 +325,7 @@ struct HistoryPlan {
         }
         if redated > 0 { parts.append(redated == 1 ? "the date of a reading" : "the dates of \(redated) readings") }
         if startedReading { parts.append("being read") }
+        if !startedReading, before.dateStarted == nil, book.dateStarted != nil { parts.append("the day it was started") }
         if gainedRating { parts.append("a rating") }
         if gainedPages { parts.append("a page count") }
         if sessionsAdded > 0 { parts.append(sessionsAdded == 1 ? "1 session" : "\(sessionsAdded) sessions") }
@@ -336,6 +340,8 @@ struct HistoryPlan {
             let what = sessionsUpdated > 0 ? "" : sessionsRemoved == 1 ? " session" : " sessions"
             sessions.append("removes \(sessionsRemoved)\(what) deleted in Readwise")
         }
+        if sessionsMoved > 0 { said.append(sessionsMoved == 1 ? "moves 1 session here" : "moves \(sessionsMoved) sessions here") }
+        if sessionsTakenOut > 0 { said.append(sessionsTakenOut == 1 ? "takes out 1 session" : "takes out \(sessionsTakenOut) sessions") }
         if !sessions.isEmpty { said.append(sessions.joined(separator: " and ")) }
         let text = said.joined(separator: "; ")
         let note = text.prefix(1).uppercased() + text.dropFirst()
@@ -352,6 +358,7 @@ struct HistoryPlan {
         case .read:
             let calendar = Calendar.current
             let hadReadings = !days.isEmpty
+            var isDated = false
             for day in item.readOn {
                 if let same = nearest(to: day, in: calendar) {
                     // That reading is there already, and its day stays.
@@ -359,6 +366,15 @@ struct HistoryPlan {
                         replaceable.removeAll { $0 == id }
                         if let here = days[same].day, !calendar.isDate(here, inSameDayAs: day) { keptAsOne = (here, day) }
                     }
+                    continue
+                }
+                // Another entry for the book there had no date: this is that finish.
+                if withinDays > 0, let undated = readings.firstIndex(where: { $0.replacing == nil && $0.finished == nil }),
+                   let at = days.firstIndex(where: { $0.readingId == nil && $0.day == nil })
+                {
+                    readings[undated].finished = day
+                    days[at].day = day
+                    isDated = true
                     continue
                 }
                 if !replaceable.isEmpty {
@@ -377,7 +393,7 @@ struct HistoryPlan {
                     days.append(Day(readingId: nil, day: nil))
                 }
             }
-            if readings.count > was.0, patronId == nil { finish() }
+            if readings.count > was.0 || isDated, patronId == nil { finish(hadReadings: before.dateFinished != nil || days.contains { $0.readingId != nil }) }
         case .reading:
             if book.readStatus == .unread {
                 book.readStatus = .inProgress
@@ -419,18 +435,27 @@ struct HistoryPlan {
 
     /// The reading nearest to a day, among those no more than `withinDays` from it.
     private func nearest(to day: Date, in calendar: Calendar) -> Int? {
-        func distance(_ other: Date) -> Int {
-            let parts = calendar.dateComponents([.day], from: calendar.startOfDay(for: other), to: calendar.startOfDay(for: day))
-            return abs(parts.day ?? .max)
-        }
-        return days.indices.compactMap { index in days[index].day.map { (index, distance($0)) } }
+        days.indices.compactMap { index in days[index].day.map { (index, Self.daysApart($0, day, in: calendar)) } }
             .filter { $0.1 <= withinDays }.min { $0.1 < $1.1 }?.0
     }
 
+    /// How many days lie between two, whatever the time of each. Rounded, since a day on
+    /// which the clocks change is an hour longer or shorter.
+    static func daysApart(_ a: Date, _ b: Date, in calendar: Calendar) -> Int {
+        Int((abs(calendar.startOfDay(for: a).timeIntervalSince(calendar.startOfDay(for: b))) / 86_400).rounded())
+    }
+
     /// Makes an unread book finished; its date is the latest known reading.
-    private mutating func finish() {
-        // Where the reader is with a book being read again is theirs: it stays.
-        if book.readStatus != .inProgress { book.readStatus = .finished }
+    private mutating func finish(hadReadings: Bool) {
+        // Where the reader is with a book being read again is theirs: it stays. Readwise
+        // Books is brought in again and again, so there a finish of what is being read,
+        // no earlier than the day it was started, ends it.
+        let ends = withinDays > 0 && {
+            guard let started = book.dateStarted else { return !hadReadings }
+            guard let finished = readings.compactMap(\.finished).max() else { return !hadReadings }
+            return Calendar.current.startOfDay(for: finished) >= Calendar.current.startOfDay(for: started)
+        }()
+        if book.readStatus != .inProgress || ends { book.readStatus = .finished }
         let known = days.compactMap(\.day)
         // A day another took the place of is not the book's any more.
         book.dateFinished = redated > 0 ? known.max() ?? book.dateFinished : ([book.dateFinished] + known).compactMap { $0 }.max()

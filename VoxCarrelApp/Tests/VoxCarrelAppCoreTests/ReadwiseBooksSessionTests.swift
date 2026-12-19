@@ -92,6 +92,26 @@ import Testing
         #expect(try h.store().readingSessions(forBook: ids[1]).count == 2)
     }
 
+    @Test func aBookBroughtInCanBeSaidToBeAnother() async throws {
+        let (h, ids) = try await connected(titles: ["Walden", "Walden"])
+        var session = try await open(h)
+        await session.choose(ids[1], for: "1")
+        #expect(report(session)?.matched.first?.sources.first?.current == ids[1])
+        await session.confirm()
+        session.cancel()
+        session = try await open(h)
+        #expect(report(session)?.settled.map(\.readwiseId) == ["1"] && !session.canBringIn)
+        await session.choose(ids[0], for: "1")
+        #expect(session.canBringIn)
+        await session.confirm()
+        #expect(try h.store().readingSessions(forBook: ids[0]).count == 2 && h.store().readingSessions(forBook: ids[1]).isEmpty)
+    }
+
+    @Test func highlightsBroughtInBeforeThisWasKeptAreNotDenied() async throws {
+        let (h, _) = try await connected()
+        #expect(!h.model.readwiseHighlightsLine.contains("Not brought in"))
+    }
+
     @Test func eachProblemIsSaidAsDrawn() async throws {
         let (h, _) = try await connected()
         h.audible.answer("/books/api/v1/books", with: ["error": ["code": "forbidden"]], status: 403)

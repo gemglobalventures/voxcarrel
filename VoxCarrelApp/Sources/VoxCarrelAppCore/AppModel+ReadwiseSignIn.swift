@@ -174,10 +174,12 @@ extension AppModel {
     /// When Readwise Books was last brought into this library; nil when it never was.
     public var readwiseBooksLastRead: Date? { lastBroughtIn("Books") }
     public var readwiseBooksLine: String {
-        let last = readwiseBooksLastRead
-        return last == nil ? "Dates, ratings and sessions. \(ReadwiseText.notBroughtInYet)" : ReadwiseText.lastBroughtIn(last)
+        readwiseBooksLastRead.map { ReadwiseText.lastBroughtIn($0) } ?? "Dates, ratings and sessions. \(ReadwiseText.notBroughtInYet)"
     }
-    public var readwiseHighlightsLine: String { ReadwiseText.lastBroughtIn(lastBroughtIn("Highlights")) }
+    /// Older copies of the app kept no note of when, so with none nothing is said of it.
+    public var readwiseHighlightsLine: String {
+        lastBroughtIn("Highlights").map { ReadwiseText.lastBroughtIn($0) } ?? ReadwiseText.highlightsLine
+    }
 
     func noteReadwiseBooksBroughtIn() { noteBroughtIn("Books") }
     func noteReadwiseHighlightsBroughtIn() { noteBroughtIn("Highlights") }

@@ -12,8 +12,8 @@ struct ReadwiseBooksSheet: View {
 
     private struct Asking: Identifiable {
         var choice: ReadwiseBooksReport.Choice
-        /// Whether it was left out before, which is then what is picked at first.
-        var wasLeftOut: Bool
+        /// What is picked at first: nil leaves it out.
+        var picked: Int64?
         var id: String { choice.id }
     }
 
@@ -30,7 +30,7 @@ struct ReadwiseBooksSheet: View {
         .onExitCommand { session.cancel() }
         .frame(width: 520)
         .sheet(item: $asking) { asking in
-            WhichBookSheet(choice: asking.choice, wasLeftOut: asking.wasLeftOut) { bookId in
+            WhichBookSheet(choice: asking.choice, picked: asking.picked) { bookId in
                 Task { await session.choose(bookId, for: asking.choice.readwiseId) }
             }
         }
@@ -88,14 +88,19 @@ struct ReadwiseBooksSheet: View {
 
     private func lists(_ report: ReadwiseBooksReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HistoryGroup(
-                title: ReadingHistoryText.matchedTitle, lines: report.matched, id: "readwiseBooks.matched", startsOpen: true)
+            matched(report.matched)
             if !report.toChoose.isEmpty {
-                choices(ReadwiseText.chooseGroupTitle, report.toChoose, id: "choose", leftOut: false, startsOpen: true)
+                choices(ReadwiseText.chooseGroupTitle, report.toChoose, id: "choose", startsOpen: true) { $0.candidates.first?.bookId }
             }
-            Text("\(ReadingHistoryText.nothingNewTitle): \(report.nothingNew)")
-                .padding(.leading, 18)
-                .accessibilityIdentifier("readwiseBooks.nothingNew")
+            if report.settled.isEmpty {
+                Text("\(ReadingHistoryText.nothingNewTitle): \(report.nothingNew)")
+                    .padding(.leading, 18)
+                    .accessibilityIdentifier("readwiseBooks.nothingNew")
+            } else {
+                choices(
+                    ReadingHistoryText.nothingNewTitle, report.settled, id: "nothingNew", startsOpen: false, count: report.nothingNew
+                ) { $0.current }
+            }
             HistoryGroup(
                 title: ReadingHistoryText.notInLibraryTitle, lines: report.notInLibrary, id: "readwiseBooks.notInLibrary",
                 note: report.notInLibrary.isEmpty ? nil : ReadingHistoryText.notInLibraryNote)
@@ -103,28 +108,63 @@ struct ReadwiseBooksSheet: View {
                 HistoryGroup(title: ReadingHistoryText.leftOutTitle, lines: report.leftOut, id: "readwiseBooks.leftOut")
             }
             if !report.answeredOut.isEmpty {
-                choices(ReadwiseText.answeredOutTitle, report.answeredOut, id: "answeredOut", leftOut: true, startsOpen: false)
+                choices(ReadwiseText.answeredOutTitle, report.answeredOut, id: "answeredOut", startsOpen: false) { _ in nil }
             }
         }
     }
 
     private func choices(
-        _ title: String, _ choices: [ReadwiseBooksReport.Choice], id: String, leftOut: Bool, startsOpen: Bool
+        _ title: String, _ choices: [ReadwiseBooksReport.Choice], id: String, startsOpen: Bool, count: Int? = nil,
+        picking: @escaping (ReadwiseBooksReport.Choice) -> Int64?
     ) -> some View {
         OpenableGroup(startsOpen: startsOpen) {
             ForEach(choices) { choice in
                 HStack(alignment: .center, spacing: 8) {
                     HistoryLine(title: choice.title, authors: choice.authors, note: choice.note)
-                    Button(ReadwiseText.chooseTitle) { asking = Asking(choice: choice, wasLeftOut: leftOut) }
-                        .disabled(session.isReworking || choice.candidates.isEmpty)
-                        .accessibilityLabel("Choose a book for \(choice.title)")
-                        .accessibilityIdentifier("readwiseBooks.choose.\(choice.readwiseId)")
+                    ask(choice, picking: picking(choice))
                 }
             }
         } label: {
-            Text("\(title): \(choices.count)")
+            Text("\(title): \(count ?? choices.count)")
         }
         .accessibilityIdentifier("readwiseBooks.\(id)")
+    }
+
+    /// The books that gain something, each with a way to say it is another.
+    private func matched(_ books: [ReadwiseBooksReport.Matched]) -> some View {
+        OpenableGroup(startsOpen: !books.isEmpty) {
+            ForEach(Array(books.enumerated()), id: \.offset) { _, book in
+                HStack(alignment: .center, spacing: 8) {
+                    HistoryLine(title: book.title, authors: book.authors, note: book.note)
+                    if book.sources.count == 1, let only = book.sources.first {
+                        ask(only, picking: only.current)
+                    } else if !book.sources.isEmpty {
+                        // More than one entry there is this book: which is meant is asked first.
+                        Menu(ReadwiseText.changeTitle) {
+                            ForEach(book.sources) { source in
+                                Button(source.title) { asking = Asking(choice: source, picked: source.current) }
+                            }
+                        }
+                        .fixedSize()
+                        .disabled(session.isReworking)
+                        .accessibilityLabel("Change the book for \(book.title)")
+                    }
+                }
+            }
+        } label: {
+            Text("\(ReadingHistoryText.matchedTitle): \(books.count)")
+        }
+        .disabled(books.isEmpty)
+        .accessibilityIdentifier("readwiseBooks.matched")
+    }
+
+    private func ask(_ choice: ReadwiseBooksReport.Choice, picking: Int64?) -> some View {
+        Button(choice.current == nil ? ReadwiseText.chooseTitle : ReadwiseText.changeTitle) {
+            asking = Asking(choice: choice, picked: picking)
+        }
+        .disabled(session.isReworking || choice.candidates.isEmpty)
+        .accessibilityLabel(choice.current == nil ? "Choose a book for \(choice.title)" : "Change the book for \(choice.title)")
+        .accessibilityIdentifier("readwiseBooks.choose.\(choice.readwiseId)")
     }
 
     // MARK: Buttons
@@ -193,10 +233,10 @@ private struct WhichBookSheet: View {
     /// The book picked; nil leaves it out.
     @State private var picked: Int64?
 
-    init(choice: ReadwiseBooksReport.Choice, wasLeftOut: Bool, use: @escaping (Int64?) -> Void) {
+    init(choice: ReadwiseBooksReport.Choice, picked: Int64?, use: @escaping (Int64?) -> Void) {
         self.choice = choice
         self.use = use
-        _picked = State(initialValue: wasLeftOut ? nil : choice.candidates.first?.bookId)
+        _picked = State(initialValue: picked)
     }
 
     var body: some View {
@@ -220,6 +260,12 @@ private struct WhichBookSheet: View {
             .pickerStyle(.radioGroup)
             .labelsHidden()
             .accessibilityIdentifier("readwiseBooks.which")
+            if choice.current != nil {
+                Text(ReadwiseText.changeNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 Button(ReadingHistoryText.cancelTitle) { dismiss() }
