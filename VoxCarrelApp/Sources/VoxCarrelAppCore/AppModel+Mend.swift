@@ -103,6 +103,12 @@ public enum MendText {
 
     public static let orderHeading = "Put Parts in Order"
     public static let orderNote = "The files are named and numbered in this order. Undo takes it back."
+    /// What is kept by its time in the whole book stays at that time. The catalogue knows of
+    /// bookmarks and marks; a place is known to the player alone, so it is only spoken of as
+    /// one there may be.
+    static let marksStay = "This book has bookmarks or marks kept by their time in the whole book. They are not moved with the parts, "
+        + "and neither is a place a player keeps in it, so they may then be at another spot."
+    static let placesStay = "If a player keeps a place in this book, it is not moved with the parts and may then be at another spot."
     public static let orderButton = "Put in Order"
     static let byTracks = "By track number"
     static let byNames = "By file name"
@@ -322,6 +328,8 @@ public struct PartsToOrder: Equatable, Sendable {
     /// The same, as the library is told of them when one is chosen.
     var shown: PartsOrderShown
     var partIsMissing = false
+    /// Whether the book has bookmarks or marks kept by their time in its own sound.
+    var hasMarksByTime = false
     public internal(set) var order: PartsChoice
 
     /// The orders there are, the one to begin with first.
@@ -329,6 +337,8 @@ public struct PartsToOrder: Equatable, Sendable {
     /// The files in the chosen order.
     public var names: [String] { order == .tracks ? byTracks ?? [] : byNames }
     public var noTracksNote: String? { byTracks == nil ? MendText.noTrackOrder : nil }
+    /// What is said of places and marks, which do not go with the parts.
+    public var placesNote: String { hasMarksByTime ? MendText.marksStay : MendText.placesStay }
     /// What is to be known before it is done.
     public var warnings: [String] {
         (partIsMissing ? [MendText.partMissing] : [])

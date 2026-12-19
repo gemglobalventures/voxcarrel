@@ -72,6 +72,11 @@ struct PartsOrderSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Text(sheet.placesNote)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("mend.parts.places")
             Picker(selection: Binding(get: { sheet.order }, set: { model.choosePartsOrder($0) })) {
                 ForEach(sheet.orders, id: \.self) { Text($0.title).tag($0) }
             } label: {

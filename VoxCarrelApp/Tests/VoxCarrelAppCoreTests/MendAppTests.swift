@@ -822,4 +822,42 @@ import VoxCarrelFixtures
         let sheet = try #require(h.model.partsToOrder)
         #expect(sheet.orders == [.names] && sheet.order == .names && sheet.noTracksNote == MendText.noTrackOrder)
     }
+
+    /// Bookmarks and marks are kept by their time in the whole book, and stay at that time.
+    @Test func AM32g_theSheetSaysBeforehandThatPlacesAndMarksAreNotMoved() async throws {
+        let h = try await library([("Parts", [part("1.m4a", track: "2"), part("2.m4a", seconds: 2.5, track: "1")])])
+        let store = try h.store(), id = try #require(h.detail?.row.id)
+        func note() async throws -> String {
+            try await press(h, "Put Parts in Order…")
+            defer { h.model.cancelPartsOrder() }
+            return try #require(h.model.partsToOrder).placesNote
+        }
+        func mark(_ source: HighlightSource, _ sourceId: String, _ kind: HighlightLocationKind?) -> Highlight {
+            Highlight(bookId: id, source: source, sourceId: sourceId, text: "", location: kind == nil ? nil : 3, locationKind: kind)
+        }
+        // A place is kept by the player, and not in the catalogue: it is said of any book.
+        #expect(try await note() == MendText.placesStay)
+        // Marks by page, by nothing, or by the time of Audible's own recording are not touched by it.
+        try store.apply(
+            highlights: [
+                mark(.kindle, "page", .page), mark(.own, "none", nil), mark(.audible, "clip", .time),
+                mark(.own, "audible:B0:place", .time),
+            ], removing: [])
+        #expect(try await note() == MendText.placesStay)
+
+        for source in [HighlightSource.player, .gleeman, .own] {
+            try store.apply(highlights: [mark(source, "by time", .time)], removing: [])
+            #expect(try await note() == MendText.marksStay, "\(source)")
+            try store.apply(highlights: [], removing: [(source: source, sourceId: "by time")])
+        }
+        #expect(try await note() == MendText.placesStay)
+        // Another person's are theirs, and stay where they are too.
+        try await store.dbQueue.write { db in
+            var other = PatronMark(patronId: 2, bookId: id, source: .player, sourceId: "m", text: "", location: 3, locationKind: .time)
+            try other.insert(db)
+        }
+        #expect(try await note() == MendText.marksStay)
+        #expect(h.model.undoLabel == nil)
+        for text in [MendText.marksStay, MendText.placesStay] { #expect(text.contains("not moved with the parts")) }
+    }
 }

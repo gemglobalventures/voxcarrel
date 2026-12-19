@@ -1730,7 +1730,18 @@ public actor LibraryWorker {
             shown: PartsOrderShown(
                 byTracks: order.byTracks?.compactMap { paths[$0] }, byNames: order.byNames.compactMap { paths[$0] },
                 namesGoAgainstDiscs: order.namesGoAgainstDiscs),
-            order: order.byTracks == nil ? .names : .tracks)
+            hasMarksByTime: try hasMarksByTime(bookId: bookId), order: order.byTracks == nil ? .names : .tracks)
+    }
+
+    /// Whether the catalogue holds a bookmark or mark of the book, anybody's, that is placed
+    /// by its time in the book's own sound. What came from Audible is placed in Audible's
+    /// recording, which an order of the files here does not touch.
+    private func hasMarksByTime(bookId: Int64) throws -> Bool {
+        func counts(_ source: HighlightSource, _ sourceId: String, _ kind: HighlightLocationKind?) -> Bool {
+            kind == .time && source != .audible && !(source == .own && sourceId.hasPrefix("audible:"))
+        }
+        return try store.highlights(forBook: bookId).contains { counts($0.source, $0.sourceId, $0.locationKind) }
+            || service.marksOfOthers(ofBook: bookId).contains { counts($0.source, $0.sourceId, $0.locationKind) }
     }
 
     /// - Parameter shown: What the person was shown; where the files give another order now,
