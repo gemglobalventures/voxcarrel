@@ -817,19 +817,69 @@ public final class LibraryService {
         return false
     }
 
-    /// Does one step of an undo, unless an earlier attempt at the undo did it. What says so is a
-    /// file in the operation's undo folder: there before the step, so that nothing is done where
-    /// it cannot be kept, and given its name once the step is done.
-    private func once(_ name: String, token: String, _ step: () throws -> Void) throws {
+    /// A file that an undo is to move back, as it was right before.
+    private struct FileToMoveBack: Codable {
+        var record: MoveRecord
+        var stamp: FileStamp
+    }
+
+    private struct MovesUnclear: LocalizedError {
+        var errorDescription: String? {
+            "An earlier attempt was cut short, and it cannot be told whether the files were put back by it. "
+                + "None was moved now."
+        }
+    }
+
+    /// Moves files back (`moveBack`) that took each other's names, unless an earlier attempt at
+    /// the undo did: what is at each name does not show that.
+    ///
+    /// Two files in the operation's undo folder do. `moved-back.begun` is there before anything
+    /// moves, with each file's size and date; it becomes `moved-back` once they are back. Where
+    /// it cannot, the files are taken forward again and the error is thrown. If that fails too,
+    /// or the app stopped in between, the next attempt goes by where the files of those sizes
+    /// and dates are: no tag is written before `moved-back` is there.
+    /// - Throws: When the files were not moved back, or it cannot be noted or told that they were.
+    private func moveBackOnce(_ records: [MoveRecord], token: String, _ moveBack: () throws -> Void) throws {
         let fm = FileManager.default
-        let folder = undoFolder(token)
-        let done = folder.appendingPathComponent(name)
+        let done = undoFolder(token).appendingPathComponent("moved-back")
+        let begun = undoFolder(token).appendingPathComponent("moved-back.begun")
+        func noteDone() throws {
+            guard rename(begun.path, done.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
         guard !fm.fileExists(atPath: done.path) else { return }
-        let begun = folder.appendingPathComponent(name + ".begun")
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data().write(to: begun)
-        try step()
-        _ = rename(begun.path, done.path)
+        if fm.fileExists(atPath: begun.path) {
+            let files = try JSONDecoder().decode([FileToMoveBack].self, from: Data(contentsOf: begun))
+            func areAt(_ place: (MoveRecord) -> String) -> Bool {
+                files.allSatisfy { FileStamp(fileAt: URL(fileURLWithPath: place($0.record))) == $0.stamp }
+            }
+            let (areBack, areStillToMove) = (areAt(\.from), areAt(\.to))
+            guard areBack != areStillToMove else {
+                throw MovesUnclear()
+            }
+            if areBack { return try noteDone() }
+        }
+
+        let moves = records.filter { !$0.wasCopy }
+        let files = moves.compactMap { record in
+            FileStamp(fileAt: URL(fileURLWithPath: record.to)).map { FileToMoveBack(record: record, stamp: $0) }
+        }
+        try fm.createDirectory(at: undoFolder(token), withIntermediateDirectories: true)
+        try JSONEncoder().encode(files).write(to: begun, options: .atomic)
+        do {
+            try moveBack()
+        } catch {
+            // All or nothing: every file is where it was. (Unless one was left on its way.)
+            if case OrganiserError.rollbackIncomplete = error { throw error }
+            try? fm.removeItem(at: begun)
+            throw error
+        }
+        do {
+            try noteDone()
+        } catch {
+            try organiser.undo(moves.map { MoveRecord(from: $0.to, to: $0.from, wasCopy: false) }, pruneRoot: layout.root)
+            try? fm.removeItem(at: begun)
+            throw error
+        }
     }
 
     /// Reverses one set of transfers and then puts the earlier tags back into the files,
@@ -878,7 +928,7 @@ public final class LibraryService {
         }
         let left = Set(records.map(\.from))
         if notingMoves, !token.isEmpty, records.contains(where: { left.contains($0.to) }) {
-            try once("moved-back", token: token, moveBack)
+            try moveBackOnce(records, token: token, moveBack)
         } else {
             try moveBack()
         }

@@ -636,3 +636,102 @@ import VoxCarrelFixtures
         #expect(!f.hiddenTree().contains { $0.hasPrefix("undo") })
     }
 }
+
+/// A file manager that calls `willMove` before each move, with how many it was asked for.
+private final class WatchedFileManager: FileManager, @unchecked Sendable {
+    var moves = 0
+    var willMove: (Int) throws -> Void = { _ in }
+
+    override func moveItem(at srcURL: URL, to dstURL: URL) throws {
+        moves += 1
+        try willMove(moves)
+        try super.moveItem(at: srcURL, to: dstURL)
+    }
+}
+
+/// Moving files back that took each other's names, where it cannot be noted that it was done.
+@Suite struct UndoOfExchangedNamesTests {
+    private struct Swapped {
+        let f: LibraryFixture
+        let files = WatchedFileManager()
+        let one: URL, two: URL
+        let records: [MoveRecord]
+        let token = "token"
+        var folder: URL { f.service.undoFolder(token) }
+
+        /// Two files that have swapped their names: what was "one" is at "two.txt".
+        init(alike: Bool = false) throws {
+            f = try LibraryFixture(organiser: Organiser(fileManager: files))
+            (one, two) = (f.lib("A/one.txt"), f.lib("A/two.txt"))
+            try FileManager.default.createDirectory(at: one.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("two".utf8).write(to: one)
+            try Data((alike ? "one" : "the one").utf8).write(to: two)
+            if alike {
+                for url in [one, two] {
+                    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: url.path)
+                }
+            }
+            records = [MoveRecord(from: one.path, to: two.path, wasCopy: false), MoveRecord(from: two.path, to: one.path, wasCopy: false)]
+        }
+
+        func undo() throws { _ = try f.service.undoFiles(records, states: [], token: token, notingMoves: true) }
+        func lock(_ locked: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: locked ? 0o555 : 0o755], ofItemAtPath: folder.path)
+        }
+        func isSwapped() throws -> Bool { try read(one) == "two" && read(two).hasSuffix("one") }
+        func isBack() throws -> Bool { try read(one).hasSuffix("one") && read(two) == "two" }
+    }
+
+    @Test func AM31s_whatCannotBeNotedIsTakenBackAndCanBeDoneAgain() throws {
+        let s = try Swapped()
+        // Four moves put them back; nothing can be written in the undo folder by then.
+        s.files.willMove = { if $0 == 4 { try s.lock(true) } }
+        #expect(throws: (any Error).self) { try s.undo() }
+        try s.lock(false)
+        #expect(try s.isSwapped())
+        s.files.willMove = { _ in }
+        try s.undo()
+        #expect(try s.isBack())
+        try s.undo()
+        #expect(try s.isBack())
+    }
+
+    @Test func AM31t_filesThatAreBackAreNotMovedAgain() throws {
+        let s = try Swapped()
+        // Nor can they be taken forward again: they stay where the undo put them.
+        s.files.willMove = { if $0 == 4 { try s.lock(true) } else if $0 > 4 { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: (any Error).self) { try s.undo() }
+        try s.lock(false)
+        #expect(try s.isBack())
+        s.files.willMove = { _ in }
+        let moves = s.files.moves
+        for _ in 1...2 {
+            try s.undo()
+            #expect(try s.isBack() && s.files.moves == moves)
+        }
+    }
+
+    @Test func AM31u_filesThatCannotBeToldApartAreLeftWhereTheyAre() throws {
+        let s = try Swapped(alike: true)
+        s.files.willMove = { if $0 == 4 { try s.lock(true) } else if $0 > 4 { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: (any Error).self) { try s.undo() }
+        try s.lock(false)
+        s.files.willMove = { _ in }
+        let error = #expect(throws: (any Error).self) { try s.undo() }
+        #expect(error.map(LibraryService.describe)?.hasPrefix("An earlier attempt was cut short") == true)
+        #expect(try s.isBack())
+    }
+
+    /// A move that fails leaves everything as it was, and nothing that would stop the next
+    /// attempt, whatever becomes of the files meanwhile.
+    @Test func AM31v_anAttemptThatFailedIsNoHindrance() throws {
+        let s = try Swapped()
+        s.files.willMove = { if $0 == 3 { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: (any Error).self) { try s.undo() }
+        #expect(try s.isSwapped())
+        try Data("another one".utf8).write(to: s.two)
+        s.files.willMove = { _ in }
+        try s.undo()
+        #expect(try s.isBack())
+    }
+}
