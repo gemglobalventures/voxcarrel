@@ -96,6 +96,11 @@ struct QuickFileStamp: Equatable {
         modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
             - Date.timeIntervalBetween1970AndReferenceDate
     }
+
+    /// Whether a size and date kept earlier are these.
+    func isSame(size: Int64, modified: Double) -> Bool {
+        self.size == size && abs(self.modified - modified) < 0.001
+    }
 }
 
 /// An MP3 whose length could not be measured although something about it called for it:

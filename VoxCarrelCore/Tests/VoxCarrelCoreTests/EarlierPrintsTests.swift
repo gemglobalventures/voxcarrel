@@ -258,16 +258,16 @@ import VoxCarrelFixtures
         // No file holds an earlier print: nothing is resolved on disk.
         let plain = try bigUndo(f, books: 2000, moves: 20_000, earlier: false)
         var paths = UndoPaths(plain.moves)
-        var kept = try f.service.earlierPrintsToKeep(books: plain.snapshots, merge: nil, paths: paths)
+        var kept = try f.service.knownToKeep(books: plain.snapshots, merge: nil, paths: paths)
         #expect(paths.resolved == 0 && kept.byBook.count == 2000)
 
         // Rows hold prints and none is found by id: every move is resolved once, not once for each book.
         let g = try F()
         let held = try bigUndo(g, books: 2000, moves: 20_000, earlier: true)
         paths = UndoPaths(held.moves)
-        kept = try g.service.earlierPrintsToKeep(books: held.snapshots, merge: nil, paths: paths)
+        kept = try g.service.knownToKeep(books: held.snapshots, merge: nil, paths: paths)
         #expect(paths.resolved <= held.moves.count + 3 * 2000)
-        #expect(kept.byBook.values.allSatisfy { $0.count == 1 && $0[0].count == 1 })
+        #expect(kept.byBook.values.allSatisfy { $0.count == 1 && $0[0].earlierPrints.count == 1 })
 
         // Rows hold prints and every snapshot row finds its current row by id: nothing is resolved.
         let h = try F()
@@ -278,7 +278,7 @@ import VoxCarrelFixtures
             return book
         }
         paths = UndoPaths(byId.moves)
-        kept = try h.service.earlierPrintsToKeep(books: withIds, merge: nil, paths: paths)
+        kept = try h.service.knownToKeep(books: withIds, merge: nil, paths: paths)
         #expect(paths.resolved == 0 && kept.byBook.count == 2000)
     }
 
@@ -368,5 +368,12 @@ import VoxCarrelFixtures
         _ = try f.service.save([edit])
         now = try file(f, id)
         #expect(now.path.contains("A Quite Different Name") && now.earlierPrints == [first] && now.contentPrint == "m4b:mended")
+    }
+}
+
+extension LibraryService {
+    /// The two steps of an undo's matching as one, for rows given by hand.
+    fileprivate func earlierPrintsKept(for snapshot: [BookFile], current: [BookFile], paths: UndoPaths) -> [[String]] {
+        earlierPrintsKept(for: snapshot, current: current, candidates: currentRows(for: snapshot, current: current, paths: paths))
     }
 }

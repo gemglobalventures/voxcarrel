@@ -26,6 +26,20 @@ extension AudioFaults {
         }
     }
 
+    /// Why damaged sound cannot be replaced with silence, in plain words, from BookMend's.
+    static func plainRefusal(_ reason: String) -> String {
+        if reason.wholeMatch(of: #/packet \d+ is too small to hold silence/#) != nil {
+            return "a damaged stretch is too small to hold silence"
+        }
+        let known = [
+            "the sound is not AAC", "HE-AAC is not mended yet", "damage in a second sound format is not mended",
+            "only mono and stereo are mended", "the sound could not be listened through",
+        ]
+        return known.contains(reason) ? reason : refusedForReasonUnknown
+    }
+
+    static let refusedForReasonUnknown = "this damage cannot be mended"
+
     private static func plainDisagreement(_ detail: String) -> String? {
         if let m = detail.wholeMatch(of: #/QuickTime list has (\d+) chapters, Nero list (\d+)/#) {
             return "one of its two chapter lists has \(m.1) chapters, the other \(m.2)"

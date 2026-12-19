@@ -31,6 +31,8 @@ public struct SelectionCommands: Equatable, Sendable {
     public var addToCollection = false
     /// A collection is what the sidebar shows, so the books can be taken out of it.
     public var removeFromCollection = false
+    /// One of the books has an audio file that can be listened through for damage.
+    public var listenThrough = false
     public var rewriteTags = false
     /// One of the books has a file whose wrong length header can be repaired.
     public var repairLengthHeaders = false
@@ -168,6 +170,8 @@ extension AppModel {
         commands.mark = true
         commands.addToCollection = !sidebar.collections.isEmpty
         commands.removeFromCollection = shownCollection != nil
+        // Reads the files and changes none, wherever they are kept.
+        commands.listenThrough = !libraryIsAway && chosen.contains(where: \.hasAudioFiles)
         // FL12: what the library refuses while an interrupted change of layout is unresolved.
         guard !layoutChangeIsUnresolved else { return commands }
         commands.rewriteTags = someHaveFiles

@@ -722,7 +722,7 @@ public actor LibraryWorker {
     public func detail(bookId: Int64) throws -> BookDetail? {
         guard isBookId(bookId), let book = try store.book(id: bookId) else { return nil }
         let files = try store.files(bookId: bookId)
-        let fileRows = files.compactMap { file -> FileRow? in
+        var fileRows = files.compactMap { file -> FileRow? in
             guard let id = file.id else { return nil }
             let url = store.url(for: file)
             var row = FileRow(
@@ -737,6 +737,8 @@ public actor LibraryWorker {
         }
         let firstAudio = files.first { $0.role == .audio }.map { store.url(for: $0) }
         let chapters = firstAudio.flatMap { DriveProbe.shared.answers($0) ? try? FileMetadataIO().read($0).chapters : nil } ?? []
+        // The chapters are those of the first audio file, and say where in it damage is.
+        if let first = fileRows.firstIndex(where: { $0.file.role == .audio }) { fileRows[first].chapters = chapters }
         let collectionIds = try store.collectionIds(ofBook: bookId)
         let highlights = try store.highlights(forBook: bookId)
         var detail = BookDetail(
@@ -1508,6 +1510,13 @@ public actor LibraryWorker {
         progress: @Sendable (Int, Int, String) -> Void, isCancelled: @Sendable () -> Bool
     ) throws -> FileCheckReport {
         try service.checkFiles(of: bookIds, again: again, progress: progress, isCancelled: isCancelled)
+    }
+
+    /// Listens through a book's audio for damage, and records what is found. No file is changed.
+    public func listenThrough(
+        bookId: Int64, progress: @Sendable (Double) -> Void, isCancelled: @Sendable () -> Bool
+    ) throws -> ListenReport {
+        try service.listenThrough(bookId: bookId, progress: progress, isCancelled: isCancelled)
     }
 
     // MARK: Series

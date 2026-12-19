@@ -1982,9 +1982,9 @@ public final class AppModel {
 
     /// K8: true while Check Edition is looking books up: it can be cancelled.
     public internal(set) var isCheckingEdition = false
-    /// Not nil while Check Files runs: set to true to stop it after the file in hand.
+    /// Not nil while Check Files or a listen for damage runs: set to true to stop it.
     @ObservationIgnored var fileCheckStop: OSAllocatedUnfairLock<Bool>?
-    /// True while Check Files runs, so that the progress sheet offers to stop it.
+    /// True while Check Files or a listen for damage runs, so that the progress sheet offers to stop it.
     public internal(set) var isCheckingFiles = false
     /// The lookups of a Check Edition that is running.
     @ObservationIgnored var editionCheck: Task<EditionLookups?, Never>?

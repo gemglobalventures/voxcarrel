@@ -125,10 +125,14 @@ public enum FileFault: String, Codable, Sendable, CaseIterable {
 public struct FileSpan: Codable, Equatable, Sendable {
     public var start: Double
     public var end: Double
+    /// The pieces of the file that hold the stretch, as BookMend counts them: kept by a
+    /// listen, so that its result can be made again. Nil elsewhere.
+    public var packets: Range<Int>?
 
-    public init(start: Double, end: Double) {
+    public init(start: Double, end: Double, packets: Range<Int>? = nil) {
         self.start = start
         self.end = end
+        self.packets = packets
     }
 }
 
@@ -163,6 +167,80 @@ public struct FileFinding: Codable, Equatable, Sendable {
         spans = try? c.decodeIfPresent([FileSpan].self, forKey: .spans)
         worthReplacing = try? c.decodeIfPresent(Bool.self, forKey: .worthReplacing)
     }
+
+    /// The findings of a stored list that this code can read; the others are passed over.
+    static func readable(in list: inout any UnkeyedDecodingContainer) -> [FileFinding] {
+        var read: [FileFinding] = []
+        while !list.isAtEnd {
+            if let finding = try? list.decode(FileFinding.self) { read.append(finding) } else { _ = try? list.decode(Skipped.self) }
+        }
+        return read
+    }
+
+    private struct Skipped: Decodable {}
+}
+
+/// What listening through an audio file found, with the size and date the file had then.
+/// The stamp is its own, so that a quick check keeps what a listen took minutes to find.
+/// Only a file that was listened to from start to end has one, and a file with nothing
+/// wrong has one with no findings.
+public struct FileListen: Codable, Equatable, Sendable {
+    public var size: Int64
+    /// When the file was last modified, in seconds since the reference date.
+    public var modified: Double
+    /// What was found, with at most `mostSpans` stretches each.
+    public var findings: [FileFinding]
+    /// Which pieces of the file are damaged, as BookMend counts them, neighbours together.
+    /// Nil when there would be more than `mostRanges`.
+    public var damagedPackets: [Range<Int>]?
+    /// Why the damage cannot be replaced with silence; nil when it can, or there is none.
+    public var silenceRefused: String?
+
+    /// How many stretches of damage a finding keeps, and how many ranges of damaged
+    /// pieces a listen does, so that a catalogue row stays small.
+    public static let mostSpans = 100
+    public static let mostRanges = 1000
+
+    public init(
+        size: Int64, modified: Double, findings: [FileFinding], damagedPackets: [Range<Int>]?, silenceRefused: String? = nil
+    ) {
+        self.size = size
+        self.modified = modified
+        self.findings = findings
+        self.damagedPackets = damagedPackets
+        self.silenceRefused = silenceRefused
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        size = try c.decode(Int64.self, forKey: .size)
+        modified = try c.decode(Double.self, forKey: .modified)
+        var list = try c.nestedUnkeyedContainer(forKey: .findings)
+        findings = FileFinding.readable(in: &list)
+        damagedPackets = try? c.decodeIfPresent([Range<Int>].self, forKey: .damagedPackets)
+        silenceRefused = try? c.decodeIfPresent(String.self, forKey: .silenceRefused)
+    }
+
+    /// Whether the file at `url` is still the one that was listened to.
+    public func describes(fileAt url: URL) -> Bool {
+        QuickFileStamp(of: url).map(describes) ?? false
+    }
+
+    /// The same, for a file whose size and date have been looked at already.
+    func describes(_ now: QuickFileStamp) -> Bool {
+        now.isSame(size: size, modified: modified)
+    }
+
+    /// The same listen for the file at `url` as it is now: for a file whose sound is
+    /// known to be what was listened to, though its tags were written since. Nil when it
+    /// cannot be looked at.
+    func restamped(forFileAt url: URL) -> FileListen? {
+        guard let now = QuickFileStamp(of: url) else { return nil }
+        var listen = self
+        listen.size = now.size
+        listen.modified = now.modified
+        return listen
+    }
 }
 
 /// What reading a file through found, with the size and date of the file as it was
@@ -178,17 +256,55 @@ public struct FileChecked: Codable, Equatable, Sendable {
     /// On a book's first audio file: what the book's files were when they were last
     /// compared as its parts (`LibraryService.partsKey`). Nil where they have not been.
     public var partsKey: String?
+    /// The listen as it is stored, as text: every list of the library's books reads every
+    /// file's row, and a listen is only taken apart when it is asked for.
+    private var listenText: String?
+    /// True where the listen found something, so that its findings are asked for only then.
+    private var listenFound: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case size, modified, findings, audioChecks, partsKey, listenFound
+        case listenText = "listen"
+    }
+
+    /// What listening through the file found; nil for one that has not been listened to.
+    /// It has a stamp of its own (`FileListen`).
+    public var listen: FileListen? {
+        get { listenText.flatMap { try? JSONDecoder().decode(FileListen.self, from: Data($0.utf8)) } }
+        set {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            listenText = newValue.flatMap { try? encoder.encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+            listenFound = listenText != nil && newValue?.findings.isEmpty == false ? true : nil
+        }
+    }
+
+    /// Everything known to be wrong with the file: what reading it found, then what
+    /// listening to it found, nothing twice.
+    public var allFindings: [FileFinding] {
+        guard listenFound == true, let listen else { return findings }
+        return findings + listen.findings.filter { !findings.contains($0) }
+    }
 
     /// The audio checks as they are now. Raised when a check is added, so that a stamp
     /// made without it is read again.
     public static let currentAudioChecks = 1
 
-    public init(size: Int64, modified: Double, findings: [FileFinding], audioChecks: Int? = nil, partsKey: String? = nil) {
+    public init(size: Int64, modified: Double, findings: [FileFinding], audioChecks: Int? = nil, partsKey: String? = nil, listen: FileListen? = nil) {
         self.size = size
         self.modified = modified
         self.findings = findings
         self.audioChecks = audioChecks
         self.partsKey = partsKey
+        self.listen = listen
+    }
+
+    /// What is known of a file once it has been listened to. One that has never been read
+    /// is still to be: without `audioChecks` the next Check Files reads it.
+    static func keeping(_ listen: FileListen, with known: FileChecked?) -> FileChecked {
+        var checked = known ?? FileChecked(size: listen.size, modified: listen.modified, findings: [])
+        checked.listen = listen
+        return checked
     }
 
     /// For the file at `url` as it is now; nil when it cannot be looked at.
@@ -204,16 +320,12 @@ public struct FileChecked: Codable, Equatable, Sendable {
         size = try c.decode(Int64.self, forKey: .size)
         modified = try c.decode(Double.self, forKey: .modified)
         var list = try c.nestedUnkeyedContainer(forKey: .findings)
-        var read: [FileFinding] = []
-        while !list.isAtEnd {
-            if let finding = try? list.decode(FileFinding.self) { read.append(finding) } else { _ = try? list.decode(Skipped.self) }
-        }
-        findings = read
+        findings = FileFinding.readable(in: &list)
         audioChecks = try c.decodeIfPresent(Int.self, forKey: .audioChecks)
         partsKey = try? c.decodeIfPresent(String.self, forKey: .partsKey)
+        listenText = try? c.decodeIfPresent(String.self, forKey: .listenText)
+        listenFound = try? c.decodeIfPresent(Bool.self, forKey: .listenFound)
     }
-
-    private struct Skipped: Decodable {}
 
     /// Whether the file at `url` is still the one that was read.
     public func describes(fileAt url: URL) -> Bool {
@@ -223,7 +335,7 @@ public struct FileChecked: Codable, Equatable, Sendable {
 
     /// The same, for a file whose size and date have been looked at already.
     func describes(_ now: QuickFileStamp) -> Bool {
-        now.size == size && abs(now.modified - modified) < 0.001
+        now.isSame(size: size, modified: modified)
     }
 
     /// Puts what comparing the book's files found in place of what it found before.

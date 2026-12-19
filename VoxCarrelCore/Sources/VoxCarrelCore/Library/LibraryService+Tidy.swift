@@ -113,7 +113,7 @@ extension LibraryService {
             roles[id, default: []].insert(file.role)
             if file.role == .ebook { formats[id, default: []].insert(file.format) }
             if file.role == .audio { audioFiles[id, default: 0] += 1 }
-            for finding in file.checked?.findings ?? [] {
+            for finding in file.checked?.allFindings ?? [] {
                 let fault = finding.fault
                 if fault.isGrave { fileFaults[.filesWillNotOpen, default: []].insert(id) }
                 if fault == .noChapters { fileFaults[.audioNoChapters, default: []].insert(id) }

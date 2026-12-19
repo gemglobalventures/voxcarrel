@@ -63,6 +63,8 @@ public final class LibraryService {
     var readParts: (_ root: URL, _ files: [URL]) throws -> [FileFinding] = {
         try AudioFaults.parts(root: $0, files: $1)
     }
+    /// How a file is listened to. Test seams.
+    var listening = ListenSteps()
 
     /// Test seam: how `removeBook` sends one file to the Trash.
     var trashItem: (URL) throws -> Void = { _ = try LibraryService.moveToSystemTrash($0) }
@@ -350,6 +352,10 @@ public final class LibraryService {
         /// What is wrong with an MP3's length header: as just read, or, for a file the
         /// operation did not read, as recorded.
         var lengthProblem: LengthProblem?
+        /// Whether what a listen found (`FileChecked.listen`) was of the file as it was
+        /// before the operation wrote anything: what the operation writes is no sound, so
+        /// it is then of the file as the operation leaves it too.
+        var listenHeld = false
     }
 
     /// A working file for something on disk, read once unless it is an extra.
@@ -371,6 +377,7 @@ public final class LibraryService {
         file.contentPrint = existing != nil ? existing?.contentPrint : (ContentPrint.of(url) ?? "")
         file.holdsCover = before?.cover != nil
         file.lengthProblem = before.map(\.lengthProblem) ?? existing?.lengthProblem
+        file.listenHeld = existing?.checked?.listen?.describes(fileAt: url) ?? false
         // Until it is written, a file is taken to hold what its format can, unless the
         // last write to it failed.
         if role != .extra, existing != nil, existing?.writeProblem == nil {
@@ -496,6 +503,12 @@ public final class LibraryService {
             row.earlierPrints = file.existing?.earlierPrints ?? []
             row.lengthProblem = file.role == .audio ? file.lengthProblem : nil
             if file.role == .audio {
+                // The stamp of the check is left as it was, so that a file written into is
+                // read again; a listen that held is given the file's size and date now.
+                row.checked = file.existing?.checked
+                if file.listenHeld, let listen = row.checked?.listen?.restamped(forFileAt: file.url) {
+                    row.checked?.listen = listen
+                }
                 if let before = file.before {
                     // As just read, and for the file as the operation leaves it.
                     row.lengthUnmeasured = before.lengthCouldNotBeMeasured

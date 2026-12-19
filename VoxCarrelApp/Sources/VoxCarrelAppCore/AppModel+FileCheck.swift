@@ -95,8 +95,27 @@ public enum FileCheckText {
         count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
     }
 
+    /// Where a file's sound is damaged, and how much of it.
+    private static func soundDamaged(_ finding: FileFinding, chapters: [Chapter]) -> String {
+        guard let spans = finding.spans, let first = spans.first else {
+            return "Some of the sound in this file is damaged. Players may freeze or stop there."
+        }
+        let length = spans.reduce(0) { $0 + $1.end - $1.start }
+        let whole = Int(length.rounded())
+        let seconds = length < 1 ? "less than a second" : whole == 1 ? "1 second" : "\(whole) seconds"
+        let start = Int(max(0, first.start))
+        let time = String(format: "%d:%02d:%02d", start / 3600, start % 3600 / 60, start % 60)
+        let chapter = chapters.lastIndex { $0.start <= first.start }.map { ", in \(ChapterLine.lines(chapters)[$0].title)" }
+        let others = spans.count - 1
+        let more = others == 0 ? "" : others == 1 ? " and in 1 other place" : " and in \(others) other places"
+        return "About \(seconds) of sound \(whole <= 1 ? "is" : "are") damaged at \(time)\(chapter ?? "")\(more). Players may freeze or stop there."
+            + (finding.worthReplacing == true ? " So much is damaged that this copy is worth replacing." : "")
+    }
+
     /// A finding as a sentence: what is wrong, and what it breaks.
-    public static func sentence(_ finding: FileFinding) -> String {
+    ///
+    /// - Parameter chapters: The chapters of the file, where they are known.
+    public static func sentence(_ finding: FileFinding, chapters: [Chapter] = []) -> String {
         // A detail is either names or a sentence; either way it is said without its
         // own full stop, and given one here.
         var detail = (finding.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -120,7 +139,7 @@ public enum FileCheckText {
         case .partDuplicated: return naming("One part of this book is here twice")
         case .partsOrder: return "The parts of this book are not in the same order by name and by track number."
         case .mixedFormats: return naming("The sound of this book is not all one format, so some players go silent at the change")
-        case .soundDamaged: return "Some of the sound in this file is damaged. Players may freeze or stop there."
+        case .soundDamaged: return soundDamaged(finding, chapters: chapters)
         case .damaged: return naming("This EPUB is damaged and may not open")
         case .packaging: return saying("It is packed wrongly", then: "Strict readers refuse a book packed this way.")
         case .unlistedFiles: return naming("Holds files its own list does not name, which stricter readers and shops refuse")
@@ -193,5 +212,55 @@ extension AppModel {
             show(error)
             await finish()
         }
+    }
+
+    // MARK: Listening through a book
+
+    /// Whether the books can be listened to for damage here.
+    var mendsAudio: Bool { extensions.entitlements.isUnlocked(.mendAudio) }
+
+    /// The menu item's title, marked as Pro's where it is not unlocked.
+    public var listenThroughTitle: String { MendText.listenTitle(unlocked: mendsAudio) }
+
+    /// Book > Listen Through for Damage: decodes every second of the books' audio, says
+    /// what it came to, and keeps what it found. No file is changed, so it is for books
+    /// kept outside the library too. It can be stopped from the progress sheet. In the
+    /// free app it only says what it is part of.
+    public func listenThrough(for books: Set<Int64>) async {
+        guard commands(for: books).listenThrough else { return }
+        guard mendsAudio else {
+            alert = MendText.lockedListen
+            return
+        }
+        // Books owned elsewhere as audiobooks have no file to listen to.
+        let withFiles = Set(rows.filter(\.hasAudioFiles).map(\.id))
+        let ids = ordered(books).filter(withFiles.contains)
+        let stop = OSAllocatedUnfairLock(initialState: false)
+        var reports: [ListenReport] = []
+        var failed = false
+        await perform(MendText.listening(0, book: 0, of: ids.count)) { worker in
+            fileCheckStop = stop
+            isCheckingFiles = true
+            defer {
+                isCheckingFiles = false
+                fileCheckStop = nil
+            }
+            failed = true
+            for (index, id) in ids.enumerated() {
+                if stop.withLock({ $0 }) { break }
+                reports.append(try await worker.listenThrough(
+                    bookId: id,
+                    progress: { [weak self] done in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.isCheckingFiles else { return }
+                            self.busyLabel = MendText.listening(done, book: index, of: ids.count)
+                        }
+                    },
+                    isCancelled: { stop.withLock { $0 } }))
+            }
+            failed = false
+        }
+        // An error has been shown already.
+        if !failed, !ids.isEmpty { alert = MendText.listened(reports, stopped: stop.withLock { $0 }) }
     }
 }

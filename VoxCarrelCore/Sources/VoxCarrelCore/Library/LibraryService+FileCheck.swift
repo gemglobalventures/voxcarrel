@@ -122,6 +122,8 @@ extension LibraryService {
                 // What comparing the book's files found stays until they are compared again.
                 if let before = file.checked {
                     checked.setParts(before.findings.filter { $0.fault.isFoundAcrossParts }, key: before.partsKey)
+                    // What a listen found stays while the file is the one listened to.
+                    if let listen = before.listen, listen.describes(stamp) { checked.listen = listen }
                 }
                 known[fileId] = checked
                 report.read += 1
@@ -143,7 +145,7 @@ extension LibraryService {
                 }
                 if comparing { done += 1 }
             }
-            if let id = book.first?.bookId, known.values.contains(where: { $0.findings.contains { !$0.fault.isOnlyNoted } }) {
+            if let id = book.first?.bookId, known.values.contains(where: { $0.allFindings.contains { !$0.fault.isOnlyNoted } }) {
                 faulty.insert(id)
             }
             if report.stopped { break }
@@ -153,11 +155,11 @@ extension LibraryService {
         return report
     }
 
-    /// What reading a book's files through found, a file at a time, in the files'
+    /// What reading a book's files and listening to them found, a file at a time, in the files'
     /// own order. Files with nothing found, and files not read, are left out.
     public func fileFindings(ofBook bookId: Int64) throws -> [(file: BookFile, findings: [FileFinding])] {
         try store.files(bookId: bookId).compactMap { file in
-            guard let findings = file.checked?.findings, !findings.isEmpty else { return nil }
+            guard let findings = file.checked?.allFindings, !findings.isEmpty else { return nil }
             return (file, findings)
         }
     }
