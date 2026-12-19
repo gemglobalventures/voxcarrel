@@ -21,8 +21,12 @@ private struct ReencodedFile {
     /// Its row as it was when the re-encode began.
     let row: BookFile
     let url: URL
-    /// The file as it was before.
-    let kept: URL
+    /// The file as it was before. It can be given another name (`setAside`).
+    var kept: URL
+    /// The size and date it had as the encode began; nil when they are not known.
+    var keptStamp: QuickFileStamp?
+    /// Whether it was changed while it was encoded: the new file was made from what it held then.
+    var wasChanged = false
     /// The size and date of the new file as it took its name, and its print; nil when they could
     /// not be read. They tell it from any file that is put there later.
     let stamp: QuickFileStamp?
@@ -67,7 +71,9 @@ private struct ReencodedFile {
         guard let print, LibraryService.isFile(at: url), let now = QuickFileStamp(of: url),
               ((try? ContentPrint.ofAudio(url)) ?? nil) == print
         else { return nil }
-        return ReencodedFile(row: row, url: url, kept: kept, stamp: now, print: print, printBefore: printBefore)
+        var file = ReencodedFile(row: row, url: url, kept: kept, stamp: now, print: print, printBefore: printBefore)
+        file.keptStamp = keptStamp
+        return file
     }
 }
 
@@ -90,7 +96,8 @@ extension LibraryService {
     /// right after. A file that was changed while it was encoded is put back and refused. One
     /// that was moved or tagged after its swap is recorded as it is now. Where another file has
     /// taken its name since, nothing is recorded or put back: both that one and the original
-    /// stay, and it is refused.
+    /// stay, and it is refused. That original gets another name (`setAside`), or the next
+    /// launch check would take the file beside it for the re-encoded one.
     ///
     /// Not undoable through VoxCarrel. If the journal holds an operation that involved this
     /// book, that one and those before it can no longer be undone and are forgotten. The way
@@ -122,7 +129,8 @@ extension LibraryService {
 
         // The new files are the book's now, and nothing from here on fails the call.
         for file in recorded {
-            guard file.print != nil, file.isInPlace else {
+            // An original that was written to since is no longer what the new file was made of.
+            guard file.print != nil, file.isInPlace, ReencodedFile.isAt(file.kept, file.keptStamp) else {
                 left.append(file)
                 continue
             }
@@ -135,7 +143,7 @@ extension LibraryService {
             } catch { left.append(file) }
         }
         left += unknown
-        report.keptAt = left.map(\.kept).filter { Self.isFile(at: $0) }
+        report.keptAt = left.map { setAside($0).kept }.filter { Self.isFile(at: $0) }
         // The commit wrote the book's rows afresh, under new ids.
         let now = (try? store.files(bookId: bookId)) ?? []
         report.reencoded = recorded.compactMap { file in now.first { store.url(for: $0) == file.url }?.id }
@@ -275,11 +283,13 @@ extension LibraryService {
                 refused.append((row, MendReason.keepsChanging))
                 continue
             }
-            let file = ReencodedFile(
+            var file = ReencodedFile(
                 row: row, url: url, kept: kept, stamp: stamp, printBefore: (try? ContentPrint.ofAudio(kept)) ?? nil)
+            file.keptStamp = before
+            file.wasChanged = wasChanged
             if wasChanged {
                 refused.append((row, MendReason.keepsChanging))
-                left.append(file)
+                left.append(setAside(file))
             } else {
                 made.append(file)
             }
@@ -363,6 +373,26 @@ extension LibraryService {
         try Reencode.revert(url)
     }
 
+    /// Gives an original another name, `<name>.changed.before-bookmend.<ext>`, where what is beside
+    /// it is not the file the re-encode made of it. Under its first name the next launch check
+    /// would take that for the re-encoded file, and it would never be found to have changed.
+    /// Where nothing is beside it the new file may come back, and where the other name is taken
+    /// or the move fails it stays as it is.
+    ///
+    /// - Returns: The same, with the original where it is now.
+    private func setAside(_ file: ReencodedFile) -> ReencodedFile {
+        var info = stat()
+        guard file.kept == Reencode.keptURL(for: file.url), Self.isFile(at: file.kept), lstat(file.url.path, &info) == 0,
+              file.wasChanged || file.found(at: file.url) == nil
+        else { return file }
+        let name = file.url.deletingPathExtension().lastPathComponent + ".changed" + BookScanner.originalMark + file.url.pathExtension
+        let other = file.kept.deletingLastPathComponent().appendingPathComponent(name)
+        guard (try? FolderMover.renameWithoutReplacing(file.kept, other)) != nil else { return file }
+        var moved = file
+        moved.kept = other
+        return moved
+    }
+
     /// Puts each file back as it was, as the catalogue could not be written, and throws
     /// `error`. One that cannot be is left, as are those of `left`, and named with where the
     /// file as it was is.
@@ -374,6 +404,7 @@ extension LibraryService {
             do { try putBack(file.row, at: file.url, stamp: file.stamp) } catch { stranded.append(file) }
         }
         guard !stranded.isEmpty else { throw error }
+        stranded = stranded.map(setAside)
         throw LibraryError.rollbackIncomplete(
             cause: Self.describe(error),
             stranded: stranded.map {

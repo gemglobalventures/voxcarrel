@@ -332,7 +332,8 @@ extension AppModel {
                     : "\(originals) files from before a re-encode are still in the library folder",
                 detail: "When an audio file is re-encoded, the file as it was is kept beside it with \"before-bookmend\" in its name. "
                     + (one ? "This one" : "These")
-                    + " could not be moved to the Trash, or the re-encode was interrupted. "
+                    + " could not be moved to the Trash, the re-encode was interrupted, or the book's own file was changed meanwhile:"
+                    + " then there can be \"changed\" in the name too. "
                     + (one ? "It is" : "They are")
                     + " not part of any book. If the book's own file beside "
                     + (one ? "it" : "each")

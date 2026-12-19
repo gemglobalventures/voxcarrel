@@ -213,8 +213,8 @@ public struct ReconcileReport: Equatable, Sendable {
     /// volume that has none were deleted, and are among `removedWorkingCopies`.
     public var mendCopiesTrashed = 0
     /// Files as they were before they were re-encoded, left beside the new ones under a name
-    /// with `.before-bookmend.` in it: the Trash would not take one, or the re-encode was cut
-    /// short. They are no part of any book, and never deleted or taken in.
+    /// with `.before-bookmend.` in it: the Trash would not take one, the re-encode was cut
+    /// short, or the book's own file was changed meanwhile. They are no part of any book, and never deleted or taken in.
     public var reencodeOriginals: [URL] = []
     /// How many files whose re-encode was cut short were recorded now, as they are after it.
     public var reencodesRecorded = 0

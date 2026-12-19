@@ -125,6 +125,8 @@ import VoxCarrelFixtures
         let section = try #require(one.reencodeOriginals)
         #expect(section.heading == "1 file from before a re-encode is still in the library folder")
         #expect(section.detail.contains("you can move this one to the Trash") && section.detail.contains("not part of any book"))
+        // One left because the book's own file was changed is told of truly too.
+        #expect(section.detail.contains("the book's own file was changed meanwhile") && section.detail.contains("\"changed\""))
         #expect(section.lines.first?.url == files[0])
         #expect(try summary { $0.reencodeOriginals = files }.reencodeOriginals?.heading
             == "2 files from before a re-encode are still in the library folder")

@@ -1743,17 +1743,14 @@ extension LibraryServiceMendTests {
         // Part 2 is done. Its original is written to, and something that is no file of sound
         // has taken the place of the new one.
         let report = try await reencode(f, id, when: { isOnToTheNext(after: files[1]) }) {
-            let handle = try FileHandle(forWritingTo: kept)
-            try handle.seekToEnd()
-            try handle.write(contentsOf: Data([0, 0, 0, 8] + Array("free".utf8)))
-            try handle.close()
+            try lengthen(kept)
             try FileManager.default.removeItem(at: files[1])
             try FileManager.default.createDirectory(at: files[1], withIntermediateDirectories: true)
         }
         let now = try rows(f, id)
-        #expect(report.reencoded == [now[2].id] && report.keptAt.map(\.lastPathComponent) == ["2.before-bookmend.m4a"])
+        #expect(report.reencoded == [now[2].id] && report.keptAt.map(\.lastPathComponent) == ["2.changed.before-bookmend.m4a"])
         #expect(report.refused.map(\.0) == [now[1].id] && report.refused.map(\.1) == [MendReason.keepsChanging])
-        #expect(exists(kept) && sent.urls.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
+        #expect(!exists(kept) && exists(setAside(files[1])) && sent.urls.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
         #expect(now[1].contentPrint == before && now[1].earlierPrints.isEmpty)
     }
 
@@ -1780,6 +1777,19 @@ extension LibraryServiceMendTests {
     /// from here on is changed after the swap was noted.
     func isOnToTheNext(after url: URL) -> Bool { swapped(url) && isEncoding(in: url.deletingLastPathComponent()) }
 
+    /// Writes to the end of a file as it is, its sound left alone.
+    func lengthen(_ url: URL) throws {
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data([0, 0, 0, 8] + Array("free".utf8)))
+    }
+
+    /// The name of an original that stays beside a file the re-encode did not make.
+    func setAside(_ url: URL) -> URL {
+        Reencode.keptURL(for: url.deletingPathExtension().appendingPathExtension("changed").appendingPathExtension(url.pathExtension))
+    }
+
     /// Puts another file of sound at `url`, and gives its hash.
     func replace(_ f: F, _ url: URL, seconds: Double = 9) throws -> String {
         let new = f.base.appendingPathComponent("another.m4a")
@@ -1796,17 +1806,14 @@ extension LibraryServiceMendTests {
         let files = try urls(f, id), kept = Reencode.keptURL(for: files[1]), sent = trashing(f)
         var hash: String?
         let report = try await reencode(f, id, when: { isOnToTheNext(after: files[1]) }) {
-            let handle = try FileHandle(forWritingTo: kept)
-            try handle.seekToEnd()
-            try handle.write(contentsOf: Data([0, 0, 0, 8] + Array("free".utf8)))
-            try handle.close()
+            try lengthen(kept)
             hash = try replace(f, files[1])
         }
         let now = try rows(f, id)
         #expect(try sha(files[1]) == #require(hash))
-        #expect(report.reencoded == [now[2].id] && report.keptAt.map(\.lastPathComponent) == ["2.before-bookmend.m4a"])
+        #expect(report.reencoded == [now[2].id] && report.keptAt.map(\.lastPathComponent) == ["2.changed.before-bookmend.m4a"])
         #expect(report.refused.map(\.0) == [now[1].id] && report.refused.map(\.1) == [MendReason.keepsChanging])
-        #expect(exists(kept) && sent.urls.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
+        #expect(!exists(kept) && exists(setAside(files[1])) && sent.urls.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
     }
 
     /// Nothing but the replacement: it is not the re-encoded file, and the original is the only
@@ -1829,10 +1836,57 @@ extension LibraryServiceMendTests {
         let report = try await reencode(f, id)
         #expect(try sha(file) == #require(hash))
         #expect(report.reencoded.isEmpty && report.refused.map(\.0) == [known[2].id] && report.refused.map(\.1) == [MendReason.keepsChanging])
-        #expect(try report.keptAt.map(\.lastPathComponent) == ["3.before-bookmend.m4a"] && sha(Reencode.keptURL(for: file)) == before)
+        #expect(try report.keptAt.map(\.lastPathComponent) == ["3.changed.before-bookmend.m4a"] && sha(setAside(file)) == before)
         #expect(try rows(f, id) == known && sent.urls.isEmpty)
+        // Nor does the next start take it for the re-encoded one.
+        let check = try reopened(f).reconcile()
+        #expect(check.reencodesRecorded == 0 && check.untrackedFiles.isEmpty)
+        #expect(check.reencodeOriginals.map(\.lastPathComponent) == ["3.changed.before-bookmend.m4a"])
+        #expect(try rows(f, id) == known)
         try f.service.checkFiles()
         #expect(try faults(f, id).contains(.changed) == (what == "another"))
+    }
+
+    /// The name an original would be set aside under is another file's: neither is overwritten.
+    @Test func AM28w_anOriginalIsNotSetAsideOverAnother() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2], before = try sha(file), sent = trashing(f)
+        try Data("an earlier one".utf8).write(to: setAside(file))
+        f.service.afterReencode = { _ = try replace(f, file) }
+        let report = try await reencode(f, id)
+        #expect(report.reencoded.isEmpty && report.keptAt.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
+        #expect(try sha(Reencode.keptURL(for: file)) == before && Data(contentsOf: setAside(file)) == Data("an earlier one".utf8))
+        #expect(sent.urls.isEmpty)
+    }
+
+    /// Changed while it was encoded, and not to be put back, as its row is elsewhere by then.
+    @Test func AM28x_aChangedFileThatCannotBePutBackIsSetAside() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050], seconds: [600, 300])
+        let file = try urls(f, id)[1], other = try reopened(f), sent = trashing(f)
+        var edited: String?
+        let report = try await reencode(f, id, when: { isEncoding(in: file.deletingLastPathComponent()) }) {
+            var files = try other.store.files(bookId: id)
+            files[1].path = "Ann Author/Mixed/9.m4a"
+            try other.store.replaceFiles(bookId: id, files: files)
+            try lengthen(file)
+            edited = try sha(file)
+        }
+        #expect(report.reencoded.isEmpty && report.refused.map(\.1) == [MendReason.keepsChanging] && sent.urls.isEmpty)
+        #expect(report.keptAt.map(\.lastPathComponent) == ["2.changed.before-bookmend.m4a"])
+        #expect(try sha(setAside(file)) == #require(edited) && rate(file) == 44_100)
+    }
+
+    /// A program that had the file open since before its swap wrote to it later.
+    @Test func AM28y_anOriginalWrittenToAfterItsSwapIsNotTrashed() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2], kept = Reencode.keptURL(for: file), sent = trashing(f)
+        f.service.afterReencode = { try lengthen(kept) }
+        let report = try await reencode(f, id)
+        #expect(try report.reencoded == [#require(try rows(f, id)[2].id)] && report.refused.isEmpty)
+        #expect(sent.urls.isEmpty && exists(kept) && report.keptAt.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
     }
 
     /// Only its tags: its sound is the re-encode's, so it is recorded, and they stay.
@@ -2032,10 +2086,33 @@ extension LibraryServiceMendTests {
         f.service.beforeCommit = { throw Boom() }
         let thrown = await #expect(throws: LibraryError.self) { try await reencode(f, id) }
         guard case .rollbackIncomplete(_, let stranded)? = thrown else { Issue.record("\(String(describing: thrown))"); return }
-        #expect(stranded.count == 1 && stranded[0].contains("5.before-bookmend.m4a") && stranded[0].contains("changed"))
-        #expect(try sha(files[4]) == #require(hash) && sha(Reencode.keptURL(for: files[4])) == before[4])
+        #expect(stranded.count == 1 && stranded[0].contains("5.changed.before-bookmend.m4a") && stranded[0].contains("changed"))
+        #expect(try sha(files[4]) == #require(hash) && sha(setAside(files[4])) == before[4])
         // The other is put back.
         #expect(try files.prefix(4).map(sha) == Array(before.prefix(4)) && rows(f, id) == known && sent.urls.isEmpty)
+        let next = try reopened(f), check = try next.reconcile()
+        #expect(check.reencodesRecorded == 0 && check.reencodeOriginals.map(\.lastPathComponent) == ["5.changed.before-bookmend.m4a"])
+        #expect(try rows(f, id) == known)
+        try next.checkFiles()
+        #expect(try faults(f, id).contains(.changed))
+    }
+
+    /// Only tagged since its swap: the re-encode made it, so the next start still records it.
+    @Test func AM67i_aFileTaggedBeforeAFailedWriteIsRecordedAtTheNextStart() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        try retitle(f, id, "Settled")
+        let file = try urls(f, id)[2], other = try reopened(f)
+        f.service.afterReencode = {
+            var edit = BookEdit(book: try #require(try other.store.book(id: id)))
+            edit.metadata.publisher = "Edited"
+            guard case .saved? = try other.save([edit]).first else { throw CocoaError(.fileWriteUnknown) }
+        }
+        f.service.beforeCommit = { throw Boom() }
+        await #expect(throws: LibraryError.self) { try await reencode(f, id) }
+        #expect(exists(Reencode.keptURL(for: file)) && !exists(setAside(file)))
+        #expect(try reopened(f).reconcile().reencodesRecorded == 1)
+        #expect(try rows(f, id)[2].contentPrint == Content.of(file))
     }
 
     @Test func AM67b_anOriginalThatCannotBePutBackIsNamed() async throws {
@@ -2048,8 +2125,8 @@ extension LibraryServiceMendTests {
         }
         let thrown = await #expect(throws: LibraryError.self) { try await reencode(f, id) }
         guard case .rollbackIncomplete(_, let stranded)? = thrown else { Issue.record("\(String(describing: thrown))"); return }
-        #expect(stranded.count == 1 && stranded[0].contains("3.before-bookmend.m4a"))
-        #expect(try sha(file.deletingLastPathComponent().appendingPathComponent("3.before-bookmend.m4a")) == before && sent.urls.isEmpty)
+        #expect(stranded.count == 1 && stranded[0].contains("3.changed.before-bookmend.m4a"))
+        #expect(try sha(file.deletingLastPathComponent().appendingPathComponent("3.changed.before-bookmend.m4a")) == before && sent.urls.isEmpty)
         #expect(try Data(contentsOf: file) == Data("something else".utf8))
     }
 

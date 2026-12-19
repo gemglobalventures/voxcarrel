@@ -86,7 +86,8 @@ public struct BookScanner {
     }
 
     /// What BookMend puts in the name of a file it has re-encoded, for the file as it was:
-    /// `<name>.before-bookmend.<ext>`, beside the new one.
+    /// `<name>.before-bookmend.<ext>`, beside the new one. VoxCarrel makes that
+    /// `<name>.changed.before-bookmend.<ext>` where the file beside it is another.
     static let originalMark = ".before-bookmend."
 
     /// True for the name of a file as it was before a re-encode. It is never a book, nor a
