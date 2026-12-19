@@ -28,6 +28,8 @@ public struct LibraryCheckSummary: Equatable, Sendable {
     public var stranded: Section?
     /// Hidden working copies a mend of an audio file left.
     public var mendCopies: Section?
+    /// Files as they were before they were re-encoded, left beside the new ones.
+    public var reencodeOriginals: Section?
     /// What the check did, under the sheet's title.
     public var intro = LibraryCheckSummary.nothingChanged
     static let nothingChanged = "VoxCarrel looked over the library folder as it opened. Nothing has been changed."
@@ -101,13 +103,15 @@ extension AppModel {
             // files it finds to state the wrong length.
             if reloads,
                report.recoveredMerge || !report.booksWithMissingFiles.isEmpty || !report.booksRecovered.isEmpty
-                || report.correctedLengths > 0 || report.filesWithWrongLength > 0 || report.shopNotesCleared > 0 {
+                || report.correctedLengths > 0 || report.filesWithWrongLength > 0 || report.shopNotesCleared > 0
+                // A re-encode that was cut short may have been recorded, under new rows.
+                || !report.reencodeOriginals.isEmpty {
                 await reloadAll()
             }
             // A2
             let worthTelling = !report.booksWithMissingFiles.isEmpty || !report.untrackedFiles.isEmpty
                 || !report.strandedFiles.isEmpty || !report.mendCopies.isEmpty || report.correctedLengths > 0
-                || report.filesWithWrongLength > 0
+                || report.filesWithWrongLength > 0 || !report.reencodeOriginals.isEmpty
                 // FL11, FL12, and folders still set aside after FL13.
                 || report.recoveredLayoutChange || report.layoutChangeProblem != nil
                 || !report.strandedFolders.isEmpty
@@ -319,6 +323,27 @@ extension AppModel {
                 lines: strandedLines(check.mendCopies))
         }
 
+        let originals = check.reencodeOriginals.count
+        if originals > 0 {
+            let one = originals == 1
+            summary.reencodeOriginals = LibraryCheckSummary.Section(
+                heading: one
+                    ? "1 file from before a re-encode is still in the library folder"
+                    : "\(originals) files from before a re-encode are still in the library folder",
+                detail: "When an audio file is re-encoded, the file as it was is kept beside it with \"before-bookmend\" in its name. "
+                    + (one ? "This one" : "These")
+                    + " could not be moved to the Trash, or the re-encode was interrupted. "
+                    + (one ? "It is" : "They are")
+                    + " not part of any book. If the book's own file beside "
+                    + (one ? "it" : "each")
+                    + " plays well, you can move "
+                    + (one ? "this one" : "the one from before")
+                    + " to the Trash. If that file is missing, or you prefer the sound from before, play "
+                    + (one ? "this one" : "the one from before")
+                    + " to its end first, as an interrupted copy can be cut short, and then give it that file's name.",
+                lines: fileLines(check.reencodeOriginals))
+        }
+
         if check.correctedLengths > 0 {
             summary.intro = LibraryCheckSummary.noFileChanged
             summary.correctedLengths = check.correctedLengths == 1
@@ -337,7 +362,7 @@ extension AppModel {
 
         if check.recoveredMend || check.mendCopiesTrashed > 0 { summary.intro = LibraryCheckSummary.filesPutBack }
         let isEmpty = summary.missing == nil && summary.untracked == nil && summary.stranded == nil
-            && summary.mendCopies == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
+            && summary.mendCopies == nil && summary.reencodeOriginals == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
             && summary.recoveredLayout == nil && summary.layoutProblem == nil && summary.setAside == nil
         if libraryCheckWasAsked {
             // Not "as it opened": the owner asked just now.

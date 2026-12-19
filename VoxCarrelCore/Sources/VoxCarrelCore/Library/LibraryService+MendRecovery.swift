@@ -393,7 +393,7 @@ extension LibraryService {
     }
 
     /// Whether a file, and not a link or a folder, is at a place.
-    private static func isFile(at url: URL) -> Bool {
+    static func isFile(at url: URL) -> Bool {
         var info = stat()
         return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
     }

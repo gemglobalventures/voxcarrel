@@ -80,6 +80,14 @@ struct LibraryCheckSheet: View {
                 }
             }
 
+            if let originals = summary.reencodeOriginals {
+                CheckSection(section: originals, symbol: "waveform", id: "reencodeOriginals") { line in
+                    reveal(line, id: "reencodeOriginals")
+                } action: {
+                    EmptyView()
+                }
+            }
+
             if let setAside = summary.setAside {
                 CheckSection(section: setAside, symbol: "folder.badge.questionmark", id: "setAside", wrapsLines: true) { line in
                     reveal(line, id: "setAside")

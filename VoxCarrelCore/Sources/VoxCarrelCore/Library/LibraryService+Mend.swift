@@ -306,7 +306,8 @@ extension LibraryService {
                     // The damaged pieces are places in the file listened to, and in no other.
                     if let heard, !heard.listen.describes(fileAt: url) { return nil }
                     if let print = row.contentPrint, !print.isEmpty, let now = try ContentPrint.ofAudio(url) {
-                        hadChanged = now != print
+                        // One it was before, put back by hand, is no other file.
+                        hadChanged = now != print && !row.earlierPrints.contains(now)
                     }
                     return try audioMender(url, only, heard?.result, undoFile)
                 }
@@ -614,6 +615,8 @@ extension LibraryService {
             MetadataIOError.verificationFailed("it could not be shown that the mend can be undone")
         case is MP4Error, is MP3Error, is DecodeError:
             CocoaError(.fileReadCorruptFile)
+        case PartsError.unreadable(let path, _):
+            CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: path])
         case let error as POSIXError:
             plainReadError(error)
         default:

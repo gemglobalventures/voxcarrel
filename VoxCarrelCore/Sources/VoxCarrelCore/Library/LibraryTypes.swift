@@ -212,6 +212,10 @@ public struct ReconcileReport: Equatable, Sendable {
     /// How many working copies of an interrupted mend were moved to the Trash. Those on a
     /// volume that has none were deleted, and are among `removedWorkingCopies`.
     public var mendCopiesTrashed = 0
+    /// Files as they were before they were re-encoded, left beside the new ones under a name
+    /// with `.before-bookmend.` in it: the Trash would not take one, or the re-encode was cut
+    /// short. They are no part of any book, and never deleted or taken in.
+    public var reencodeOriginals: [URL] = []
     /// Book folders left set aside by a change of folder layout that was interrupted.
     /// Never deleted, and no book in the catalogue points at them.
     public var strandedFolders: [StrandedFolder] = []

@@ -1409,6 +1409,419 @@ import VoxCarrelFixtures
     }
 }
 
+/// Re-encoding the files of a book that differ in format.
+extension LibraryServiceMendTests {
+    typealias Content = VoxCarrelCore.ContentPrint
+
+    /// What was sent to the Trash, in order. Each is moved to `trash(f)`.
+    final class Sent { var urls: [URL] = [] }
+
+    func trashing(_ f: F) -> Sent {
+        let sent = Sent(), folder = trash(f)
+        f.service.trashItem = {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: $0, to: folder.appendingPathComponent($0.lastPathComponent))
+            sent.urls.append($0)
+        }
+        return sent
+    }
+
+    struct Box<Value>: @unchecked Sendable { let value: Value }
+
+    /// Runs `work` on a thread of its own. An encode blocks, and waits on work that needs the
+    /// threads tests run on: enough of them at once would wait for each other for ever.
+    func onThread<T>(_ work: @escaping () throws -> T) async throws -> T {
+        let box = Box(value: work)
+        return try await withCheckedThrowingContinuation { (done: CheckedContinuation<Box<T>, any Error>) in
+            Thread.detachNewThread { done.resume(with: Result { Box(value: try box.value()) }) }
+        }.value
+    }
+
+    func reencode(_ f: F, _ id: Int64) async throws -> ReencodeReport {
+        try await onThread { try f.service.reencodeMixed(bookId: id) }
+    }
+
+    /// A book whose files lie in "Ann Author/<folder>", each with its sample rate and as long as its
+    /// place: filed as they are, with their prints.
+    func parts(_ f: F, _ rates: [Double], folder: String = "Mixed", from first: Int = 1) throws -> Int64 {
+        try FileManager.default.createDirectory(at: f.lib("Ann Author/\(folder)"), withIntermediateDirectories: true)
+        let files = try rates.enumerated().map { index, rate in
+            let path = "Ann Author/\(folder)/\(first + index).m4a"
+            try M.makeAAC(at: f.lib(path), seconds: Double(2 + index), sampleRate: rate)
+            var file = BookFile(path: path, format: .m4a, role: .audio, position: index)
+            file.contentPrint = Content.of(f.lib(path))
+            return file
+        }
+        let book = VoxCarrelCore.Book(metadata: F.meta("Mixed \(first)", "Ann Author"))
+        return try #require(try f.store.insert([(book, files)]).first?.id)
+    }
+
+    func rows(_ f: F, _ id: Int64) throws -> [BookFile] { try f.store.files(bookId: id) }
+    func urls(_ f: F, _ id: Int64) throws -> [URL] { try rows(f, id).map(f.store.url(for:)) }
+    func faults(_ f: F, _ id: Int64) throws -> [FileFault] { try f.service.fileFindings(ofBook: id).flatMap(\.findings).map(\.fault) }
+    func rate(_ url: URL) throws -> Int? { try MP4Audio(url).config?.sampleRate }
+    func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+    func originals(_ f: F) -> [String] { names(f).filter { $0.contains(".before-bookmend.") } }
+
+    /// Describes the sound of an M4A a second time, as a file joined from two formats does.
+    func describeTwice(_ url: URL) throws {
+        try M.moveIndexToEnd(url)
+        var bytes = try Data(contentsOf: url)
+        func at(_ name: String) throws -> Int { try #require(bytes.range(of: Data(name.utf8), options: .backwards)).lowerBound - 4 }
+        func word(_ offset: Int) -> Int { bytes[offset..<(offset + 4)].reduce(0) { $0 << 8 | Int($1) } }
+        func set(_ offset: Int, _ value: Int) {
+            bytes.replaceSubrange(offset..<(offset + 4), with: withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) })
+        }
+        let table = try at("stsd"), entry = bytes[(table + 16)..<(table + 16 + word(table + 16))]
+        for name in ["moov", "trak", "mdia", "minf", "stbl", "stsd"] { set(try at(name), word(try at(name)) + entry.count) }
+        set(table + 12, 2)
+        bytes.insert(contentsOf: Data(entry), at: table + 16 + entry.count)
+        try bytes.write(to: url)
+    }
+
+    // MARK: What is re-encoded
+
+    @Test func AM28_aPartAt22kIsReencodedAndTheOriginalTrashed() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let files = try urls(f, id), before = try files.map(sha), sent = trashing(f)
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.mixedFormats])
+        let report = try await reencode(f, id)
+        // Named by the rows as they are now.
+        #expect(try report.reencoded == [#require(try rows(f, id)[2].id)] && report.refused.isEmpty && report.keptAt.isEmpty)
+        let found = try Parts.findings(for: BookMend.Book(root: files[0].deletingLastPathComponent(), files: files))
+        #expect(!found.contains { $0.fault == .mixedFormats })
+        #expect(try rate(files[2]) == 44_100 && files.prefix(2).map(sha) == Array(before.prefix(2)))
+        #expect(sent.urls.map(\.lastPathComponent) == ["3.before-bookmend.m4a"] && originals(f).isEmpty)
+        #expect(try sha(trash(f).appendingPathComponent("3.before-bookmend.m4a")) == before[2])
+        // Nothing is said of the formats any longer, and Check Files finds nothing.
+        #expect(try faults(f, id).isEmpty)
+        #expect(try f.service.checkFiles().booksWithFaults.isEmpty && faults(f, id).isEmpty)
+    }
+
+    @Test func AM28b_onlyTheReencodedFilesRowChanges() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        _ = trashing(f)
+        try f.service.listenThrough(bookId: id)
+        var all = try rows(f, id)
+        all[2].lengthMeasured = MeasuredLength(fileAt: f.store.url(for: all[2]), seconds: 4)
+        try f.store.replaceFiles(bookId: id, files: all)
+        let before = try rows(f, id)
+        _ = try await reencode(f, id)
+        let after = try rows(f, id), file = after[2]
+        #expect(file.contentPrint == Content.of(f.store.url(for: file)) && file.contentPrint != before[2].contentPrint)
+        #expect(file.earlierPrints == [before[2].contentPrint])
+        #expect(file.checked == nil && file.lengthMeasured == nil)
+        for index in 0...1 {
+            #expect(after[index].checked?.listen != nil && after[index].checked?.listen == before[index].checked?.listen)
+            #expect(after[index].contentPrint == before[index].contentPrint && after[index].earlierPrints.isEmpty)
+        }
+    }
+
+    @Test func AM28c_aSingleFileOfTwoFormatsIsReencodedWhole() async throws {
+        let f = try F()
+        let id = try book(f) { try describeTwice($0) }
+        let file = try url(f, id), before = try sha(file), sent = trashing(f)
+        #expect(try MP4Audio(file).sampleEntryCount == 2)
+        #expect(try f.service.reencodePlan(bookId: id).files == [try fileId(f, id)])
+        #expect(try sha(file) == before && originals(f).isEmpty)
+        let report = try await reencode(f, id)
+        #expect(try report.reencoded == [fileId(f, id)] && report.refused.isEmpty && report.keptAt.isEmpty)
+        #expect(try MP4Audio(file).sampleEntryCount == 1 && sent.urls.count == 1)
+        #expect(try f.service.checkFiles().booksWithFaults.isEmpty)
+        // There is nothing left to do.
+        #expect(try f.service.reencodePlan(bookId: id).files.isEmpty)
+        #expect(try await reencode(f, id).reencoded.isEmpty)
+    }
+
+    @Test func AM28d_thePlanChangesNothingAndMP3sAreRefused() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050])
+        let files = try urls(f, id), before = try files.map(sha), known = try rows(f, id)
+        let plan = try f.service.reencodePlan(bookId: id)
+        #expect(plan.files.count == 1 && plan.refused.isEmpty)
+        #expect(try files.map(sha) == before && rows(f, id) == known && originals(f).isEmpty)
+
+        // An MP3 book of two rates.
+        let folder = f.lib("Ann Author/Spoken")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try M.makeSilentMP3(seconds: 9).write(to: folder.appendingPathComponent("1.mp3"))
+        try M.makeAAC(at: folder.appendingPathComponent("2.m4a"), seconds: 2)
+        let mixed = [BookFile(path: "Ann Author/Spoken/1.mp3", format: .mp3, role: .audio, position: 0),
+                     BookFile(path: "Ann Author/Spoken/2.m4a", format: .m4a, role: .audio, position: 1)]
+        let other = try #require(try f.store.insert([(VoxCarrelCore.Book(metadata: F.meta("Spoken", "Ann Author")), mixed)]).first?.id)
+        let refused = try f.service.reencodePlan(bookId: other)
+        #expect(refused.files.isEmpty && refused.refused.map(\.1) == ["MP3 books are not re-encoded"])
+        let report = try await reencode(f, other)
+        #expect(report.reencoded.isEmpty && report.refused.map(\.1) == ["MP3 books are not re-encoded"])
+    }
+
+    /// One file is refused, and the other that was re-encoded is recorded all the same.
+    @Test func AM28e_whatWasDoneIsRecordedWhateverWasRefused() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050, 22_050, 44_100, 44_100])
+        let files = try urls(f, id), before = try files.map(sha), sent = trashing(f)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: files[1].path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: files[1].path) }
+        let report = try await reencode(f, id)
+        let now = try rows(f, id)
+        #expect(report.reencoded == [now[2].id] && report.refused.map(\.0) == [now[1].id])
+        #expect(report.refused.first?.1.contains("locked") == true && report.refused.first?.1.contains("BookMend") == false)
+        #expect(try sha(files[1]) == before[1] && sent.urls.count == 1)
+        #expect(now[2].contentPrint == Content.of(files[2]) && now[2].earlierPrints.count == 1)
+    }
+
+    @Test func AM28f_aBookKeptOutsideIsRefused() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050])
+        let before = try urls(f, id).map(sha)
+        try f.store.setKeptOutside(true, bookIds: [id])
+        #expect(try f.service.reencodePlan(bookId: id).refused.map(\.1) == [MendReason.keptOutside, MendReason.keptOutside])
+        let report = try await reencode(f, id)
+        #expect(report.reencoded.isEmpty && report.refused.map(\.1) == [MendReason.keptOutside, MendReason.keptOutside])
+        #expect(try urls(f, id).map(sha) == before)
+        // Nor one whose files a link leads out to.
+        try f.store.setKeptOutside(false, bookIds: [id])
+        let folder = f.lib("Ann Author/Mixed"), away = f.base.appendingPathComponent("Elsewhere")
+        try FileManager.default.moveItem(at: folder, to: away)
+        try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: away)
+        #expect(try await reencode(f, id).refused.map(\.1) == [MendReason.keptOutside, MendReason.keptOutside])
+        #expect(try urls(f, id).map(sha) == before)
+    }
+
+    /// A file that was another one before it was re-encoded is still one that changed.
+    @Test func AM28g_reencodingDoesNotHideAnEarlierChange() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2], print = try rows(f, id)[2].contentPrint
+        _ = trashing(f)
+        try FileManager.default.removeItem(at: file)
+        try M.makeAAC(at: file, seconds: 3, sampleRate: 22_050)
+        #expect(try await reencode(f, id).reencoded.count == 1)
+        #expect(try rows(f, id)[2].contentPrint == print)
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.changed])
+    }
+
+    @Test func AM28h_aPartThatCannotBeReadNowStopsItBeforeAnyChange() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let files = try urls(f, id), before = try files.map(sha), known = try rows(f, id)
+        func set(_ mode: Int) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: files[1].path) }
+        try set(0)
+        defer { try? set(0o644) }
+        let thrown = await #expect(throws: CocoaError.self) { try await reencode(f, id) }
+        #expect(thrown?.localizedDescription.contains("2.m4a") == true)
+        try set(0o644)
+        #expect(try files.map(sha) == before && rows(f, id) == known && originals(f).isEmpty)
+    }
+
+    @Test func AM28i_whyAFileWasNotReencodedIsSaidInPlainWords() {
+        let plain = AudioFaults.plainReencodeRefusal
+        #expect(plain("MP3 books are not re-encoded") == "MP3 books are not re-encoded")
+        #expect(plain("the chapters cannot be written") == "the chapters cannot be written")
+        #expect(!plain("the rest of the book is not AAC-LC, so no part is re-encoded to it").contains("AAC-LC"))
+        let left = plain("the new file could not take the original's name (POSIXError 5), and the copy of the original at /a/b could not be removed")
+        #expect(left.contains("a copy of the file as it was is left beside it") && !left.contains("POSIX"))
+        #expect(plain("AAC at 8000 Hz with 2 channels cannot be written") == "it could not be re-encoded")
+    }
+
+    @Test func AM29_anotherBooksFileInTheFolderIsNotReencoded() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let other = try parts(f, [22_050], from: 4)
+        let file = try url(f, other), before = try sha(file), row = try row(f, other)
+        _ = trashing(f)
+        #expect(try await reencode(f, id).reencoded.count == 1)
+        #expect(try sha(file) == before && rate(file) == 22_050 && self.row(f, other) == row)
+    }
+
+    @Test func AM30_reencodingForgetsTheUndoOfThatBook() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        _ = trashing(f)
+        try M.moveIndexToEnd(try urls(f, id)[2])
+        let third = try #require(try rows(f, id)[2].id)
+        #expect(try f.service.mendAudio(fileIds: [third], kinds: [.index]).mended.count == 1)
+        // A later operation on another book stays.
+        let other = try heardBook(f, "Other")
+        try retitle(f, other, "Another")
+        let label = try f.service.undoLabel()
+        #expect(try f.service.undoLabels().contains("Mend 1 file") && !kept(f, ".bookmend-undo.json").isEmpty)
+        #expect(try await reencode(f, id).reencoded.count == 1)
+        #expect(try !f.service.undoLabels().contains("Mend 1 file") && f.service.undoLabel() == label)
+        #expect(kept(f, ".bookmend-undo.json").isEmpty)
+    }
+
+    // MARK: The originals
+
+    @Test func AM58_anOriginalPutBackByHandIsNotReportedChanged() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2], first = try rows(f, id)[2].contentPrint
+        _ = trashing(f)
+        _ = try await reencode(f, id)
+        try f.service.checkFiles()
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: trash(f).appendingPathComponent("3.before-bookmend.m4a"), to: file)
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.mixedFormats])
+        #expect(try rows(f, id)[2].contentPrint == first)
+        // And it can be re-encoded once more.
+        #expect(try await reencode(f, id).reencoded.count == 1)
+        #expect(try f.service.checkFiles(again: true).booksWithFaults.isEmpty)
+    }
+
+    /// A file put back by hand, and mended before any check has met it.
+    @Test func AM58b_aMendOfAFilePutBackIsNotAChangeEither() throws {
+        let f = try F()
+        let id = try book(f) { try chapters($0) }
+        let file = try url(f, id), before = try sha(file)
+        try f.store.replacePrint(ofFile: try fileId(f, id), with: "the file made from it")
+        #expect(try mend(f, [id], [.chapters]).mended.count == 1)
+        try f.service.checkFiles(again: true)
+        #expect(try faults(f, id).isEmpty && row(f, id).contentPrint == Content.of(file))
+        _ = try f.service.undoLast()
+        try f.service.checkFiles()
+        #expect(try sha(file) == before && !faults(f, id).contains(.changed))
+    }
+
+    @Test(arguments: [false, true]) func AM54_anOriginalTheTrashWouldNotTakeIsSaidAndNotTakenIn(noTrash: Bool) async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let files = try urls(f, id), before = try sha(files[2])
+        f.service.trashItem = { _ in throw noTrash ? CocoaError(.featureUnsupported) : CocoaError(.fileWriteNoPermission) }
+        let report = try await reencode(f, id)
+        let kept = files[2].deletingLastPathComponent().appendingPathComponent("3.before-bookmend.m4a")
+        #expect(report.reencoded.count == 1 && report.keptAt.map(\.standardizedFileURL.path) == [kept.standardizedFileURL.path])
+        #expect(try sha(kept) == before)
+        // It is no book, and no part of one.
+        let known = try rows(f, id)
+        let check = try f.service.reconcile()
+        #expect(check.untrackedFiles.isEmpty && check.reencodeOriginals.map(\.lastPathComponent) == [kept.lastPathComponent])
+        #expect(try rows(f, id) == known && f.service.checkFiles().booksWithFaults.isEmpty)
+        #expect(try sha(kept) == before)
+    }
+
+    @Test func AM54b_aScanPassesOverAnOriginalLeftBehind() throws {
+        let f = try F()
+        let folder = f.inbox.appendingPathComponent("Discs")
+        for disc in ["CD 1", "CD 2"] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(disc), withIntermediateDirectories: true)
+            for number in 1...2 { try M.makeAAC(at: folder.appendingPathComponent("\(disc)/\(number).m4a"), seconds: 1) }
+        }
+        let left = folder.appendingPathComponent("CD 1/1.before-bookmend.m4a")
+        try M.makeAAC(at: left, seconds: 1)
+        let scan = BookScanner().scan([folder])
+        #expect(scan.candidates.map { $0.files.count + $0.copies.count } == [4] && scan.skipped.map(\.lastPathComponent) == [left.lastPathComponent])
+        #expect(BookScanner().scan([left]).candidates.isEmpty)
+        let found = [left, folder.appendingPathComponent("CD 1/1.m4a")]
+        #expect(BookScanner().scan(files: found, under: f.inbox).candidates.flatMap(\.files).map(\.url.lastPathComponent) == ["1.m4a"])
+    }
+
+    /// The original is the only copy of its sound where the new file is not at its name.
+    @Test(arguments: ["gone", "another"]) func AM54c_theOriginalStaysWhereTheNewFileIsNotAtItsName(how: String) async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2], before = try sha(file), sent = trashing(f)
+        f.service.beforeCommit = {
+            try FileManager.default.removeItem(at: file)
+            if how == "another" { try Data("something else".utf8).write(to: file) }
+        }
+        let report = try await reencode(f, id)
+        #expect(sent.urls.isEmpty && report.keptAt.count == 1)
+        #expect(try sha(try #require(report.keptAt.first)) == before)
+    }
+
+    // MARK: Cut short
+
+    @Test func AM67_aReencodeThatCannotBeRecordedIsPutBack() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 44_100, 22_050, 22_050])
+        let files = try urls(f, id), before = try files.map(sha), known = try rows(f, id), sent = trashing(f)
+        f.service.beforeCommit = { throw Boom() }
+        await #expect(throws: Boom.self) { try await reencode(f, id) }
+        #expect(try files.map(sha) == before && rows(f, id) == known)
+        #expect(originals(f).isEmpty && sent.urls.isEmpty)
+    }
+
+    @Test func AM67b_anOriginalThatCannotBePutBackIsNamed() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2], before = try sha(file), sent = trashing(f)
+        f.service.beforeCommit = {
+            try Data("something else".utf8).write(to: file)
+            throw Boom()
+        }
+        let thrown = await #expect(throws: LibraryError.self) { try await reencode(f, id) }
+        guard case .rollbackIncomplete(_, let stranded)? = thrown else { Issue.record("\(String(describing: thrown))"); return }
+        #expect(stranded.count == 1 && stranded[0].contains("3.before-bookmend.m4a"))
+        #expect(try sha(file.deletingLastPathComponent().appendingPathComponent("3.before-bookmend.m4a")) == before && sent.urls.isEmpty)
+        #expect(try Data(contentsOf: file) == Data("something else".utf8))
+    }
+
+    /// The app stops once the engine has put the new file in place: the original is beside
+    /// it, and the catalogue knows nothing of it.
+    @Test func AM67c_aReencodeCutShortIsRecordedAtTheNextStart() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let files = try urls(f, id), before = try sha(files[2]), first = try rows(f, id)[2].contentPrint
+        try f.service.checkFiles()
+        try f.service.listenThrough(bookId: id)
+        let listens = try rows(f, id).map { $0.checked?.listen }
+        try await onThread { _ = try Mender.reencodeParts(of: BookMend.Book(root: files[0].deletingLastPathComponent(), files: files)) }
+        let new = try sha(files[2])
+
+        let next = try reopened(f)
+        for _ in 1...2 {
+            let report = try next.reconcile()
+            #expect(report.reencodeOriginals.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
+            #expect(report.untrackedFiles.isEmpty && report.booksWithMissingFiles.isEmpty && report.mendProblem == nil)
+        }
+        let now = try rows(f, id)
+        #expect(now[2].contentPrint == Content.of(files[2]) && now[2].earlierPrints == [first] && now[2].checked == nil)
+        #expect(now[0].checked?.listen == listens[0] && now[1].checked?.listen == listens[1])
+        #expect(try next.checkFiles().booksWithFaults.isEmpty)
+        // Neither file was touched.
+        #expect(try sha(files[2]) == new && sha(files[2].deletingLastPathComponent().appendingPathComponent("3.before-bookmend.m4a")) == before)
+        #expect(trashed(f).isEmpty)
+    }
+
+    /// Stopped between the original's second name and the swap, or while it was copied: the
+    /// file at its name is the one the catalogue knows.
+    @Test(arguments: [1.0, 0.5]) func AM67d_aSecondNameOrPartOfACopyChangesNothingInTheCatalogue(share: Double) async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2], bytes = try Data(contentsOf: file), known = try rows(f, id)
+        let kept = file.deletingLastPathComponent().appendingPathComponent("3.before-bookmend.m4a")
+        try bytes.prefix(Int(Double(bytes.count) * share)).write(to: kept)
+        #expect(try reopened(f).reconcile().reencodeOriginals.count == 1)
+        #expect(try rows(f, id) == known && Data(contentsOf: file) == bytes && exists(kept))
+        // It is in the way of another go, which says so.
+        let report = try await reencode(f, id)
+        #expect(report.reencoded.isEmpty && report.refused.count == 1 && report.refused[0].1.contains("beside"))
+    }
+
+    /// An original that was left once its re-encode was recorded says nothing of a file that
+    /// is changed later.
+    @Test func AM67e_aLaterChangeIsNotTakenForAReencode() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let file = try urls(f, id)[2]
+        f.service.trashItem = { _ in throw CocoaError(.featureUnsupported) }
+        _ = try await reencode(f, id)
+        try FileManager.default.removeItem(at: file)
+        try M.makeAAC(at: file, seconds: 6)
+        let known = try rows(f, id)
+        #expect(try f.service.reconcile().reencodeOriginals.count == 1)
+        #expect(try rows(f, id) == known)
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.changed])
+    }
+}
+
 private extension LibraryFixture {
     func importNewFile(_ url: URL, into id: Int64) throws -> Int64 {
         let result = try service.importItems(

@@ -118,6 +118,21 @@ import VoxCarrelFixtures
         #expect(try summary { $0.mendCopies = copies }.mendCopies?.heading == "2 hidden copies were left by mends")
     }
 
+    @Test func AM54d_anOriginalLeftBesideAReencodedFileIsToldOf() throws {
+        let files = ["1", "2"].map { URL(fileURLWithPath: "/a/\($0).before-bookmend.m4b") }
+        let one = try summary { $0.reencodeOriginals = [files[0]] }
+        #expect(one.untracked == nil && one.mendCopies == nil)
+        let section = try #require(one.reencodeOriginals)
+        #expect(section.heading == "1 file from before a re-encode is still in the library folder")
+        #expect(section.detail.contains("you can move this one to the Trash") && section.detail.contains("not part of any book"))
+        #expect(section.lines.first?.url == files[0])
+        #expect(try summary { $0.reencodeOriginals = files }.reencodeOriginals?.heading
+            == "2 files from before a re-encode are still in the library folder")
+        #expect(MendText.reencodeQuestion == "Re-encode the parts that differ? This loses a little quality and cannot be undone. "
+            + "The files as they are now go to the Trash, so you can put one back if you prefer its sound.")
+        #expect(MendText.reencodeButton == "Re-encode" && MendText.reencodeCancel == "Cancel")
+    }
+
     @Test func copiesMovedToTheTrashAreSaidToBeThere() throws {
         let one = try summary {
             $0.recoveredMend = true

@@ -8,6 +8,13 @@ public enum MendText {
     public static let lockedListen =
         "Listening through a book for damage is part of VoxCarrel Pro. The free bookmend command can do it too: bookmend listen <file>."
 
+    /// Asked before the files of a book that differ in format are re-encoded.
+    public static let reencodeQuestion =
+        "Re-encode the parts that differ? This loses a little quality and cannot be undone. "
+        + "The files as they are now go to the Trash, so you can put one back if you prefer its sound."
+    public static let reencodeButton = "Re-encode"
+    public static let reencodeCancel = "Cancel"
+
     static func listenTitle(unlocked: Bool) -> String {
         unlocked ? listenTitle : listenTitle + " (Pro)"
     }

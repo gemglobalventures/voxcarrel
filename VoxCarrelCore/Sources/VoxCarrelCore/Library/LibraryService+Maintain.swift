@@ -384,7 +384,9 @@ extension LibraryService {
     /// what `checkLengths` does: the audio files of a book whose recorded length cannot
     /// be right for their size, or one of whose files is recorded as stating the wrong
     /// length, are read; and once in the life of a library, a few small reads are made
-    /// of every MP3 to look at its length header. Records nothing in the journal, and
+    /// of every MP3 to look at its length header; and where a re-encode left a file as it
+    /// was beside the new one, a little of both is read (`recordInterruptedReencodes`).
+    /// Records nothing in the journal, and
     /// changes no file other than deleting working copies left by an interrupted tag
     /// write or mend (one of BookMend's is read through first, with the files beside it),
     /// and the empty remains of the place where a change of folder layout sets
@@ -548,9 +550,16 @@ extension LibraryService {
                     report.removedWorkingCopies += 1
                 }
             } else if FileFormat(url: url) != nil, !tracked.contains(comparable(url)) {
-                report.untrackedFiles.append(url)
+                if BookScanner.isKeptOriginal(name) {
+                    report.reencodeOriginals.append(url)
+                } else {
+                    report.untrackedFiles.append(url)
+                }
             }
         }
+        // A re-encode that was cut short left the file as it was beside the new one.
+        try recordInterruptedReencodes(report.reencodeOriginals, files: rowsByBook, comparable: comparable)
+        report.reencodeOriginals.sort { $0.path < $1.path }
         report.untrackedFiles.sort { $0.path < $1.path }
         report.strandedFiles.sort { $0.path < $1.path }
         report.mendCopies.sort { $0.path < $1.path }

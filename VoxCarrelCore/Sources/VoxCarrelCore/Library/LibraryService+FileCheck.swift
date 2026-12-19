@@ -96,10 +96,16 @@ extension LibraryService {
                     continue
                 }
                 progress(done, total, url.lastPathComponent)
-                let findings: [FileFinding]
+                var findings: [FileFinding]
                 if file.role == .audio {
                     do {
                         findings = try checkAudio(url, audio.count == 1, file.contentPrint, metadataIO)
+                        // A file it was before, put back by hand, is known by its print then.
+                        if !file.earlierPrints.isEmpty, findings.contains(where: { $0.fault == .changed }),
+                           let print = try ContentPrint.ofAudio(url), file.earlierPrints.contains(print) {
+                            try store.restorePrint(ofFile: fileId, to: print)
+                            findings.removeAll { $0.fault == .changed }
+                        }
                     } catch {
                         // It could not be read now: what was known of it stays, and it
                         // is tried again next time.

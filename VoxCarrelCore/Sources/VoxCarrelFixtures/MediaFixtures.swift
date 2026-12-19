@@ -14,8 +14,7 @@ public enum MediaFixtures {
 
     /// Encodes a quiet sine tone to AAC with AVAudioFile. The container is identical for .m4a and
     /// .m4b, so the file is written as .m4a and then renamed to whatever `url` asks for.
-    public static func makeAAC(at url: URL, seconds: Double) throws {
-        let sampleRate = 44_100.0
+    public static func makeAAC(at url: URL, seconds: Double, sampleRate: Double = 44_100) throws {
         let pcm = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
         let scratch = url.deletingPathExtension().appendingPathExtension("tmp.m4a")
         do {

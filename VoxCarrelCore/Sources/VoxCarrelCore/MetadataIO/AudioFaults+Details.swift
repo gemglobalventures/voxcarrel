@@ -40,6 +40,32 @@ extension AudioFaults {
 
     static let refusedForReasonUnknown = "this damage cannot be mended"
 
+    /// Why a file was not re-encoded, in plain words, from BookMend's.
+    static func plainReencodeRefusal(_ reason: String) -> String {
+        if reason.contains(", and the copy of the original at ") {
+            return "the new file could not take its place, and a copy of the file as it was is left beside it"
+        }
+        let words = [
+            "an earlier original is still kept beside this file":
+                "the file as it was before an earlier re-encode is still beside it",
+            "the rest of the book is not AAC-LC, so no part is re-encoded to it":
+                "the rest of the book is in a format that files are not re-encoded to",
+        ]
+        if let plain = words[reason] { return plain }
+        let known = [
+            "MP3 books are not re-encoded", stillDiffers, "there is no sound track", "the sound cannot be read",
+            "the sound could not be read through", "the new file cannot be written", "the new file could not be written",
+            "the new file has no sound", "the new file does not decode cleanly", "the new file is not as long as the original",
+            "the new file still has more than one format", "the chapters cannot be written",
+            "the chapters do not read back as written",
+        ]
+        return known.contains(reason) ? reason : notReencoded
+    }
+
+    /// What BookMend says of a part it did re-encode, to no avail.
+    static let stillDiffers = "the re-encoded part still differs from the rest of the book"
+    static let notReencoded = "it could not be re-encoded"
+
     private static func plainDisagreement(_ detail: String) -> String? {
         if let m = detail.wholeMatch(of: #/QuickTime list has (\d+) chapters, Nero list (\d+)/#) {
             return "one of its two chapter lists has \(m.1) chapters, the other \(m.2)"

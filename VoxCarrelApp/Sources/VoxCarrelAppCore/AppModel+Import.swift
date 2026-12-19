@@ -345,6 +345,7 @@ extension AppModel {
         check.untrackedFiles.removeAll(where: isTaken)
         let nothingLeft = check.untrackedFiles.isEmpty && check.booksWithMissingFiles.isEmpty
             && check.strandedFiles.isEmpty && check.mendCopies.isEmpty && check.strandedFolders.isEmpty
+            && check.reencodeOriginals.isEmpty
         libraryCheck = nothingLeft ? nil : check
     }
 }

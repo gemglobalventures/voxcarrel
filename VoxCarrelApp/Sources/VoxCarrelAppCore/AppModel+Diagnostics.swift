@@ -169,6 +169,7 @@ public enum DiagnosticsText {
             "Files left under a temporary name: \(report.strandedFiles.count)",
             "Hidden copies of mends moved to the Trash: \(report.mendCopiesTrashed)",
             "Hidden copies left by mends: \(report.mendCopies.count)",
+            "Files from before a re-encode: \(report.reencodeOriginals.count)",
             "Folders left set aside: \(report.strandedFolders.count)",
             "Lengths corrected: \(report.correctedLengths)",
             "Files found to state the wrong length: \(report.filesWithWrongLength)",
