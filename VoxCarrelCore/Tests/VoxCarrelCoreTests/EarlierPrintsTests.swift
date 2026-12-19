@@ -369,6 +369,50 @@ import VoxCarrelFixtures
         now = try file(f, id)
         #expect(now.path.contains("A Quite Different Name") && now.earlierPrints == [first] && now.contentPrint == "m4b:mended")
     }
+
+    @Test func AM68_theFilesOfBooksWithEarlierPrintsAreGivenInOneQueryAndNoOthers() throws {
+        let store = try LibraryStore(libraryRoot: try makeTempDir())
+        func add(_ title: String, hidden: Bool = false, _ files: [(print: String?, earlier: [String], role: FileRole)]) throws -> Int64 {
+            var book = Book(metadata: BookMetadata(title: title, authors: ["Ann Author"]))
+            book.isHidden = hidden
+            return try #require(try store.insert(
+                book,
+                files: files.enumerated().map { index, file in
+                    var row = BookFile(
+                        path: "\(title)/\(index)", format: file.role == .audio ? .mp3 : .epub, role: file.role, position: index)
+                    row.contentPrint = file.print
+                    row.earlierPrints = file.earlier
+                    row.checked = FileChecked(size: 1, modified: 0, findings: [])
+                    return row
+                }).id)
+        }
+        // One mended part: the whole book's audio is given, in order, and not its ebook.
+        let mended = try add("Mended", [("a2", ["a1"], .audio), ("b", [], .audio), ("e", [], .ebook), (nil, [], .audio)])
+        let hidden = try add("Hidden", hidden: true, [("h2", ["h1"], .audio)])
+        _ = try add("Never mended", [("n", [], .audio)])
+        _ = try add("A mended ebook", [("t2", ["t1"], .ebook), ("s", [], .audio)])
+
+        let all = try store.audioFilesOfBooksWithEarlierPrints()
+        #expect(Set(all.keys) == [mended, hidden])
+        let files = try #require(all[mended])
+        #expect(files.map(\.path) == ["Mended/0", "Mended/1", "Mended/3"])
+        #expect(files.map(\.allPrints) == [["a2", "a1"], ["b"], []])
+        #expect(files.allSatisfy { $0.id != nil && $0.bookId == mended && $0.role == .audio })
+        // What can be large in a row is not read.
+        #expect(files.allSatisfy { $0.checked == nil })
+        #expect(Set(try store.audioFilesOfBooksWithEarlierPrints(among: [hidden]).keys) == [hidden])
+        #expect(try store.audioFilesOfBooksWithEarlierPrints(among: []).isEmpty)
+
+        // One question however many books there are.
+        final class Count: @unchecked Sendable { var asked = 0 }
+        let count = Count()
+        for number in 0..<30 { _ = try add("More \(number)", [("m\(number)", ["l\(number)"], .audio)]) }
+        try store.dbQueue.inDatabase { db in
+            db.trace { if "\($0)".contains("bookFile") { count.asked += 1 } }
+        }
+        #expect(try store.audioFilesOfBooksWithEarlierPrints().count == 32)
+        #expect(count.asked == 1)
+    }
 }
 
 extension LibraryService {

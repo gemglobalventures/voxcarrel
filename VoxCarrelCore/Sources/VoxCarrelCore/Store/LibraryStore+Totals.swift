@@ -57,6 +57,37 @@ extension LibraryStore {
         }
     }
 
+    /// The audio files of the books that have one with earlier prints, by book, in position
+    /// order: what it takes to say which of a book's files something kept by a print is of.
+    /// Hidden books too. One query, whatever the number of books.
+    ///
+    /// Only what places a file and what it is known by is read: its id, book, path, format,
+    /// role, position and prints. The rest is as in a new row, so these are never written back.
+    ///
+    /// - Parameter among: The books asked about; nil for every one.
+    public func audioFilesOfBooksWithEarlierPrints(among books: Set<Int64>? = nil) throws -> [Int64: [BookFile]] {
+        var narrowed = ""
+        var arguments: StatementArguments = [FileRole.audio.rawValue, FileRole.audio.rawValue]
+        if let books {
+            guard !books.isEmpty else { return [:] }
+            // One value whatever the number of books: a statement takes only so many.
+            narrowed = " AND bookId IN (SELECT value FROM json_each(?))"
+            arguments += [String(decoding: try JSONEncoder().encode(books.sorted()), as: UTF8.self)]
+        }
+        let files = try dbQueue.read { db in
+            try BookFile.fetchAll(
+                db, sql: """
+                    SELECT id, bookId, path, format, role, position, contentPrint, earlierPrints FROM bookFile
+                    WHERE role = ? AND bookId IN (
+                        SELECT bookId FROM bookFile
+                        WHERE role = ? AND bookId IS NOT NULL
+                            AND earlierPrints IS NOT NULL AND earlierPrints NOT IN ('', '[]', 'null')\(narrowed))
+                    ORDER BY bookId, position
+                    """, arguments: arguments)
+        }
+        return Dictionary(grouping: files) { $0.bookId ?? 0 }
+    }
+
     /// A file's content print has changed (it was mended): the old one is kept among its
     /// earlier prints (`BookFile.replacePrint`). A file that is not there is passed over.
     public func replacePrint(ofFile id: Int64, with print: String) throws {
