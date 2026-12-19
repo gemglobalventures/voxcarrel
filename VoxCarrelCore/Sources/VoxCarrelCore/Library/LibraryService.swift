@@ -613,7 +613,9 @@ public final class LibraryService {
     /// The problems to report for the files this operation tried to write.
     static func fileProblems(_ files: [WorkingFile]) -> [FileProblem] {
         files.filter(\.wasWritten).compactMap { file in
-            (file.writeProblem ?? file.mendNote).map { FileProblem(file: file.url.lastPathComponent, reason: $0) }
+            (file.writeProblem ?? file.mendNote).map {
+                FileProblem(file: file.url.lastPathComponent, reason: $0, isNote: file.writeProblem == nil)
+            }
         }
     }
 
@@ -675,7 +677,8 @@ public final class LibraryService {
             kept.insert(snapshot.token)
         }
         // Nor what would put right a mend that was cut short.
-        for name in names where !kept.contains(name) && !holdsMendIntent(name) {
+        let settled = settledMends
+        for name in names where !kept.contains(name) && (!holdsMendIntent(name) || settled.contains(name)) {
             try? fm.removeItem(at: layout.undoFolder.appendingPathComponent(name))
         }
         trimUndoData(batches)

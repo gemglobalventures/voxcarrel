@@ -64,10 +64,13 @@ public struct FileProblem: Equatable, Sendable {
     /// File name only.
     public var file: String
     public var reason: String
+    /// True when the file was written as asked, and this is only something to know about it.
+    public var isNote: Bool
 
-    public init(file: String, reason: String) {
+    public init(file: String, reason: String, isNote: Bool = false) {
         self.file = file
         self.reason = reason
+        self.isNote = isNote
     }
 }
 
@@ -203,6 +206,9 @@ public struct ReconcileReport: Equatable, Sendable {
     public var removedWorkingCopies: Int
     /// Files left under a temporary name by an interrupted move. Never deleted.
     public var strandedFiles: [URL]
+    /// Hidden working copies left by a mend of an audio file, that may hold what no file
+    /// beside them does. Never deleted.
+    public var mendCopies: [URL] = []
     /// Book folders left set aside by a change of folder layout that was interrupted.
     /// Never deleted, and no book in the catalogue points at them.
     public var strandedFolders: [StrandedFolder] = []

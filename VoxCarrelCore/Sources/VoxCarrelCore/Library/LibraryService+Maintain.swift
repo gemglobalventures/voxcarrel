@@ -423,6 +423,7 @@ extension LibraryService {
         report.mendFilesLeft = mend.filesLeft
         report.mendProblem = mend.problem
         report.mendFilesOutOfReach = mend.unresolved
+        report.removedWorkingCopies = mend.removedCopies
         if mend.problem != nil { return report }
 
         // R1, R2
@@ -536,7 +537,7 @@ extension LibraryService {
                     if isHeldBeside(url), (try? fm.removeItem(at: url)) != nil {
                         report.removedWorkingCopies += 1
                     } else {
-                        report.strandedFiles.append(url)
+                        report.mendCopies.append(url)
                     }
                 } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
                     report.removedWorkingCopies += 1
@@ -547,6 +548,7 @@ extension LibraryService {
         }
         report.untrackedFiles.sort { $0.path < $1.path }
         report.strandedFiles.sort { $0.path < $1.path }
+        report.mendCopies.sort { $0.path < $1.path }
         report.strandedFolders += foldersLeftSetAside()
         report.strandedFolders.sort { $0.url.path < $1.url.path }
         // Last, each book's details file is brought into line with the catalogue.
@@ -778,7 +780,8 @@ extension LibraryService {
     /// `.bookmend-<UUID>.<ext>`: the working copy of a mend, with `.rebuild` after it for the
     /// one an undo writes beside that. The bookmend command and BookMend for Mac make them
     /// too, and may be at work on the same files: one is cleared only once `isLeftBehind`,
-    /// and only where nothing is lost with it (`isHeldBeside`).
+    /// and only where nothing is lost with it (`isHeldBeside`). One of a mend of
+    /// VoxCarrel's that was cut short goes as that is put right (`removeCopies`).
     static func isBookMendCopy(_ name: String) -> Bool {
         name.range(of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+(\\.rebuild)?$", options: .regularExpression) != nil
     }

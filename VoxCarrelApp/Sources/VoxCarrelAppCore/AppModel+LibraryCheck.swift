@@ -26,6 +26,8 @@ public struct LibraryCheckSummary: Equatable, Sendable {
     public var untracked: Section?
     /// Files an interrupted move left under a temporary name.
     public var stranded: Section?
+    /// Hidden working copies a mend of an audio file left.
+    public var mendCopies: Section?
     /// What the check did, under the sheet's title.
     public var intro = LibraryCheckSummary.nothingChanged
     static let nothingChanged = "VoxCarrel looked over the library folder as it opened. Nothing has been changed."
@@ -67,6 +69,9 @@ extension AppModel {
     static let recoveredMergeText = "A merge of books was interrupted. The files have been put back as they were."
     /// The same for a mend of audio files.
     static let recoveredMendText = "Mending audio files was interrupted. The files have been put back as they were."
+    /// Where some could not be.
+    static let recoveredOtherMendText =
+        "Mending audio files was interrupted. The other files have been put back as they were."
 
     /// A2: runs the launch check and keeps what it found worth telling.
     ///
@@ -101,7 +106,7 @@ extension AppModel {
             }
             // A2
             let worthTelling = !report.booksWithMissingFiles.isEmpty || !report.untrackedFiles.isEmpty
-                || !report.strandedFiles.isEmpty || report.correctedLengths > 0
+                || !report.strandedFiles.isEmpty || !report.mendCopies.isEmpty || report.correctedLengths > 0
                 || report.filesWithWrongLength > 0
                 // FL11, FL12, and folders still set aside after FL13.
                 || report.recoveredLayoutChange || report.layoutChangeProblem != nil
@@ -119,7 +124,7 @@ extension AppModel {
                     .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             }
             missingFileTitles = titles
-            strandedNames = try await worker.likelyNames(ofStranded: report.strandedFiles)
+            strandedNames = try await worker.likelyNames(ofStranded: report.strandedFiles + report.mendCopies)
             // FL12: a folder that is nowhere the change could have left it is said to
             // be missing, not to be at the place it was last expected.
             missingStrandedFolders = Set(
@@ -242,7 +247,9 @@ extension AppModel {
         }
         if check.recoveredMend || !check.mendFilesLeft.isEmpty {
             summary.intro = LibraryCheckSummary.noFileChanged
-            var texts = [summary.recoveredLayout, check.recoveredMend ? Self.recoveredMendText : nil].compactMap { $0 }
+            let allPutBack = check.mendProblem == nil && check.mendFilesLeft.isEmpty
+            let putBack = allPutBack ? Self.recoveredMendText : Self.recoveredOtherMendText
+            var texts = [summary.recoveredLayout, check.recoveredMend ? putBack : nil].compactMap { $0 }
             if !check.mendFilesLeft.isEmpty {
                 texts.append(
                     "These files were being mended when VoxCarrel stopped, and could not be put back as they were, "
@@ -285,6 +292,25 @@ extension AppModel {
                 lines: strandedLines(check.strandedFiles))
         }
 
+        let copies = check.mendCopies.count
+        if copies > 0 {
+            let one = copies == 1
+            summary.mendCopies = LibraryCheckSummary.Section(
+                heading: one ? "1 hidden copy was left by a mend" : "\(copies) hidden copies were left by mends",
+                detail: "An audio file is mended in a hidden copy beside it, and "
+                    + (one ? "this copy was" : "these copies were")
+                    + " left behind. VoxCarrel has left "
+                    + (one ? "it" : "them")
+                    + " untouched, as it could not be shown that the files beside "
+                    + (one ? "it hold" : "them hold")
+                    + " the same sound. If an audio file is missing from the folder, "
+                    + (one ? "this" : "a copy")
+                    + " may be all there is of it: give it that file's name. If the files there are whole and play well, "
+                    + (one ? "you can move it to the Trash. It is" : "you can move them to the Trash. They are")
+                    + " hidden in the Finder: press ⌘⇧. (Command-Shift-full stop) there to show hidden files.",
+                lines: strandedLines(check.mendCopies))
+        }
+
         if check.correctedLengths > 0 {
             summary.intro = LibraryCheckSummary.noFileChanged
             summary.correctedLengths = check.correctedLengths == 1
@@ -303,7 +329,7 @@ extension AppModel {
 
         if check.recoveredMend { summary.intro = LibraryCheckSummary.filesPutBack }
         let isEmpty = summary.missing == nil && summary.untracked == nil && summary.stranded == nil
-            && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
+            && summary.mendCopies == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
             && summary.recoveredLayout == nil && summary.layoutProblem == nil && summary.setAside == nil
         if libraryCheckWasAsked {
             // Not "as it opened": the owner asked just now.

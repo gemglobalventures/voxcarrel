@@ -341,7 +341,7 @@ public enum UserMessage {
             // App-only fields are marked in the inspector; they are not a problem.
             case .saved(let bookId, _, _, let fileProblems):
                 saved += 1
-                files += fileProblems.count
+                files += fileProblems.filter { !$0.isNote }.count
                 problems += fileProblems.map { line(shownTitle(titles[bookId]), $0) }
             case .failed(let bookId, let reason):
                 failed += 1
@@ -365,7 +365,7 @@ public enum UserMessage {
         for outcome in outcomes {
             switch outcome {
             case .saved(let bookId, _, _, let fileProblems):
-                files += fileProblems.count
+                files += fileProblems.filter { !$0.isNote }.count
                 problems += fileProblems.map { line(shownTitle(titles[bookId]), $0) }
             case .failed(let bookId, let reason):
                 books += 1

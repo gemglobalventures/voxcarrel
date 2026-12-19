@@ -81,11 +81,13 @@ private struct MendingBook {
     /// Notes that a file was mended, and that nothing is known of it yet: it is still to be
     /// checked, and its print to be worked out (`fillInContentPrints`). The print it had is
     /// kept among its earlier ones.
-    mutating func noteChanged(_ index: Int, at url: URL, undoFile: String) {
+    /// `hadChanged`: the file was not the one of its print before the mend either. The print
+    /// stays then, so that it is still found to have changed.
+    mutating func noteChanged(_ index: Int, at url: URL, undoFile: String, hadChanged: Bool) {
         let print = rows[index].contentPrint
         states.append((index, AudioMendState(path: url.path, undoFile: undoFile, printBefore: print)))
         newRows[index].checked = nil
-        if let print, !print.isEmpty {
+        if let print, !print.isEmpty, !hadChanged {
             newRows[index].replacePrint(with: "")
             newRows[index].contentPrint = nil
         }
@@ -169,6 +171,8 @@ extension LibraryService {
         var intent = MendIntent(token: token, files: [])
         var places: [Int64: Int] = [:]
         var seen = Set<Int64>()
+        // Those no mend touches, wherever their book is said to be kept.
+        var outside = Set<Int64>()
         for id in fileIds where seen.insert(id).inserted {
             guard let file = try store.file(id: id), let bookId = file.bookId else { throw LibraryError.fileNotFound(id) }
             let place = places[bookId] ?? chosen.count
@@ -177,16 +181,24 @@ extension LibraryService {
                 chosen.append((bookId, []))
             }
             let url = store.url(for: file)
-            chosen[place].files.append((id, QuickFileStamp(of: url)?.size ?? 0))
-            intent.files.append(.init(path: recordPath(url), undoFile: Self.mendUndoName(id)))
+            let stamp = QuickFileStamp(of: url)
+            chosen[place].files.append((id, stamp?.size ?? 0))
+            let path = recordPath(url)
+            if isInsideLibrary(path) {
+                intent.files.append(
+                    .init(path: path, undoFile: Self.mendUndoName(id), size: stamp?.size, modified: stamp?.modified))
+            } else {
+                outside.insert(id)
+            }
         }
-        guard !intent.files.isEmpty else { return report }
+        guard !chosen.isEmpty else { return report }
+        intent.folders = mendFolders(of: intent.files)
         let total = Double(max(1, chosen.reduce(0) { $0 + $1.files.reduce(0) { $0 + $1.size } }))
         var before = 0.0
 
         var works: [MendingBook] = []
         do {
-            try writeMendIntent(intent)
+            if !intent.files.isEmpty { try writeMendIntent(intent) }
             try reachedInMend(.recorded)
             books: for (bookId, files) in chosen {
                 guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
@@ -208,9 +220,13 @@ extension LibraryService {
                     if report.stopped { break books }
                     guard let index = indices[file.id] else { throw LibraryError.fileNotFound(file.id) }
                     let share = Double(file.size) / total
-                    try mend(
-                        index, of: &works[works.count - 1], kinds: kinds, token: token, report: &report,
-                        progress: { progress(min(1, before + $0 * share)) }, isCancelled: isCancelled)
+                    if outside.contains(file.id) {
+                        report.refused.append((file.id, MendReason.keptOutside))
+                    } else {
+                        try mend(
+                            index, of: &works[works.count - 1], kinds: kinds, token: token, report: &report,
+                            progress: { progress(min(1, before + $0 * share)) }, isCancelled: isCancelled)
+                    }
                     guard !report.stopped else { break books }
                     try reachedInMend(.mended(works.reduce(0) { $0 + $1.states.count }))
                     before += share
@@ -225,7 +241,7 @@ extension LibraryService {
 
         works.removeAll { $0.states.isEmpty }
         guard !works.isEmpty else {
-            removeUndoData(token: token)
+            removeMendData(token: token)
             return report
         }
         for index in works.indices { settlePartsAfterMend(of: &works[index]) }
@@ -263,6 +279,7 @@ extension LibraryService {
         var wanted = kinds
         var made: (outcome: MendOutcome, rewrite: FileRewrite?)?
         var attempts = 0
+        var hadChanged = false
         while made == nil {
             var heard: (listen: FileListen, result: ListenResult)?
             if wanted.contains(.silence) {
@@ -283,12 +300,15 @@ extension LibraryService {
                 let noted = try FileRewrite.noting(url) { () -> MendOutcome? in
                     // The damaged pieces are places in the file listened to, and in no other.
                     if let heard, !heard.listen.describes(fileAt: url) { return nil }
+                    if let print = row.contentPrint, !print.isEmpty, let now = try ContentPrint.ofAudio(url) {
+                        hadChanged = now != print
+                    }
                     return try audioMender(url, only, heard?.result, undoFile)
                 }
                 made = noted.value.map { ($0, noted.rewrite) }
             } catch SafeUpdateError.swapUncertain(let place, let reason) {
                 // The mended file is whole, but under another name, and nothing is at its own.
-                work.noteChanged(index, at: url, undoFile: undoName)
+                work.noteChanged(index, at: url, undoFile: undoName, hadChanged: hadChanged)
                 throw SafeUpdateError.swapUncertain(place, reason: reason)
             }
             attempts += 1
@@ -306,11 +326,11 @@ extension LibraryService {
         let mended = Set(made.outcome.mended.compactMap { AudioMendKind($0) })
         // Noted before anything else is asked of the file: whatever fails from here on,
         // it is known to be mended.
-        work.noteChanged(index, at: url, undoFile: undoName)
+        work.noteChanged(index, at: url, undoFile: undoName, hadChanged: hadChanged)
         report.mended.append((id, AudioMendKind.allCases.filter(mended.contains)))
         if mended.contains(.length) { work.lengthWasSet = true }
         guard let rewrite = made.rewrite else { throw CocoaError(.fileReadUnknown) }
-        try noteMended(index, of: &work, silenced: mended.contains(.silence), rewrite: rewrite)
+        try noteMended(index, of: &work, silenced: mended.contains(.silence), hadChanged: hadChanged, rewrite: rewrite)
     }
 
     /// What a mend with silence of one file rests on: the listen that is kept, where it
@@ -350,18 +370,22 @@ extension LibraryService {
     /// Brings a mended file's row up to date: its print, and what is still wrong with it, by
     /// asking the quick check again. Any mend can give a file another print: that of the
     /// chapters adds their titles as it adds sound.
-    private func noteMended(_ index: Int, of work: inout MendingBook, silenced: Bool, rewrite: FileRewrite) throws {
+    private func noteMended(
+        _ index: Int, of work: inout MendingBook, silenced: Bool, hadChanged: Bool, rewrite: FileRewrite
+    ) throws {
         var row = work.rows[index]
         let url = store.url(for: row)
         let known = row.checked
-        if let old = row.contentPrint, !old.isEmpty, let print = try ContentPrint.ofAudio(url), print != old {
+        if !hadChanged, let old = row.contentPrint, !old.isEmpty, let print = try ContentPrint.ofAudio(url), print != old {
             row.replacePrint(with: print)
         }
         let alone = work.rows.filter { $0.role == .audio }.count == 1
         var checked = FileChecked(
             size: rewrite.after.size, modified: rewrite.after.modified,
-            // Its print is of the file as it is, so there is none to compare it with.
-            findings: try checkAudio(url, alone, nil, metadataIO), audioChecks: FileChecked.currentAudioChecks)
+            // Its print is of the file as it is, so there is none to compare it with; but for
+            // one that had changed before, whose print is still the one it came with.
+            findings: try checkAudio(url, alone, hadChanged ? row.contentPrint : nil, metadataIO),
+            audioChecks: FileChecked.currentAudioChecks)
         // What comparing the book's files found stays until they are compared again.
         checked.setParts(known?.findings.filter { $0.fault.isFoundAcrossParts } ?? [], key: known?.partsKey)
         checked.listen = known?.listen.map { $0.afterMend(silenced: silenced, rewrite) }
@@ -437,7 +461,7 @@ extension LibraryService {
             left.append(work)
         }
         guard !left.isEmpty else {
-            removeUndoData(token: token)
+            removeMendData(token: token)
             throw error
         }
         if case SafeUpdateError.swapUncertain(let place, _) = error {
@@ -494,7 +518,7 @@ extension LibraryService {
     /// a file in the operation's own undo folder is read, whatever the snapshot says.
     /// - Throws: When it could not be read now.
     private func mendRecord(_ name: String, token: String) throws -> UndoRecord? {
-        guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { return nil }
+        guard Self.isUndoFileName(name) else { return nil }
         let url = undoFolder(token).appendingPathComponent(name)
         var info = stat()
         guard lstat(url.path, &info) == 0 else {
@@ -506,6 +530,12 @@ extension LibraryService {
         guard info.st_mode & S_IFMT == S_IFREG else { return nil }
         let data = try Data(contentsOf: url)
         return try? JSONDecoder().decode(UndoRecord.self, from: data)
+    }
+
+    /// Whether a name can be that of a file in an operation's own undo folder, and not lead
+    /// out of it.
+    static func isUndoFileName(_ name: String) -> Bool {
+        !name.isEmpty && !name.contains("/") && name != "." && name != ".."
     }
 
     /// Whether nothing is at a path though its place can be read: the library's folder is

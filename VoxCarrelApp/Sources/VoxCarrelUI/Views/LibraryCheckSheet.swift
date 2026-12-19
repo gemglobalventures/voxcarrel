@@ -72,6 +72,14 @@ struct LibraryCheckSheet: View {
                 }
             }
 
+            if let copies = summary.mendCopies {
+                CheckSection(section: copies, symbol: "doc.on.doc", id: "mendCopies") { line in
+                    reveal(line, id: "mendCopies")
+                } action: {
+                    EmptyView()
+                }
+            }
+
             if let setAside = summary.setAside {
                 CheckSection(section: setAside, symbol: "folder.badge.questionmark", id: "setAside", wrapsLines: true) { line in
                     reveal(line, id: "setAside")

@@ -85,6 +85,50 @@ import VoxCarrelFixtures
         #expect(try Data(contentsOf: file) != before)
     }
 
+    private func summary(_ change: (inout ReconcileReport) -> Void) throws -> LibraryCheckSummary {
+        let h = try Harness(root: try makeTempDir())
+        var report = ReconcileReport()
+        change(&report)
+        h.model.libraryCheck = report
+        return try #require(h.model.libraryCheckSummary)
+    }
+
+    @Test func filesPutBackBesideOneThatWasNotAreTheOthers() throws {
+        let others = "Mending audio files was interrupted. The other files have been put back as they were."
+        let blocked = try summary {
+            $0.recoveredMend = true
+            $0.mendProblem = "It could not be put back"
+        }
+        #expect(blocked.recoveredLayout == others && blocked.layoutProblem != nil)
+        let left = try summary {
+            $0.recoveredMend = true
+            $0.mendFilesLeft = [URL(fileURLWithPath: "/a/b.m4b")]
+        }
+        #expect(left.recoveredLayout?.hasPrefix(others + " These files") == true)
+    }
+
+    @Test func aWorkingCopyOfAMendIsNotAHalfMovedFile() throws {
+        let copies = ["1", "2"].map { URL(fileURLWithPath: "/a/.bookmend-\($0).m4b") }
+        let one = try summary { $0.mendCopies = [copies[0]] }
+        #expect(one.stranded == nil)
+        let section = try #require(one.mendCopies)
+        #expect(section.heading == "1 hidden copy was left by a mend")
+        #expect(!section.detail.contains("move was") && section.detail.contains("you can move it to the Trash"))
+        #expect(section.detail.contains("give it that file's name") && section.lines.first?.url == copies[0])
+        #expect(try summary { $0.mendCopies = copies }.mendCopies?.heading == "2 hidden copies were left by mends")
+    }
+
+    @Test func aNoteOfAFileThatWasSavedIsNotAFailure() {
+        func text(_ problems: [FileProblem]) -> ResultSummary {
+            UserMessage.summary(
+                of: [.saved(bookId: 1, refiled: false, appOnlyFields: [], fileProblems: problems)], titles: [1: "Dune"])
+        }
+        let note = FileProblem(file: "a.m4b", reason: MendReason.mendNotUndoable, isNote: true)
+        #expect(text([note]).headline == "1 book saved" && text([note]).problems.count == 1 && !text([note]).isClean)
+        let both = text([note, FileProblem(file: "b.m4b", reason: "locked")])
+        #expect(both.headline == "1 book saved, 1 file could not be updated" && both.problems.count == 2)
+    }
+
     @Test func theNewRefusalsAreSaidInPlainWords() {
         #expect(UserMessage.text(for: LibraryError.mendInterrupted)
             == "Mending audio files was interrupted and has not been put right yet, so nothing else can be changed "
