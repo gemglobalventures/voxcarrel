@@ -230,7 +230,7 @@ Code contributions require signing the [Contributor Licence Agreement](https://g
 
 ## Acknowledgements
 
-Built with [TagLib](https://taglib.org) (via [CXXTagLib](https://github.com/sbooth/CXXTagLib), LGPL 2.1 / MPL 1.1), [GRDB.swift](https://github.com/groue/GRDB.swift) (MIT), and [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) (MIT). Full notices are under **Help ▸ Acknowledgements**.
+Built with [TagLib](https://taglib.org) (via [CXXTagLib](https://github.com/sbooth/CXXTagLib), LGPL 2.1 / MPL 1.1), [GRDB.swift](https://github.com/groue/GRDB.swift) (MIT), [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) (MIT), and [BookMend](https://github.com/gvdb-dev/bookmend) (Apache 2.0). Full notices are under **Help ▸ Acknowledgements**.
 
 Indebted to [calibre](https://calibre-ebook.com) by Kovid Goyal—VoxCarrel contains none of calibre's code, but reads calibre libraries, writes `metadata.opf`, and delegates optional format conversion to calibre when installed.
 

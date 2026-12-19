@@ -46,6 +46,19 @@ SOFTWARE.
 
 ==============================================================================
 
+BookMend, by gvdb: finding and mending damaged audiobook files.
+https://github.com/gvdb-dev/bookmend
+
+BookMend
+Copyright 2026 gvdb
+
+Licensed under the Apache License, Version 2.0. You may obtain a copy of the
+licence at https://www.apache.org/licenses/LICENSE-2.0
+
+The BookMend name and icon are not covered by the Apache 2.0 licence.
+
+==============================================================================
+
 TagLib, by Scott Wheeler and its contributors: reading and writing the tags of
 audio files. It is used here under the Mozilla Public License 1.1, unchanged, as
 packaged for Swift by Stephen F. Booth (CXXTagLib). Its source code is available at

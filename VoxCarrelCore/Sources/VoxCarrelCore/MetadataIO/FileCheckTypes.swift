@@ -18,6 +18,24 @@ public enum FileFault: String, Codable, Sendable, CaseIterable {
     case tooSmall
     /// A book in one file, with no chapters to move about in it by.
     case noChapters
+    /// Stretches of the sound are damaged: a player freezes or skips there.
+    case soundDamaged
+    /// The parts of the book are not all the same format.
+    case mixedFormats
+    /// The index is stored at the end of the file, so players are slow to open it.
+    case indexAtEnd
+    /// The length the file states does not match the sound.
+    case wrongLength
+    /// The file's chapter lists disagree with each other.
+    case chaptersDisagree
+    /// The chapters are broken: a player shows none, or the wrong ones.
+    case chaptersBroken
+    /// A part of a book in several files is not there.
+    case partMissing
+    /// A part of a book in several files is there twice.
+    case partDuplicated
+    /// The parts are in the wrong order.
+    case partsOrder
 
     // EPUB.
     /// The archive, or something in it, is damaged, or the book's own list of what it
@@ -46,7 +64,33 @@ public enum FileFault: String, Codable, Sendable, CaseIterable {
     case fixedLayout
 
     /// True for what is said of a file without calling it faulty.
-    public var isOnlyNoted: Bool { self == .protected || self == .fixedLayout }
+    public var isOnlyNoted: Bool { self == .protected || self == .fixedLayout || self == .indexAtEnd }
+
+    /// True for a fault of how the file is put together, which a mend can put right
+    /// without touching the sound.
+    public var isAudioStructure: Bool {
+        switch self {
+        case .indexAtEnd, .wrongLength, .chaptersDisagree, .chaptersBroken: true
+        default: false
+        }
+    }
+
+    /// True for a fault of how a book's files fit together as parts.
+    public var isPartsFault: Bool {
+        switch self {
+        case .partMissing, .partDuplicated, .partsOrder: true
+        default: false
+        }
+    }
+
+    /// True for a fault of audio that BookMend can mend. A missing part cannot be.
+    public var isMendable: Bool {
+        switch self {
+        case .soundDamaged, .mixedFormats, .indexAtEnd, .wrongLength, .chaptersDisagree, .chaptersBroken,
+             .partDuplicated, .partsOrder: true
+        default: false
+        }
+    }
 
     /// True for a fault that means the file may not open or play at all.
     public var isGrave: Bool {
@@ -74,15 +118,37 @@ public enum FileFault: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// A stretch of a book's sound, in seconds from its start.
+public struct FileSpan: Codable, Equatable, Sendable {
+    public var start: Double
+    public var end: Double
+
+    public init(start: Double, end: Double) {
+        self.start = start
+        self.end = end
+    }
+}
+
 /// A fault found in a file, and what was seen: the names of the files concerned, or
 /// the detail that is missing. Plain words, shown as they are.
 public struct FileFinding: Codable, Equatable, Sendable {
     public var fault: FileFault
     public var detail: String?
+    /// Where the sound is damaged; nil for a fault that has no times.
+    public var spans: [FileSpan]?
+    /// For damaged sound: whether so much is lost that another copy is better. Nil otherwise.
+    public var worthReplacing: Bool?
 
     public init(_ fault: FileFault, _ detail: String? = nil) {
         self.fault = fault
         self.detail = detail
+    }
+
+    public init(fault: FileFault, detail: String? = nil, spans: [FileSpan]? = nil, worthReplacing: Bool? = nil) {
+        self.fault = fault
+        self.detail = detail
+        self.spans = spans
+        self.worthReplacing = worthReplacing
     }
 
     /// A fault this code does not know (written by a later version) is not read at all.
@@ -90,6 +156,9 @@ public struct FileFinding: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         fault = try c.decode(FileFault.self, forKey: .fault)
         detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        // A field that is missing or unreadable is nil, never a reason to drop the finding.
+        spans = try? c.decodeIfPresent([FileSpan].self, forKey: .spans)
+        worthReplacing = try? c.decodeIfPresent(Bool.self, forKey: .worthReplacing)
     }
 }
 
@@ -101,17 +170,24 @@ public struct FileChecked: Codable, Equatable, Sendable {
     /// When the file was last modified, in seconds since the reference date.
     public var modified: Double
     public var findings: [FileFinding]
+    /// Which audio checks made this stamp; nil for every stamp made before they were counted.
+    public var audioChecks: Int?
 
-    public init(size: Int64, modified: Double, findings: [FileFinding]) {
+    /// The audio checks as they are now. Raised when a check is added, so that a stamp
+    /// made without it is read again.
+    public static let currentAudioChecks = 1
+
+    public init(size: Int64, modified: Double, findings: [FileFinding], audioChecks: Int? = nil) {
         self.size = size
         self.modified = modified
         self.findings = findings
+        self.audioChecks = audioChecks
     }
 
     /// For the file at `url` as it is now; nil when it cannot be looked at.
-    public init?(fileAt url: URL, findings: [FileFinding]) {
+    public init?(fileAt url: URL, findings: [FileFinding], audioChecks: Int? = nil) {
         guard let stamp = QuickFileStamp(of: url) else { return nil }
-        self.init(size: stamp.size, modified: stamp.modified, findings: findings)
+        self.init(size: stamp.size, modified: stamp.modified, findings: findings, audioChecks: audioChecks)
     }
 
     /// Findings a later version wrote and this one cannot read are left out, never
@@ -126,6 +202,7 @@ public struct FileChecked: Codable, Equatable, Sendable {
             if let finding = try? list.decode(FileFinding.self) { read.append(finding) } else { _ = try? list.decode(Skipped.self) }
         }
         findings = read
+        audioChecks = try c.decodeIfPresent(Int.self, forKey: .audioChecks)
     }
 
     private struct Skipped: Decodable {}
