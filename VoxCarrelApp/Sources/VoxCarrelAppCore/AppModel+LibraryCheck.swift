@@ -114,6 +114,7 @@ extension AppModel {
                 // A merge of books that was interrupted: put right, or not.
                 || report.recoveredMerge || report.mergeProblem != nil
                 || report.recoveredMend || report.mendProblem != nil || !report.mendFilesLeft.isEmpty
+                || report.mendCopiesTrashed > 0
             var titles: [String] = []
             if !report.booksWithMissingFiles.isEmpty {
                 // Q10: named now, so that the check can list them whatever the window shows later.
@@ -245,7 +246,7 @@ extension AppModel {
             summary.recoveredLayout = [summary.recoveredLayout, Self.recoveredMergeText].compactMap { $0 }
                 .joined(separator: " ")
         }
-        if check.recoveredMend || !check.mendFilesLeft.isEmpty {
+        if check.recoveredMend || !check.mendFilesLeft.isEmpty || check.mendCopiesTrashed > 0 {
             summary.intro = LibraryCheckSummary.noFileChanged
             let allPutBack = check.mendProblem == nil && check.mendFilesLeft.isEmpty
             let putBack = allPutBack ? Self.recoveredMendText : Self.recoveredOtherMendText
@@ -255,6 +256,13 @@ extension AppModel {
                     "These files were being mended when VoxCarrel stopped, and could not be put back as they were, "
                         + "so they have been left as they are: "
                         + check.mendFilesLeft.map(placeInLibrary).joined(separator: ", ") + ".")
+            }
+            if check.mendCopiesTrashed > 0 {
+                if !check.recoveredMend, check.mendFilesLeft.isEmpty { texts.append("Mending audio files was interrupted.") }
+                texts.append(
+                    check.mendCopiesTrashed == 1
+                        ? "1 hidden copy left by the mend was moved to the Trash."
+                        : "\(check.mendCopiesTrashed) hidden copies left by the mend were moved to the Trash.")
             }
             summary.recoveredLayout = texts.joined(separator: " ")
         }
@@ -327,7 +335,7 @@ extension AppModel {
                 + " marked with a warning, and the inspector says what is wrong and whether it can be repaired."
         }
 
-        if check.recoveredMend { summary.intro = LibraryCheckSummary.filesPutBack }
+        if check.recoveredMend || check.mendCopiesTrashed > 0 { summary.intro = LibraryCheckSummary.filesPutBack }
         let isEmpty = summary.missing == nil && summary.untracked == nil && summary.stranded == nil
             && summary.mendCopies == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
             && summary.recoveredLayout == nil && summary.layoutProblem == nil && summary.setAside == nil

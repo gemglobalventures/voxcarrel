@@ -24,6 +24,9 @@ struct MendIntent: Codable, Equatable {
         var path: String
         /// The working copies of BookMend's that were in it already: not this mend's.
         var copies: [String]
+        /// The audio files that were in it, but for hidden ones. Without them nothing is
+        /// cleared away there.
+        var audio: [String]?
     }
 
     var version = MendIntent.currentVersion
@@ -48,8 +51,12 @@ public struct MendRecovery: Equatable, Sendable {
     /// nothing to put right. While this is set the record of the mend is kept, and
     /// operations are refused.
     public var problem: String?
-    /// How many working copies of the interrupted mend were cleared away.
+    /// How many working copies of the interrupted mend were deleted, for want of a Trash.
     public var removedCopies = 0
+    /// How many were moved to the Trash.
+    public var copiesTrashed = 0
+    /// Those that were left, as one may be the only copy of a file.
+    public var copiesLeft: [URL] = []
 
     public init(filesPutBack: Bool = false, filesLeft: [URL] = [], unresolved: [URL] = [], problem: String? = nil) {
         self.filesPutBack = filesPutBack
@@ -136,6 +143,41 @@ extension LibraryService {
         }
     }
 
+    /// Notes that the mend comes to a file now, and has that on the disk before this returns.
+    /// One line for each file, beside the record and removed with it.
+    func noteMendBegun(_ undoFile: String, token: String) throws {
+        let folder = undoFolder(token)
+        let line = Array((undoFile + "\n").utf8)
+        let descriptor = open(mendBegunURL(token).path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(descriptor) }
+        guard write(descriptor, line, line.count) == line.count,
+              fcntl(descriptor, F_FULLFSYNC) == 0 || fsync(descriptor) == 0
+        else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        // And the folder's own entry for it.
+        let above = open(folder.path, O_RDONLY)
+        if above >= 0 {
+            _ = fsync(above)
+            close(above)
+        }
+    }
+
+    private func mendBegunURL(_ token: String) -> URL {
+        undoFolder(token).appendingPathComponent(MendIntent.fileName + ".begun")
+    }
+
+    /// The undo files of those the mend came to; nil when that cannot be read.
+    private func begunMends(_ token: String) -> Set<String>? {
+        do {
+            let text = String(decoding: try Data(contentsOf: mendBegunURL(token)), as: UTF8.self)
+            return Set(text.split(separator: "\n").map(String.init))
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        } catch {
+            return nil
+        }
+    }
+
     func removeMendIntent(token: String) {
         removeIntent(named: MendIntent.fileName, in: undoFolder(token))
     }
@@ -148,11 +190,16 @@ extension LibraryService {
         removeUndoData(token: token)
     }
 
-    /// The folders of `files`, each looked at once, with the working copies in them now.
+    /// The folders of `files`, each looked at once, with the working copies and the audio
+    /// files in them now.
     func mendFolders(of files: [MendIntent.File]) -> [MendIntent.Folder] {
         Set(files.map { Self.folderPath($0.path) }).sorted().compactMap { path in
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: recordURL(path).path) else { return nil }
-            return .init(path: path, copies: names.filter(Self.isBookMendCopy))
+            return .init(
+                path: path, copies: names.filter(Self.isBookMendCopy),
+                audio: names.filter {
+                    !$0.hasPrefix(".") && FileFormat(url: URL(fileURLWithPath: $0))?.defaultRole == .audio
+                })
         }
     }
 
@@ -193,8 +240,8 @@ extension LibraryService {
     /// and named in `filesLeft`. So is one the record places outside the library, which no
     /// mend touches: it is not looked at.
     ///
-    /// The working copies the mend left go too, but only from beside files that are all at
-    /// their names and whole (`removeCopies`).
+    /// Once every file is dealt with the working copies the mend left go too, but only where
+    /// none of them can be the only copy of a file (`clearCopies`).
     ///
     /// If a file cannot be reached, or not be changed, now, the others are put back, the
     /// record is kept, and `unresolved` and `problem` say what is wrong: the next call
@@ -225,21 +272,24 @@ extension LibraryService {
                 continue
             }
             var waiting = false
-            var whole: [MendIntent.File] = []
+            var inside: [MendIntent.File] = [], whole: [MendIntent.File] = []
+            let begun = begunMends(token)
             for file in intent.files {
                 let url = recordURL(file.path)
                 guard isInsideLibrary(file.path) else {
                     recovery.filesLeft.append(url)
                     continue
                 }
+                inside.append(file)
                 var info = stat()
                 if Self.isUndoFileName(file.undoFile),
                    lstat(undoFolder(token).appendingPathComponent(file.undoFile).path, &info) != 0, errno == ENOENT {
                     // With nothing written to undo it, the file was never touched; but
-                    // what was written can have gone.
+                    // what was written can have gone. One the mend never came to was
+                    // changed by something else.
                     if isNoted(file, at: url) {
                         whole.append(file)
-                    } else if file.size != nil, QuickFileStamp(of: url) != nil {
+                    } else if file.size != nil, begun?.contains(file.undoFile) ?? true, QuickFileStamp(of: url) != nil {
                         recovery.filesLeft.append(url)
                     }
                     continue
@@ -264,8 +314,8 @@ extension LibraryService {
                 recovery.unresolved.append(url)
                 waiting = true
             }
-            recovery.removedCopies += removeCopies(of: intent, whole: whole)
             guard !waiting else { continue }
+            clearCopies(of: intent, inside: inside, whole: whole, into: &recovery)
             // The record first, as in `removeMendData`.
             try settleMend(token: token)
             removeUndoData(token: token)
@@ -282,34 +332,97 @@ extension LibraryService {
         return QuickFileStamp(of: url)?.isSame(size: size, modified: modified) ?? false
     }
 
-    /// Clears away the working copies an interrupted mend made, and says how many went.
+    /// Clears away the working copies an interrupted mend made: to the Trash, or for good
+    /// where the volume has none. `inside`: the files of the record that are in the library.
     ///
-    /// A copy does not say which file it was made from, and it can be that file's only
-    /// copy. So those of one type in one folder go only where every file of that type the
-    /// mend was to touch there is in `whole`: then each holds nothing that is not beside
-    /// it. One that was there before the mend is not this mend's, and stays. The record has
-    /// their names, as a copy can bear the dates of the file it was made from.
-    private func removeCopies(of intent: MendIntent, whole: [MendIntent.File]) -> Int {
-        struct Place: Hashable { var folder: String; var type: String }
-        func place(_ file: MendIntent.File) -> Place {
-            Place(folder: Self.folderPath(file.path), type: (file.path as NSString).pathExtension.lowercased())
+    /// A copy does not say which file it was made from, and it can be that file's only copy:
+    /// BookMend leaves one when it could not give a file its name, and may have been at work
+    /// on other files of the folder since. So those of one type in one folder go only where
+    /// every file of that type the mend was to touch there is in `whole`, and every other
+    /// one that was there when the mend began, or that the catalogue has there, still is.
+    /// The rest are left, and named in `copiesLeft`. One that was there before the mend is
+    /// not this mend's. The record has their names, as a copy can bear the dates of the file
+    /// it was made from.
+    private func clearCopies(
+        of intent: MendIntent, inside: [MendIntent.File], whole: [MendIntent.File], into recovery: inout MendRecovery
+    ) {
+        func type(_ name: String) -> String {
+            let named = name.hasSuffix(".rebuild") ? (name as NSString).deletingPathExtension : name
+            return (named as NSString).pathExtension.lowercased()
         }
-        let paths = Set(whole.map(\.path))
-        let places = Set(whole.map(place)).subtracting(intent.files.filter { !paths.contains($0.path) }.map(place))
-        let types = Dictionary(grouping: places, by: \.folder).mapValues { Set($0.map(\.type)) }
-        var removed = 0
+        let wholePaths = Set(whole.map(\.path))
+        let files = Dictionary(grouping: inside) { Self.folderPath($0.path) }
+        // Read once, and only when there is a copy to clear.
+        var catalogued: [String: [URL]]??
+        let root = Self.comparablePath(layout.root).precomposedStringWithCanonicalMapping
         for folder in intent.folders ?? [] {
-            guard let types = types[folder.path] else { continue }
+            guard let here = files[folder.path] else { continue }
             let url = recordURL(folder.path), before = Set(folder.copies)
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
-            where Self.isBookMendCopy(name) && !before.contains(name) {
-                let named = name.hasSuffix(".rebuild") ? (name as NSString).deletingPathExtension : name
-                guard types.contains((named as NSString).pathExtension.lowercased()) else { continue }
-                // `unlink` removes no folder.
-                if unlink(url.appendingPathComponent(name).path) == 0 { removed += 1 }
+            let types = Set(here.map { type($0.path) })
+            let copies = ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted().filter {
+                Self.isBookMendCopy($0) && !before.contains($0)
+                    && types.contains(type($0))
+            }
+            guard !copies.isEmpty else { continue }
+            let known = catalogued ?? (try? cataloguedAudio(root: root))
+            catalogued = .some(known)
+            var kept = Set(here.filter { !wholePaths.contains($0.path) }.map { type($0.path) })
+            if let audio = folder.audio, let known {
+                let others = audio.map(url.appendingPathComponent) + (known[Self.folderKey(folder.path, in: root)] ?? [])
+                kept.formUnion(others.filter { !Self.isFile(at: $0) }.map { type($0.lastPathComponent) })
+            } else {
+                kept = types
+            }
+            for name in copies {
+                let copy = url.appendingPathComponent(name)
+                guard !kept.contains(type(name)), Self.isFile(at: copy) else {
+                    recovery.copiesLeft.append(copy)
+                    continue
+                }
+                do {
+                    try trashItem(copy)
+                    recovery.copiesTrashed += 1
+                } catch CocoaError.featureUnsupported {
+                    // The volume has no Trash.
+                    if unlink(copy.path) == 0 { recovery.removedCopies += 1 } else { recovery.copiesLeft.append(copy) }
+                } catch {
+                    recovery.copiesLeft.append(copy)
+                }
             }
         }
-        return removed
+    }
+
+    /// Whether a file, and not a link or a folder, is at a place.
+    private static func isFile(at url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+    }
+
+    /// The audio files the catalogue has, of every book, by the folder they are in.
+    private func cataloguedAudio(root: String) throws -> [String: [URL]] {
+        var found: [String: [URL]] = [:]
+        var outside: [String: String] = [:]
+        for path in try store.audioFilePaths() {
+            let folder = Self.folderPath(path)
+            var key = Self.folderKey(folder, in: root)
+            if path.hasPrefix("/") {
+                // A file recorded by its whole path may be in the library all the same. One on
+                // a drive that does not answer is not.
+                if outside[folder] == nil {
+                    let place = URL(fileURLWithPath: folder)
+                    outside[folder] = DriveProbe.shared.answers(place) ? Self.comparablePath(place) : folder
+                }
+                key = (outside[folder] ?? folder).precomposedStringWithCanonicalMapping
+            }
+            found[key, default: []].append(recordURL(path))
+        }
+        return found
+    }
+
+    /// A folder of the library as one string, however its name is spelt.
+    private static func folderKey(_ path: String, in root: String) -> String {
+        let place = path.lowercased().precomposedStringWithCanonicalMapping
+        return path.isEmpty ? root : root + "/" + place
     }
 
     private static func mendNotPutBack(_ url: URL, _ reason: String) -> String {

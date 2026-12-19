@@ -167,6 +167,7 @@ public enum DiagnosticsText {
             "Book files no book uses: \(report.untrackedFiles.count)\(kinds(report.untrackedFiles))",
             "Working copies cleared away: \(report.removedWorkingCopies)",
             "Files left under a temporary name: \(report.strandedFiles.count)",
+            "Hidden copies of mends moved to the Trash: \(report.mendCopiesTrashed)",
             "Hidden copies left by mends: \(report.mendCopies.count)",
             "Folders left set aside: \(report.strandedFolders.count)",
             "Lengths corrected: \(report.correctedLengths)",

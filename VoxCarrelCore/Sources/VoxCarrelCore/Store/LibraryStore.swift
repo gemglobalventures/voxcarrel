@@ -1277,6 +1277,13 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// The path of every audio file of every book, hidden ones too, whatever `BookScope` says.
+    public func audioFilePaths() throws -> [String] {
+        try dbQueue.read { db in
+            try String.fetchAll(db, sql: "SELECT path FROM bookFile WHERE role = ?", arguments: [FileRole.audio.rawValue])
+        }
+    }
+
     /// One file row by its id. Ids are replaced whenever a book's file list is rewritten,
     /// so fetch them afresh after each operation.
     public func file(id: Int64) throws -> BookFile? {

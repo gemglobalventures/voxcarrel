@@ -280,6 +280,7 @@ extension LibraryService {
         var made: (outcome: MendOutcome, rewrite: FileRewrite?)?
         var attempts = 0
         var hadChanged = false
+        var isBegun = false
         while made == nil {
             var heard: (listen: FileListen, result: ListenResult)?
             if wanted.contains(.silence) {
@@ -296,6 +297,10 @@ extension LibraryService {
             }
             guard !wanted.isEmpty else { return }
             let only = Set(wanted.map(\.mend))
+            if !isBegun {
+                try noteMendBegun(undoName, token: token)
+                isBegun = true
+            }
             do {
                 let noted = try FileRewrite.noting(url) { () -> MendOutcome? in
                     // The damaged pieces are places in the file listened to, and in no other.

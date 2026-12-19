@@ -209,6 +209,9 @@ public struct ReconcileReport: Equatable, Sendable {
     /// Hidden working copies left by a mend of an audio file, that may hold what no file
     /// beside them does. Never deleted.
     public var mendCopies: [URL] = []
+    /// How many working copies of an interrupted mend were moved to the Trash. Those on a
+    /// volume that has none were deleted, and are among `removedWorkingCopies`.
+    public var mendCopiesTrashed = 0
     /// Book folders left set aside by a change of folder layout that was interrupted.
     /// Never deleted, and no book in the catalogue points at them.
     public var strandedFolders: [StrandedFolder] = []

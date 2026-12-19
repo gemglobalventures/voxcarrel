@@ -424,6 +424,8 @@ extension LibraryService {
         report.mendProblem = mend.problem
         report.mendFilesOutOfReach = mend.unresolved
         report.removedWorkingCopies = mend.removedCopies
+        report.mendCopiesTrashed = mend.copiesTrashed
+        report.mendCopies = mend.copiesLeft
         if mend.problem != nil { return report }
 
         // R1, R2
@@ -504,6 +506,8 @@ extension LibraryService {
             return report
         }
         let keptRoot = layout.root.standardizedFileURL.path
+        // Their names are theirs alone.
+        let toldCopies = Set(report.mendCopies.map(\.lastPathComponent))
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -536,7 +540,8 @@ extension LibraryService {
                     guard isLeftBehind(url) else { continue }
                     if isHeldBeside(url), (try? fm.removeItem(at: url)) != nil {
                         report.removedWorkingCopies += 1
-                    } else {
+                        report.mendCopies.removeAll { $0.lastPathComponent == name }
+                    } else if !toldCopies.contains(name) {
                         report.mendCopies.append(url)
                     }
                 } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
@@ -781,7 +786,7 @@ extension LibraryService {
     /// one an undo writes beside that. The bookmend command and BookMend for Mac make them
     /// too, and may be at work on the same files: one is cleared only once `isLeftBehind`,
     /// and only where nothing is lost with it (`isHeldBeside`). One of a mend of
-    /// VoxCarrel's that was cut short goes as that is put right (`removeCopies`).
+    /// VoxCarrel's that was cut short goes as that is put right (`clearCopies`).
     static func isBookMendCopy(_ name: String) -> Bool {
         name.range(of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+(\\.rebuild)?$", options: .regularExpression) != nil
     }

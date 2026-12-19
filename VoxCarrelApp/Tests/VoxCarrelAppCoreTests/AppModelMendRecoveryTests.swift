@@ -118,6 +118,25 @@ import VoxCarrelFixtures
         #expect(try summary { $0.mendCopies = copies }.mendCopies?.heading == "2 hidden copies were left by mends")
     }
 
+    @Test func copiesMovedToTheTrashAreSaidToBeThere() throws {
+        let one = try summary {
+            $0.recoveredMend = true
+            $0.mendCopiesTrashed = 1
+        }
+        #expect(one.recoveredLayout == "Mending audio files was interrupted. The files have been put back as they were. "
+            + "1 hidden copy left by the mend was moved to the Trash.")
+        let only = try summary { $0.mendCopiesTrashed = 2 }
+        #expect(only.recoveredLayout == "Mending audio files was interrupted. "
+            + "2 hidden copies left by the mend were moved to the Trash.")
+        #expect(only.intro == "VoxCarrel looked over the library folder as it opened.")
+        // Deleted where there is no Trash: not said to be in it.
+        let deleted = try summary {
+            $0.recoveredMend = true
+            $0.removedWorkingCopies = 1
+        }
+        #expect(deleted.recoveredLayout?.contains("Trash") == false)
+    }
+
     @Test func aNoteOfAFileThatWasSavedIsNotAFailure() {
         func text(_ problems: [FileProblem]) -> ResultSummary {
             UserMessage.summary(

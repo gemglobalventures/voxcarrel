@@ -580,7 +580,18 @@ import VoxCarrelFixtures
 
     struct Stopped: Error {}
 
-    func reopened(_ f: F) throws -> LibraryService { LibraryService(store: try LibraryStore(libraryRoot: f.root)) }
+    func reopened(_ f: F) throws -> LibraryService {
+        LibraryService(store: try LibraryStore(libraryRoot: f.root)) {
+            try FileManager.default.createDirectory(at: trash(f), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: $0, to: trash(f).appendingPathComponent($0.lastPathComponent))
+        }
+    }
+
+    /// Stands in for the Trash.
+    func trash(_ f: F) -> URL { f.base.appendingPathComponent("Trash", isDirectory: true) }
+    func trashed(_ f: F) -> Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: trash(f).path)) ?? [])
+    }
 
     /// Three heard books whose mend stops dead at a stage, and their files with their hashes
     /// before. `beforeSwap`: the engine stops in the first file with its record written and
@@ -698,7 +709,8 @@ import VoxCarrelFixtures
     }
 
     /// What the engine was making when the app stopped is cleared away with the rest.
-    @Test(arguments: [0, 1]) func AM66h_theWorkingCopyOfAMendCutShortIsCleared(mended: Int) throws {
+    @Test(arguments: [0, 1], ["trash", "no trash", "trash fails"])
+    func AM66h_theWorkingCopyOfAMendCutShortIsCleared(mended: Int, how: String) throws {
         let f = try F()
         let id = try heardBook(f)
         let file = try url(f, id), before = try sha(file)
@@ -714,11 +726,16 @@ import VoxCarrelFixtures
         }
         #expect(throws: Stopped.self) { try mend(f, [id], [.silence]) }
         let next = try reopened(f)
+        if how == "no trash" { next.trashItem = { _ in throw CocoaError(.featureUnsupported) } }
+        if how == "trash fails" { next.trashItem = { _ in throw CocoaError(.fileWriteNoPermission) } }
         let report = try next.reconcile()
-        #expect(report.removedWorkingCopies == 2 && report.mendCopies.isEmpty && report.mendProblem == nil)
-        #expect(try sha(file) == before)
+        let names = Set(mine.map(\.lastPathComponent))
+        #expect(try report.mendProblem == nil && sha(file) == before)
+        #expect(report.mendCopiesTrashed == (how == "trash" ? 2 : 0) && trashed(f) == (how == "trash" ? names : []))
+        #expect(report.removedWorkingCopies == (how == "no trash" ? 2 : 0))
+        #expect(Set(report.mendCopies.map(\.lastPathComponent)) == (how == "trash fails" ? names : []))
         let there = { (url: URL) in FileManager.default.fileExists(atPath: url.path) }
-        #expect(!mine.contains(where: there) && there(older) && there(other))
+        #expect(mine.allSatisfy { there($0) == (how == "trash fails") } && there(older) && there(other))
     }
 
     /// The same copy may be the book itself where a file of its folder is not at its name, or
@@ -744,8 +761,73 @@ import VoxCarrelFixtures
         #expect(throws: Stopped.self) {
             try f.service.mendAudio(fileIds: try f.store.files(bookId: id).compactMap(\.id), kinds: [.index])
         }
-        _ = try reopened(f).reconcile()
+        let report = try reopened(f).reconcile()
         #expect(FileManager.default.fileExists(atPath: copy.path))
+        #expect(report.mendCopies.map(\.lastPathComponent) == [copy.lastPathComponent] && report.mendCopiesTrashed == 0)
+        // Changed by another program before the mend came to it, or not there: not mended.
+        #expect(report.mendFilesLeft.isEmpty)
+    }
+
+    /// Another program mended another book of the folder before the next start, and could not
+    /// give it its name: the copy is that book, and stays.
+    @Test(arguments: ["catalogue", "stray", "added later", "added later, spelt otherwise", "old record"])
+    func AM66o_aWorkingCopyThatMayBeAnotherBookIsKept(how: String) throws {
+        let f = try F()
+        let id = try heardBook(f)
+        let file = try url(f, id), folder = file.deletingLastPathComponent()
+        let other = folder.appendingPathComponent("Other.m4b"), copy = copyURL(beside: file)
+        let place = try #require(f.service.layout.relativeComponents(of: other)).joined(separator: "/")
+        func add() throws { try M.makeAAC(at: other, seconds: 3) }
+        func catalogue(_ path: String) throws {
+            let row = BookFile(path: path, format: .m4b, role: .audio, position: 0)
+            _ = try f.store.insert([(VoxCarrelCore.Book(metadata: F.meta("Other", "Ann Author")), [row])])
+        }
+        if how == "catalogue" || how == "stray" { try add() }
+        if how == "catalogue" { try catalogue(place) }
+        f.service.mendCheckpoint = { if $0 == .mended(1) { throw Stopped() } }
+        #expect(throws: Stopped.self) { try mend(f, [id], [.silence]) }
+
+        switch how {
+        case "added later":
+            try add()
+            try catalogue(place)
+        case "added later, spelt otherwise":
+            // The catalogue may spell a place another way than the record does.
+            try add()
+            try catalogue(place.uppercased().replacingOccurrences(of: ".M4B", with: ".m4b"))
+        case "old record":
+            try add()
+            let record = f.service.layout.hiddenFolder.appendingPathComponent(try #require(kept(f, "/mend.json").first))
+            var intent = try JSONDecoder().decode(MendIntent.self, from: try Data(contentsOf: record))
+            for index in intent.folders?.indices ?? 0..<0 { intent.folders?[index].audio = nil }
+            try JSONEncoder().encode(intent).write(to: record)
+        default: break
+        }
+        let book = try sha(other)
+        try FileManager.default.moveItem(at: other, to: copy)
+        let report = try reopened(f).reconcile()
+        #expect(report.recoveredMend && report.mendCopiesTrashed == 0 && report.removedWorkingCopies == 0)
+        #expect(report.mendCopies.map(\.lastPathComponent) == [copy.lastPathComponent])
+        #expect(try sha(copy) == book && trashed(f).isEmpty)
+        // Nor at a later start.
+        _ = try reopened(f).reconcile()
+        #expect(try sha(copy) == book)
+    }
+
+    /// While a file of the mend is out of reach its copies wait too, and then go.
+    @Test func AM66p_copiesWaitUntilTheMendIsPutRight() throws {
+        let f = try F()
+        let s = try cutShort(f, at: .mended(2))
+        let copy = copyURL(beside: s.files[1])
+        try Data("half made".utf8).write(to: copy)
+        func set(_ mode: Int) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: s.files[0].path) }
+        try set(0o444)
+        let waiting = try reopened(f).reconcile()
+        #expect(waiting.mendProblem != nil && waiting.mendCopiesTrashed == 0)
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+        try set(0o644)
+        let done = try reopened(f).reconcile()
+        #expect(try done.mendProblem == nil && s.files.map(sha) == s.before && trashed(f) == [copy.lastPathComponent])
     }
 
     /// A folder that cannot be looked into is no interrupted mend, and is not cleared away.
@@ -846,9 +928,14 @@ import VoxCarrelFixtures
         for name in kept(f, ".bookmend-undo.json") {
             try FileManager.default.removeItem(at: f.service.layout.hiddenFolder.appendingPathComponent(name))
         }
+        // Another program changes one the mend never came to.
+        let handle = try FileHandle(forWritingTo: s.files[2])
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(repeating: 0, count: 8))
+        try handle.close()
         let now = try s.files.map(sha)
         let report = try reopened(f).reconcile()
-        // The third was never touched.
+        // The third was never touched, and the first two were begun.
         #expect(report.mendFilesLeft.map(\.lastPathComponent) == s.files[0...1].map(\.lastPathComponent))
         #expect(try !report.recoveredMend && s.files.map(sha) == now)
     }
