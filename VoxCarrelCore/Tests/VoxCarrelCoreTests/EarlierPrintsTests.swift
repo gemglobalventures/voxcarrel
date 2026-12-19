@@ -33,23 +33,29 @@ import VoxCarrelFixtures
         let columns = try fresh.dbQueue.read { try $0.columns(in: "bookFile").map(\.name) }
         #expect(columns.contains("earlierPrints"))
 
-        // One made by 1.2 is given it, and loses nothing.
+        // One made by 1.2 (every migration up to v34 done, rows in it) is given it, and
+        // loses nothing.
         let root = try makeTempDir()
         do {
-            let store = try LibraryStore(libraryRoot: root)
-            var kept = BookFile(path: "An Author/Kept/Kept.m4b", format: .m4b, role: .audio, position: 0)
-            kept.contentPrint = "m4b:one"
-            try store.insert(
-                Book(metadata: BookMetadata(title: "Kept", authors: ["An Author"])), files: [kept])
-            try store.dbQueue.write { db in
-                try db.execute(sql: "ALTER TABLE bookFile DROP COLUMN earlierPrints; DELETE FROM grdb_migrations WHERE identifier = 'v35';")
+            let queue = try DatabaseQueue(path: root.appendingPathComponent(LibraryStore.databaseFileName).path)
+            try LibraryStore.migrator.migrate(queue, upTo: "v34")
+            try queue.write { db in
+                #expect(try db.columns(in: "bookFile").contains { $0.name == "earlierPrints" } == false)
+                try db.execute(sql: """
+                    INSERT INTO book (title, authors, narrators, tags, rating, needsAttention, folderPath,
+                                      durationSeconds, dateAdded, readStatus, appOnlyFields, externalCopies)
+                    VALUES ('Kept', '["An Author"]', '[]', '[]', 4, 0, 'An Author/Kept', 7200.5,
+                            '2025-01-02 03:04:05.000', 'finished', '[]', '[]');
+                    INSERT INTO bookFile (bookId, path, format, role, position, contentPrint)
+                    VALUES (1, 'An Author/Kept/Kept.m4b', 'm4b', 'audio', 0, 'm4b:one');
+                    """)
             }
-            #expect(try store.dbQueue.read { try LibraryStore.migrator.hasCompletedMigrations($0) } == false)
         }
         let store = try LibraryStore(libraryRoot: root)
         #expect(try store.dbQueue.read { try LibraryStore.migrator.hasCompletedMigrations($0) })
         let bookId = try #require(try store.books().first?.id)
         let row = try #require(try store.files(bookId: bookId).first)
+        #expect(row.path == "An Author/Kept/Kept.m4b")
         #expect(row.earlierPrints == [] && row.contentPrint == "m4b:one" && row.allPrints == ["m4b:one"])
         // The migration runs only when the column is missing, so a library that has it
         // (a test build ran it) is opened as it is.
@@ -73,15 +79,18 @@ import VoxCarrelFixtures
         row.replacePrint(with: "m4b:first")
         row.replacePrint(with: "m4b:second")
         #expect(row.earlierPrints == ["m4b:first", "m4b:third", "m4b:second"] && row.allPrints == ["m4b:second", "m4b:first", "m4b:third"])
-        row.replacePrint(with: "m4b:fourth")
         // A file with no print of its own has none to keep.
         var bare = BookFile(path: "b.m4b", format: .m4b, role: .audio, position: 0)
         bare.contentPrint = ""
         bare.replacePrint(with: "m4b:x")
         #expect(bare.earlierPrints == [])
-        // The list is capped, the oldest forgotten.
-        for number in 0..<(BookFile.mostEarlierPrints + 5) { row.replacePrint(with: "m4b:p\(number)") }
-        #expect(row.earlierPrints.count == BookFile.mostEarlierPrints && row.earlierPrints.first == "m4b:p\(BookFile.mostEarlierPrints + 3)")
+        // The list is capped, and the oldest print, the one the file came in with, stays.
+        var long = BookFile(path: "c.m4b", format: .m4b, role: .audio, position: 0)
+        long.contentPrint = "m4b:original"
+        for number in 0..<(BookFile.mostEarlierPrints + 10) { long.replacePrint(with: "m4b:p\(number)") }
+        #expect(long.earlierPrints.count == BookFile.mostEarlierPrints)
+        #expect(long.earlierPrints.last == "m4b:original" && long.earlierPrints.first == "m4b:p\(BookFile.mostEarlierPrints + 8)")
+        #expect(long.contentPrint == "m4b:p\(BookFile.mostEarlierPrints + 9)")
 
         // The same through the store, on the stored row.
         let f = try F()
@@ -99,20 +108,35 @@ import VoxCarrelFixtures
         let f = try F().knowsFilesAgain()
         let (id, original) = try imported(f)
         let fileId = try #require(try file(f, id).id)
-        // Mended: the library's file now holds other sound, so has another print.
+        // Mended: the library's file now holds other sound, so has another print. The
+        // bytes it arrived with are not a means of knowing the original here: the file
+        // has no record of them.
         try f.store.replacePrint(ofFile: fileId, with: "m4b:mended-and-different")
+        try f.store.dbQueue.write { db in try db.execute(sql: "UPDATE bookFile SET arrivedPrint = NULL") }
 
-        let again = f.inbox.appendingPathComponent("Later/whatever it is called.m4b")
-        try FileManager.default.createDirectory(at: again.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: original, to: again)
-        let result = f.service.scan([again.deletingLastPathComponent()])
-        #expect(result.alreadyInLibrary.map(\.lastPathComponent) == ["whatever it is called.m4b"])
-        #expect(result.candidates.isEmpty)
+        // A byte for byte copy of the original, and another with other tags written in.
+        func copy(_ folder: String, retagged: Bool) throws -> URL {
+            let url = f.inbox.appendingPathComponent("\(folder)/whatever it is called.m4b")
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: original, to: url)
+            if retagged {
+                try FileMetadataIO().write(BookMetadata(title: "Retitled Elsewhere", authors: ["Another Name"]), to: url)
+            }
+            return url
+        }
+        let same = try copy("Same", retagged: false)
+        let retagged = try copy("Retagged", retagged: true)
+        for url in [same, retagged] {
+            let result = f.service.scan([url.deletingLastPathComponent()])
+            #expect(result.alreadyInLibrary.map(\.lastPathComponent) == ["whatever it is called.m4b"])
+            #expect(result.candidates.isEmpty)
+        }
 
-        // Without the earlier print (and the bytes it arrived with, which the file no
-        // longer is) it would have been offered as new.
-        try f.store.dbQueue.write { db in try db.execute(sql: "UPDATE bookFile SET earlierPrints = NULL, arrivedPrint = NULL") }
-        #expect(f.service.scan([again.deletingLastPathComponent()]).candidates.count == 1)
+        // Without the earlier print alone, both are offered as new.
+        try f.store.dbQueue.write { db in try db.execute(sql: "UPDATE bookFile SET earlierPrints = NULL") }
+        for url in [same, retagged] {
+            #expect(f.service.scan([url.deletingLastPathComponent()]).candidates.count == 1)
+        }
     }
 
     @Test func AM14_undoTakesThePrintBackAndKeepsTheList() throws {
@@ -143,13 +167,106 @@ import VoxCarrelFixtures
         #expect(restored.contentPrint == first && restored.earlierPrints == [first])
     }
 
-    @Test func AM14b_aRowThatCannotBeMatchedKeepsBothLists() throws {
-        var snapshot = BookFile(path: "a.m4b", format: .m4b, role: .audio, position: 0)
-        snapshot.earlierPrints = ["m4b:old", "m4b:older"]
-        var current = BookFile(path: "a.m4b", format: .m4b, role: .audio, position: 0)
-        current.earlierPrints = ["m4b:new", "m4b:old"]
-        #expect(BookFile.joinedPrints(current.earlierPrints, snapshot.earlierPrints) == ["m4b:new", "m4b:old", "m4b:older"])
-        #expect(BookFile.joinedPrints([], ["m4b:a"]) == ["m4b:a"])
+    /// The rows a book has now and the snapshot's rows, as `earlierPrintsKept` is given them.
+    private func row(_ path: String, id: Int64? = nil, earlier: [String]) -> BookFile {
+        var row = BookFile(path: path, format: .m4b, role: .audio, position: 0)
+        row.id = id
+        row.earlierPrints = earlier
+        return row
+    }
+
+    @Test func AM14b_aRowWithNoMatchKeepsItsOwnListFirstAndThenTheRowsNoOneElseHas() throws {
+        let f = try F()
+        let mine = row("A/a.m4b", id: 1, earlier: ["own1", "own2"])
+        let other = row("A/b.m4b", id: 2, earlier: ["other1"])
+        // The current rows are at other paths and ids: nothing matches.
+        let now = [row("B/x.m4b", id: 11, earlier: ["now1", "own1"]), row("B/y.m4b", id: 12, earlier: ["now2"])]
+        let kept = f.service.earlierPrintsKept(for: [mine, other], current: now, undoing: [])
+        #expect(kept[0] == ["own1", "own2", "now1", "now2"])
+        #expect(kept[1] == ["other1", "now1", "own1", "now2"])
+        // Nothing to borrow from: the snapshot's list as it is.
+        #expect(f.service.earlierPrintsKept(for: [mine], current: [], undoing: []) == [["own1", "own2"]])
+    }
+
+    @Test func AM14c_aJoinedListIsCappedKeepingTheOldestAndTheRowsOwnBeforeBorrowedOnes() throws {
+        let f = try F()
+        let own = (0..<15).map { "own\($0)" }
+        let borrowed = (0..<15).map { "borrowed\($0)" }
+        let mine = row("A/a.m4b", id: 1, earlier: own)
+        let now = [row("B/x.m4b", id: 11, earlier: borrowed)]
+        let kept = try #require(f.service.earlierPrintsKept(for: [mine], current: now, undoing: []).first)
+        #expect(kept.count == BookFile.mostEarlierPrints)
+        // The row's own list is whole, and the oldest print of the whole list stays.
+        #expect(Array(kept.prefix(15)) == own)
+        #expect(kept.last == "borrowed14")
+        #expect(Array(kept[15..<19]) == (0..<4).map { "borrowed\($0)" })
+    }
+
+    @Test func AM14d_aRenamedBooksPartsEachKeepOnlyTheirOwnList() throws {
+        let f = try F().knowsFilesAgain()
+        let tags = F.meta("Three Parts", "Ann Author")
+        let parts = try f.makeMP3Parts(folder: "Three Parts", tags: tags, count: 3, seconds: 1)
+        let result = try f.service.importItems([ImportItem(candidate: f.candidate(parts, tags))])
+        let id = try f.importedId(result.outcomes[0])
+        for (index, row) in try f.store.files(bookId: id).enumerated() {
+            let fileId = try #require(row.id)
+            try f.store.replacePrint(ofFile: fileId, with: "part\(index)-b")
+        }
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.metadata.title = "Three Parts, Renamed"
+        _ = try f.service.save([edit])
+        // After the edit each part is mended again.
+        for (index, row) in try f.store.files(bookId: id).enumerated() {
+            try f.store.replacePrint(ofFile: try #require(row.id), with: "part\(index)-c")
+        }
+        let now = try f.store.files(bookId: id).map(\.earlierPrints)
+        #expect(now.count == 3 && Set(now).count == 3)
+
+        _ = try f.service.undoLast()
+        let undone = try f.store.files(bookId: id)
+        #expect(undone.map(\.contentPrint) == (0..<3).map { "part\($0)-b" })
+        #expect(undone.map(\.earlierPrints) == now)
+    }
+
+    @Test func AM14e_undoingAMergeKeepsEachEntrysPrintsAndMixesNone() throws {
+        let f = try F().knowsFilesAgain()
+        let ebook = try f.importNew([try f.makeEPUB("dune.epub")], F.meta("Dune", "Frank Herbert"))
+        let notes = try f.importNew([try f.makePDF("notes.pdf")], F.meta("Dune Notes", "Frank Herbert"))
+        for id in [ebook, notes] {
+            let row = try #require(try f.store.files(bookId: id).first)
+            try f.store.replacePrint(ofFile: try #require(row.id), with: "m\(id)-1")
+        }
+        _ = try f.service.mergeBooks([ebook, notes], keep: ebook, roles: [:])
+        // After the merge, the removed entry's file is the kept book's, and is mended.
+        let merged = try f.store.files(bookId: ebook)
+        #expect(merged.count == 2)
+        let notesRow = try #require(merged.first { $0.contentPrint == "m\(notes)-1" })
+        try f.store.replacePrint(ofFile: try #require(notesRow.id), with: "m\(notes)-2")
+        let notesNow = try #require(try f.store.files(bookId: ebook).first { $0.contentPrint == "m\(notes)-2" }).earlierPrints
+        #expect(notesNow.first == "m\(notes)-1")
+
+        _ = try f.service.undoLast()
+        let keptRow = try #require(try f.store.files(bookId: ebook).first)
+        let removedRow = try #require(try f.store.files(bookId: notes).first)
+        #expect(keptRow.contentPrint == "m\(ebook)-1" && keptRow.earlierPrints.count == 1)
+        #expect(keptRow.allPrints.allSatisfy { !$0.hasPrefix("m\(notes)") })
+        #expect(removedRow.contentPrint == "m\(notes)-1" && removedRow.earlierPrints == notesNow)
+    }
+
+    @Test func AM14f_aFailedReadStopsTheUndoBeforeAnyFileMoves() throws {
+        let f = try F().knowsFilesAgain()
+        let (id, _) = try imported(f)
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.metadata.title = "Far Stars, Retitled"
+        _ = try f.service.save([edit])
+        let moved = f.store.url(for: try file(f, id))
+        #expect(FileManager.default.fileExists(atPath: moved.path))
+        // The catalogue's file rows can no longer be read.
+        try f.store.dbQueue.write { db in
+            try db.execute(sql: "ALTER TABLE bookFile RENAME COLUMN position TO placing")
+        }
+        #expect(throws: (any Error).self) { try f.service.undoLast() }
+        #expect(FileManager.default.fileExists(atPath: moved.path))
     }
 
     @Test func AM59_anEditKeepsTheEarlierPrints() throws {

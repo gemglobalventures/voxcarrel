@@ -673,9 +673,7 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
         if let old = contentPrint, !old.isEmpty {
             earlierPrints.removeAll { $0 == old }
             earlierPrints.insert(old, at: 0)
-            if earlierPrints.count > Self.mostEarlierPrints {
-                earlierPrints.removeLast(earlierPrints.count - Self.mostEarlierPrints)
-            }
+            earlierPrints = Self.capped(earlierPrints)
         }
         contentPrint = print
     }
@@ -685,6 +683,14 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
     /// undo, since a file once had them and may be met again by any one of them.
     public mutating func restorePrint(to print: String?) {
         contentPrint = print
+    }
+
+    /// A list of prints, newest first, brought down to `mostEarlierPrints`: the oldest
+    /// print stays, being the one the file came into the library with, and what is
+    /// dropped is the oldest of the rest.
+    static func capped(_ prints: [String]) -> [String] {
+        guard prints.count > mostEarlierPrints, let oldest = prints.last else { return prints }
+        return Array(prints.prefix(mostEarlierPrints - 1)) + [oldest]
     }
 
     /// Two lists of prints as one: the first's entries, then those of the second it
