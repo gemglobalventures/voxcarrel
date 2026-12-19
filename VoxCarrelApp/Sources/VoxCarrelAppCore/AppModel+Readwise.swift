@@ -9,7 +9,8 @@ extension AppModel {
     /// - Parameters:
     ///   - path: The path under `https://readwise.io`, as in "/api/v2/highlights/".
     ///   - body: JSON to send; nil for a request with none.
-    /// - Returns: The answer's body and HTTP status; nil when no token is kept, or the
+    /// - Returns: The answer's body and HTTP status; nil when no token is kept (a
+    ///   sign-in may only read, so it is not used here), or the
     ///   path is not one of Readwise's API. Nothing is sent then.
     public func askReadwise(path: String, method: String = "GET", body: Data? = nil) async throws
         -> (data: Data, status: Int)?

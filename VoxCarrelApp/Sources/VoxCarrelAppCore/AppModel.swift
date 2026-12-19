@@ -1907,6 +1907,28 @@ public final class AppModel {
     /// The covers being fetched after an import, or the last that were. Tests wait for it.
     @ObservationIgnored var audibleCovers: Task<Void, Never>?
 
+    // MARK: Readwise account
+
+    /// Where the keys of the sign-in are kept. Only remembered until the app says where.
+    @ObservationIgnored var readwiseSignIns: any ReadwiseSignInStore = InMemoryReadwiseSignInStore()
+    /// Waits on this Mac for the owner coming back from Readwise's page. Tests give their own.
+    @ObservationIgnored var readwiseReturn: any HardcoverReturning = LoopbackReturn(path: ReadwiseLink.returnPath)
+    /// How long, in seconds, the owner is waited for on Readwise's page.
+    @ObservationIgnored var readwiseWaitsFor: Double = 600
+    @ObservationIgnored var readwiseGaveUp = false
+    /// The renewal under way, which everything that asks meanwhile waits for.
+    @ObservationIgnored var readwiseRenewing: Task<ReadwiseSession, any Error>?
+    /// The sign-in, as the store holds it; nil when there is none. Its keys are shown nowhere.
+    var readwiseSession: ReadwiseSession?
+    /// Counts the times something was brought in, so that Settings looks again at when.
+    var readwiseBroughtInChanged = 0
+    /// True while the owner is away on Readwise's page.
+    public internal(set) var readwiseIsConnecting = false
+    /// Why the last attempt to sign in did not, or that the sign-in has ended; nil otherwise.
+    public internal(set) var readwiseProblem: String?
+    /// The sheet that brings in Readwise Books, while it is up.
+    public internal(set) var readwiseBooks: ReadwiseBooksSession?
+
     // MARK: Highlights
 
     @ObservationIgnored let readwiseTokens: any ReadwiseTokenStore

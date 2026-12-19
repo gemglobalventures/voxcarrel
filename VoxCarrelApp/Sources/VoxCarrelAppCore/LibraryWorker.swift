@@ -185,6 +185,7 @@ public actor LibraryWorker {
             try BookScope.visible {
                 var read = StatisticsRead()
                 read.readings = try store.allReadings()
+                read.sessions = try store.readingSessions()
                 for book in try store.books() { if let id = book.id { read.books[id] = book } }
                 // As the sidebar counts its lists of audiobooks, ebooks and comics.
                 read.audioBookIds = try store.bookIds(having: .audio)
@@ -745,6 +746,7 @@ public actor LibraryWorker {
         detail.othersMarkCounts = Dictionary(
             grouping: try service.marksOfOthers(ofBook: bookId), by: \.patronId).mapValues(\.count)
         detail.readings = try store.readings(forBook: bookId)
+        detail.sessions = try store.readingSessions(forBook: bookId)
         detail.chapters = ChapterLine.lines(chapters)
         detail.missingForFiling = try service.tokensMissingForFiling(book, files: files)
         // FL14
@@ -1443,6 +1445,13 @@ public actor LibraryWorker {
         for patronId: Int64?
     ) throws -> ReadingHistoryReport {
         try service.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: apply, for: patronId)
+    }
+
+    /// Brings in what was read in Readwise Books, or says what doing so would do.
+    public func bringInReadwiseBooks(
+        _ read: ReadwiseBooksRead, answers: [String: Int64?], apply: Bool
+    ) throws -> ReadwiseBooksReport {
+        try service.bringInReadwiseBooks(read, answers: answers, apply: apply)
     }
 
     /// Says that a book is no longer held in a place. False when that would leave a

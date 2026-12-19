@@ -28,6 +28,7 @@ struct VoxCarrelApp: App {
         let model = AppModel(
             location: LibraryLocation(), opener: SystemFileOpener(), extensions: VoxCarrelMain.extensions)
         model.useHardcoverKeys(HardcoverKeyStores.standard())
+        model.useReadwiseSignIns(ReadwiseSignInStores.standard())
         _model = State(initialValue: model)
         // The delegate is made by the system; this is how it is given the model.
         AppDelegate.model = model
@@ -247,6 +248,9 @@ private struct ImportCommand: View {
             Button(ImportMenuText.short(ReadingHistoryText.menuTitle)) { Panels.bringInReadingHistory(into: model) }
                 .disabled(!model.canBringInHeldList)
                 .accessibilityIdentifier("menu.library.readingHistory")
+            Button(ReadwiseText.menuTitle) { model.beginReadwiseBooks() }
+                .disabled(!model.canBringInReadwiseBooks)
+                .accessibilityIdentifier("menu.library.readwiseBooks")
         }
         .accessibilityIdentifier("menu.file.importFrom")
         Button(LibraryCardText.menuTitle) { Task { await model.beginLibraryCard() } }

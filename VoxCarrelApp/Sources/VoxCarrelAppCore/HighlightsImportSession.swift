@@ -56,7 +56,7 @@ enum HighlightsImportText {
         }
     }
     static let fileNotRead = "The file could not be read."
-    static let noSource = "Add a Readwise token or link your Audible account in Settings first."
+    static let noSource = "Sign in to Readwise or link your Audible account in Settings first."
     static let readingReadwise = "Reading from Readwise…"
     static let nothingToDo = "Everything is already here."
     static let note = "No file is added or changed."
@@ -203,8 +203,6 @@ public final class HighlightsImportSession {
 
     @ObservationIgnored private unowned let model: AppModel
     @ObservationIgnored private let worker: LibraryWorker
-    /// The owner's Readwise token; nil when none is saved. Shown nowhere.
-    @ObservationIgnored private let token: String?
     @ObservationIgnored private let account: AudibleAccount?
     /// The books as the sources gave them, with their highlights.
     @ObservationIgnored private var books: [HighlightedBook] = []
@@ -217,7 +215,6 @@ public final class HighlightsImportSession {
     init(model: AppModel, worker: LibraryWorker, prepared: [HighlightedBook], source: String) {
         self.model = model
         self.worker = worker
-        token = nil
         account = nil
         self.prepared = prepared
         sources = [source]
@@ -226,14 +223,13 @@ public final class HighlightsImportSession {
         problem = nil
     }
 
-    init(model: AppModel, worker: LibraryWorker, token: String?, account: AudibleAccount?) {
+    init(model: AppModel, worker: LibraryWorker, readsReadwise: Bool, account: AudibleAccount?) {
         self.model = model
         self.worker = worker
-        self.token = token
         self.account = account
         prepared = nil
         var offered: [HighlightsSource] = []
-        if token != nil { offered.append(.readwise) }
+        if readsReadwise { offered.append(.readwise) }
         if account != nil { offered.append(.audible) }
         self.offered = offered
         sources = offered.map(\.title)
@@ -310,18 +306,21 @@ public final class HighlightsImportSession {
             }
             return
         }
-        let token = isTicked(.readwise) ? token : nil
+        let readsReadwise = isTicked(.readwise)
         let account = isTicked(.audible) ? account : nil
         let worker = worker
-        progressText = token == nil ? nil : HighlightsImportText.readingReadwise
+        progressText = readsReadwise ? HighlightsImportText.readingReadwise : nil
         let transport = model.audibleTransport
         let wait = model.readwiseWait
-        reading = Task { [weak self] in
+        reading = Task { [weak self, weak model] in
             var books: [HighlightedBook] = []
             var audibleProblem: String?
+            var key: ReadwiseKey?
             do {
-                if let token {
-                    books = try await ReadwiseReader.books(token: token, transport: transport, wait: wait)
+                if readsReadwise {
+                    guard let asked = try await model?.readwiseKey() else { return }
+                    key = asked
+                    books = try await ReadwiseReader.books(key: asked, transport: transport, wait: wait)
                 }
                 guard !Task.isCancelled else { return }
                 if let account {
@@ -366,8 +365,10 @@ public final class HighlightsImportSession {
                 self.progressText = nil
                 self.phase = .review
             } catch {
+                // A sign-in that is refused has ended: it is forgotten, and that is said.
+                let hasEnded = error as? ReadwiseError == .refused && (key == nil || model?.readwiseRefused(key) == true)
                 guard let self, !Task.isCancelled, self.phase == .reading else { return }
-                self.problem = UserMessage.highlightsProblem(error)
+                self.problem = hasEnded ? ReadwiseText.ended : UserMessage.highlightsProblem(error)
                 self.progressText = nil
                 self.phase = .failed
             }
@@ -423,11 +424,13 @@ public final class HighlightsImportSession {
         let books = books
         let worker = worker
         let model = model
+        let readsReadwise = isTicked(.readwise)
         model.highlightsImport = nil
         var done = false
         await model.perform("Importing highlights…") { worker in
             let report = try await worker.highlightsReport(books, apply: true)
             done = true
+            if readsReadwise { model.noteReadwiseHighlightsBroughtIn() }
             model.alert = HighlightsImportText.outcome(of: report)
         }
         guard done, model.worker === worker else { return }
@@ -480,7 +483,7 @@ extension AppModel {
 
     /// Whether what is typed could be a token.
     public var canSaveReadwiseToken: Bool {
-        ReadwiseTokenFile.isPlausible(readwiseTokenDraft.trimmed)
+        !isSignedInToReadwise && !readwiseIsConnecting && ReadwiseTokenFile.isPlausible(readwiseTokenDraft.trimmed)
     }
 
     /// Keeps the token that was typed, and empties the field: it is not shown again.
@@ -501,7 +504,7 @@ extension AppModel {
 
     /// Not while Import Highlights is open: it is reading with the token.
     public var canRemoveReadwiseToken: Bool {
-        hasReadwiseToken && highlightsImport == nil
+        hasReadwiseToken && highlightsImport == nil && readwiseBooks == nil
     }
 
     public func removeReadwiseToken() {
@@ -512,12 +515,12 @@ extension AppModel {
 
     /// Whether a token put on this Mac earlier is there to be used: only while none is saved.
     public var offersReadwiseTokenOnThisMac: Bool {
-        !hasReadwiseToken && ReadwiseTokenFile.token(at: readwiseTokenFile) != nil
+        canConnectReadwise && ReadwiseTokenFile.token(at: readwiseTokenFile) != nil
     }
 
     /// Saves the token put on this Mac earlier. The file it is in is left as it is.
     public func useReadwiseTokenOnThisMac() {
-        guard !hasReadwiseToken, let token = ReadwiseTokenFile.token(at: readwiseTokenFile) else { return }
+        guard canConnectReadwise, let token = ReadwiseTokenFile.token(at: readwiseTokenFile) else { return }
         keepReadwiseToken(token)
     }
 
@@ -534,7 +537,7 @@ extension AppModel {
     public func beginHighlightsImport() {
         guard canImportHighlights, let worker else { return }
         highlightsImport = HighlightsImportSession(
-            model: self, worker: worker, token: readwiseTokens.load()?.trimmedOrNil, account: audibleAccount)
+            model: self, worker: worker, readsReadwise: isReadwiseConnected, account: audibleAccount)
     }
 
     public static let highlightsFileMenuTitle = HighlightsImportText.fileMenuTitle

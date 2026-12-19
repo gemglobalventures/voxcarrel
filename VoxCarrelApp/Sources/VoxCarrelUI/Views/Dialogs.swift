@@ -129,6 +129,9 @@ struct Dialogs: ViewModifier {
                 case .readingHistory(let shown):
                     ReadingHistorySheet(session: shown.state)
                         .modifier(Questions(isActive: true))
+                case .readwiseBooks(let shown):
+                    ReadwiseBooksSheet(session: shown.state)
+                        .modifier(Questions(isActive: true))
                 case .libraryCard(let shown):
                     LibraryCardSheet(session: shown.state)
                         .modifier(Questions(isActive: true))

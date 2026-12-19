@@ -99,6 +99,7 @@ struct StatisticsView: View {
                 Text(StatisticsText.nothingReadIn(stats.year))
                     .foregroundStyle(.secondary)
             }
+            if let spent = stats.timeSpent { timeSpent(spent) }
             if stats.year == nil, figures.withNoDate > 0 {
                 Text(StatisticsText.withNoDate(figures.withNoDate))
                     .foregroundStyle(.secondary)
@@ -220,6 +221,62 @@ struct StatisticsView: View {
             // A bar is never wider than about 40 points: a chart of one year's bar is not a slab.
             .frame(maxWidth: CGFloat(bars.count) * Self.barSlot + 40, alignment: .leading)
             .accessibilityIdentifier("statistics.chart")
+        }
+    }
+
+    // MARK: Time spent
+
+    private struct TimeBar: Identifiable {
+        var id: String
+        var label: String
+        var spoken: String
+        var seconds: Int
+    }
+
+    /// The hours sat with books, apart from the hours above: those are the books' lengths.
+    private func timeSpent(_ spent: TimeSpent) -> some View {
+        let names = Calendar.current.standaloneMonthSymbols
+        let bars = spent.bars.map { bar in
+            let month = bar.key - 1
+            return spent.year == nil
+                ? TimeBar(id: String(bar.key), label: String(bar.key), spoken: String(bar.key), seconds: bar.seconds)
+                : TimeBar(
+                    id: String(format: "%02d", bar.key), label: Self.monthInitials[month],
+                    spoken: names.indices.contains(month) ? names[month] : Self.monthInitials[month], seconds: bar.seconds)
+        }
+        let labels = Dictionary(uniqueKeysWithValues: bars.map { ($0.id, $0.label) })
+        return VStack(alignment: .leading, spacing: 4) {
+            Divider().padding(.bottom, 8)
+            Text(ReadwiseText.timeSpentTitle)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text(ReadwiseText.timeSpent(spent))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("statistics.timeSpent.total")
+            Chart(bars) { bar in
+                BarMark(x: .value("Period", bar.id), y: .value("Hours", Double(bar.seconds) / 3600), width: .ratio(0.7))
+                    .foregroundStyle(Color.accentColor)
+                    .annotation(position: .top, spacing: 2) {
+                        if bar.seconds > 0 {
+                            Text(ReadwiseText.short(seconds: bar.seconds)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityLabel(bar.spoken)
+                    .accessibilityValue(TimeSpent.text(seconds: bar.seconds))
+            }
+            .chartXAxis {
+                AxisMarks { value in
+                    AxisValueLabel {
+                        if let key = value.as(String.self), let label = labels[key] { Text(label) }
+                    }
+                }
+            }
+            // Each bar says its own hours.
+            .chartYAxis(.hidden)
+            .frame(height: 160)
+            .frame(maxWidth: CGFloat(bars.count) * Self.barSlot + 40, alignment: .leading)
+            .accessibilityIdentifier("statistics.timeSpent")
         }
     }
 

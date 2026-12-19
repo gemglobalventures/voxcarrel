@@ -1,0 +1,167 @@
+import Foundation
+import Testing
+@testable import VoxCarrelCore
+
+@testable import VoxCarrelAppCore
+
+/// Bringing in Readwise Books in the app: read, shown, then brought in as one operation.
+@MainActor
+@Suite struct ReadwiseBooksSessionTests {
+    private let year = Calendar.current.component(.year, from: .now)
+
+    private func connected(titles: [String] = ["Walden"]) async throws -> (Harness, [Int64]) {
+        let s = try await ReadwiseSignInTests.setup()
+        await s.h.model.connectReadwise()
+        let store = try s.h.store()
+        let ids = try titles.map { title in
+            var book = Book(metadata: BookMetadata(title: title, authors: ["An Author"]), folderPath: nil, needsAttention: false)
+            book.externalCopies = [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)]
+            return try #require(try store.insert(book, files: []).id)
+        }
+        await s.h.model.reloadAll()
+        books(s.h)
+        return (s.h, ids)
+    }
+
+    /// Readwise's answers: Walden, finished on 5 January, and sessions of 40 minutes.
+    private func books(_ h: Harness, sessions: Int = 2) {
+        h.audible.answer("/books/api/v1/books", with: [
+            "results": [[
+                "id": 1, "title": "Walden", "author": "An Author", "status": "finished", "rating": 4,
+                "finished_reading_at": "\(year)-01-05T12:30:00Z", "product": NSNull(),
+            ] as [String: Any]], "next": NSNull(),
+        ] as [String: Any])
+        h.audible.answer("/books/api/v1/sessions", with: [
+            "results": (0..<sessions).map { index in
+                [
+                    "id": 10 + index, "book_id": 1, "started_at": "\(year)-01-0\(3 + index)T12:00:00Z",
+                    "ended_at": "\(year)-01-0\(3 + index)T12:40:00Z", "paused_seconds": 0,
+                ] as [String: Any]
+            }, "next": NSNull(),
+        ] as [String: Any])
+    }
+
+    private func open(_ h: Harness) async throws -> ReadwiseBooksSession {
+        h.model.beginReadwiseBooks()
+        let session = try #require(h.model.readwiseBooks)
+        await session.reading?.value
+        return session
+    }
+
+    private func report(_ session: ReadwiseBooksSession) -> ReadwiseBooksReport? {
+        if case .review(let report) = session.stage { return report }
+        return nil
+    }
+
+    @Test func itIsShownFirstThenBroughtInAndUndone() async throws {
+        let (h, ids) = try await connected()
+        let session = try await open(h)
+        #expect(report(session)?.matched.map(\.title) == ["Walden"])
+        #expect(try h.store().readingSessions().isEmpty && h.model.readwiseBooksLastRead == nil)
+        #expect(h.model.windowSheet(progressDue: true) != nil && !h.model.canBringInHeldList)
+        await session.confirm()
+        #expect(session.stage == .done)
+        #expect(try h.store().readingSessions().count == 2 && h.store().readings(forBook: ids[0]).count == 1)
+        #expect(h.model.readwiseBooksLastRead != nil)
+        session.cancel()
+        #expect(h.model.readwiseBooks == nil)
+        await h.model.undo()
+        #expect(try h.store().readingSessions().isEmpty && h.store().allReadings().isEmpty)
+    }
+
+    @Test func closingWhileItReadsChangesNothing() async throws {
+        let (h, _) = try await connected()
+        let gate = Gate()
+        h.audible.gate = gate
+        h.model.beginReadwiseBooks()
+        let session = try #require(h.model.readwiseBooks)
+        session.cancel()
+        await gate.release()
+        await session.reading?.value
+        #expect(h.model.readwiseBooks == nil && session.stage == .reading)
+    }
+
+    @Test func anAnswerIsWorkedOutWithoutAskingReadwiseAgain() async throws {
+        let (h, ids) = try await connected(titles: ["Walden", "Walden"])
+        let session = try await open(h)
+        #expect(report(session)?.toChoose.map(\.readwiseId) == ["1"] && report(session)?.matched.isEmpty == true)
+        let asked = h.audible.asked.count
+        await session.choose(ids[1], for: "1")
+        #expect(report(session)?.toChoose.isEmpty == true && report(session)?.matched.count == 1 && h.audible.asked.count == asked)
+        await session.confirm()
+        #expect(try h.store().readingSessions(forBook: ids[1]).count == 2)
+    }
+
+    @Test func eachProblemIsSaidAsDrawn() async throws {
+        let (h, _) = try await connected()
+        h.audible.answer("/books/api/v1/books", with: ["error": ["code": "forbidden"]], status: 403)
+        var session = try await open(h)
+        #expect(session.stage == .failed(.noBooks))
+        session.cancel()
+        h.audible.fails = true
+        session = try await open(h)
+        #expect(session.stage == .failed(.notReachable))
+        // Try Again asks again, in the same sheet.
+        h.audible.fails = false
+        books(h)
+        session.retry()
+        await session.reading?.value
+        #expect(report(session) != nil)
+        session.cancel()
+        // Refused: the sign-in has ended, and is forgotten.
+        h.audible.answer("/books/api/v1/books", with: [:] as [String: String], status: 401)
+        session = try await open(h)
+        #expect(session.stage == .failed(.signedOut) && !h.model.isReadwiseConnected)
+        session.cancel()
+        session = try await open(h)
+        #expect(session.stage == .failed(.notConnected))
+    }
+
+    @Test func statisticsShowTheTimeOfTheOwnerOnly() async throws {
+        let (h, _) = try await connected()
+        let session = try await open(h)
+        await session.confirm()
+        session.cancel()
+        let maya = try h.store().addPatron(named: "Maya")
+        let stats = h.model.statistics
+        await stats.reload()
+        #expect(stats.year == year && stats.timeSpent?.sessions == 2 && stats.timeSpent?.seconds == 4800)
+        stats.who = .patron(try #require(maya.id))
+        #expect(stats.timeSpent == nil)
+        stats.who = .everyone
+        #expect(stats.timeSpent == nil)
+        stats.who = .owner
+        stats.year = nil
+        #expect(stats.timeSpent?.bars.map(\.key) == [year])
+    }
+
+    @Test func aYearWithSessionsAndNoReadingIsOffered() async throws {
+        let (h, ids) = try await connected()
+        let session = try await open(h)
+        await session.confirm()
+        session.cancel()
+        let store = try h.store()
+        for reading in try store.readings(forBook: ids[0]) { try store.removeReading(id: reading.id) }
+        await h.model.statistics.reload()
+        #expect(h.model.statistics.years == [year] && h.model.statistics.timeSpent?.sessions == 2)
+    }
+
+    @Test func theBookSaysTheTimeSpentOnIt() async throws {
+        let (h, _) = try await connected()
+        #expect(h.model.timeSpentOnSelected == nil)
+        let session = try await open(h)
+        await session.confirm()
+        session.cancel()
+        _ = try await h.select("Walden")
+        let said = try #require(h.model.timeSpentOnSelected)
+        #expect(said.total == "1 h 20 min in 2 sessions")
+        #expect(said.when.hasSuffix(", from Readwise Books") && said.when.contains(" to "))
+    }
+
+    @Test func theWordsOfCounts() {
+        #expect(ReadwiseText.read(books: 12, sessions: 41) == "12 books and 41 sessions read. Nothing changes until you press Bring In.")
+        #expect(ReadwiseText.read(books: 1, sessions: 1).hasPrefix("1 book and 1 session read."))
+        #expect(ReadwiseText.timeSpent(seconds: 27_600, sessions: 11) == "7 h 40 min in 11 sessions")
+        #expect(ReadwiseText.timeSpent(seconds: 20, sessions: 1) == "under a minute in 1 session")
+    }
+}

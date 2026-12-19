@@ -45,6 +45,29 @@ struct ReadingsEditor: View {
     }
 }
 
+/// The time sat with the book, from the sessions brought in: there only when it has any.
+struct TimeSpentOnBook: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let spent = model.timeSpentOnSelected {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ReadwiseText.timeSpentTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 4)
+                Text(spent.total)
+                Text(spent.when)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("inspector.timeSpent")
+        }
+    }
+}
+
 /// The popover that asks for a day: a date picker, optionally a "Date unknown" tick,
 /// "Cancel" and the confirming button.
 private struct ReadingPopover: View {

@@ -5,6 +5,8 @@ import VoxCarrelCore
 /// What the Statistics page is worked out from, read from the library in one go.
 public struct StatisticsRead: Sendable {
     public var readings: [Reading] = []
+    /// The owner's sittings with books, those of hidden books too: `books` says which count.
+    public var sessions: [ReadingSession] = []
     /// The books of the library that are not hidden, by id.
     public var books: [Int64: Book] = [:]
     /// The books the sidebar lists as audiobooks, as ebooks and as comics: by their files
@@ -148,6 +150,9 @@ public final class StatisticsModel {
     public private(set) var progress: [Badge: BadgeProgress] = [:]
     /// The goal of the person picked, if they have one.
     public private(set) var goal: ReadingGoal?
+    /// The hours the owner sat with books in the year shown; nil when there are none, and
+    /// for another person or everyone: the sessions are the owner's.
+    public private(set) var timeSpent: TimeSpent?
     /// What Quill says about the year shown.
     public private(set) var fact = ""
     /// The books the person picked has finished this year, which the goal counts.
@@ -255,7 +260,7 @@ public final class StatisticsModel {
             who = .owner
         }
         if !yearChosen {
-            years = ReadingFigures.years(in: countedReadings, calendar: calendar)
+            years = yearsOffered
             yearChosen = true
             year = years.first
         } else {
@@ -281,11 +286,22 @@ public final class StatisticsModel {
     @ObservationIgnored private var pickedYear: Int?
     @ObservationIgnored private var movingYear = false
 
+    /// The sessions that count for the person picked: the owner's, of books not hidden.
+    private var countedSessions: [ReadingSession] {
+        who == .owner ? read.sessions.filter { read.books[$0.bookId] != nil } : []
+    }
+
+    /// The years with a reading of the person picked, or a session, newest first.
+    private var yearsOffered: [Int] {
+        Set(ReadingFigures.years(in: countedReadings, calendar: calendar))
+            .union(TimeSpent.years(in: countedSessions, calendar: calendar)).sorted(by: >)
+    }
+
     /// The years of the readings of the person picked; the year shown moves to the newest of
     /// them when they have none in it. On a change of person, the year last picked comes
     /// back when the person has readings in it.
     private func workYears(restoringPicked: Bool = false) {
-        years = ReadingFigures.years(in: countedReadings, calendar: calendar)
+        years = yearsOffered
         var wanted = year
         if restoringPicked, let pickedYear, years.contains(pickedYear) { wanted = pickedYear }
         if let shown = wanted, !years.contains(shown) { wanted = years.first }
@@ -309,6 +325,8 @@ public final class StatisticsModel {
         reading = ReadingFigures.make(
             year: year, readings: read.readings, books: read.books, audioBookIds: read.audioBookIds,
             comicBookIds: read.comicBookIds, of: who, calendar: calendar)
+        let spent = TimeSpent.make(year: year, sessions: countedSessions, calendar: calendar)
+        timeSpent = spent.sessions > 0 ? spent : nil
         workBadges()
         // A day is crowded for one person: under Everyone none is offered.
         guard who != .everyone else {

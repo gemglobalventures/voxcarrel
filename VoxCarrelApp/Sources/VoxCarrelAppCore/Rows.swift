@@ -275,6 +275,8 @@ public struct BookDetail: Equatable, Sendable {
     public var otherEditions: [String] = []
     /// The times the book was read to the end, oldest first, those of unknown date last.
     public var readings: [Reading] = []
+    /// The sittings with the book that were brought in from elsewhere; empty for none.
+    public var sessions: [ReadingSession] = []
 
     /// "Other editions here: Der Wüstenplanet (German); Dune (read by Simon Vance)";
     /// nil for a book that stands alone.
