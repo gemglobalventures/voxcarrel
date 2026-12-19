@@ -99,21 +99,11 @@ import VoxCarrelCore
         report.files = 2
         #expect(MendText.listened([report], stopped: false) == "2 files listened to. No damaged sound was found.")
         report.damaged = [1]
-        report.notListened = [(3, ListenText.away), (4, ListenText.away), (5, ListenText.partsAway)]
+        report.notListened = [(3, ListenText.away), (4, ListenText.away), (5, ListenText.notSound)]
         let said = MendText.listened([report], stopped: true)
         #expect(said.hasPrefix("Stopped. 2 files listened to so far; the rest will be listened to next time. Damaged sound was found in 1 file."))
-        #expect(said.hasSuffix("2 files could not be listened to. \(ListenText.away) \(ListenText.partsAway)"))
+        #expect(said.hasSuffix("3 files could not be listened to. \(ListenText.away) \(ListenText.notSound)"))
 
-        // What is wrong with the parts is not left out of a listen that found no damage.
-        var parts = ListenReport()
-        parts.hasOtherFaults = true
-        #expect(MendText.listened([parts], stopped: false)
-            == "Nothing has changed since it was last listened to. Other problems were found in the files of one book. It is listed under Tidy in the sidebar, and its details say what was found.")
-        parts.files = 3
-        #expect(MendText.listened([parts, ListenReport(), parts], stopped: false)
-            == "6 files listened to. No damaged sound was found. Other problems were found in the files of 2 books. They are listed under Tidy in the sidebar, and each book's details say what was found.")
-
-        #expect(MendText.comparingParts == "Comparing the parts…")
         #expect(MendText.listening(0.344, book: 1, of: 5) == "Listening for damage: book 2 of 5, 34%…")
         #expect(MendText.listening(0, book: 0, of: 1) == "Listening for damage: 0%…")
     }

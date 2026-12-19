@@ -594,58 +594,47 @@ final class MeddlingFileManager: FileManager, @unchecked Sendable {
         #expect(try row(f, id).checked == nil)
     }
 
-    @Test func AM62_aListenFindsTheMissingPartOfAnMP3Book() throws {
+    @Test func AM62_aListenLeavesThePartsOfAnMP3BookToCheckFiles() throws {
         let f = try F()
         let id = try mp3Parts(f, tracks: ["1", "2", "4"])
         let count = counting(f)
         var compared = 0
         let real = f.service.readParts
         f.service.readParts = { compared += 1; return try real($0, $1) }
-        let report = try f.service.listenThrough(bookId: id)
-        #expect(report.files == 3 && report.notListened.isEmpty)
-        #expect(try faults(f, id) == [.partMissing])
+        #expect(try f.service.listenThrough(bookId: id).files == 3)
+        #expect(try faults(f, id).isEmpty && compared == 0)
+        #expect(try f.service.checkFiles().booksWithFaults == [id])
+        // A listen keeps what the comparing found, and neither is done again.
         try f.service.listenThrough(bookId: id)
-        #expect(count() == 3 && compared == 1)
-        // Check Files keeps what the listen found.
         #expect(try f.service.checkFiles().booksWithFaults == [id])
         #expect(try faults(f, id) == [.partMissing])
-        try f.service.listenThrough(bookId: id)
         #expect(count() == 3 && compared == 1)
     }
 
-    @Test func AM62b_thePartsAreNotComparedWhileOneCouldNotBeHeard() throws {
+    /// A file that loses its end while it is listened to, as on a drive that goes away.
+    @Test(arguments: ["m4a", "mp3"]) func AM49c_aFileCutShortWhileItIsListenedToIsNotRecorded(format: String) throws {
         let f = try F()
-        let id = try mp3Parts(f, tracks: ["1", "2", "4"])
-        let real = f.service.listening.listen
-        f.service.listening.listen = { url, pace, progress, isCancelled in
-            if url.lastPathComponent == "2.mp3" { throw POSIXError(.EIO) }
-            return try real(url, pace, progress, isCancelled)
+        let paths = (1...2).map { "Ann Author/Cut/\($0).\(format)" }
+        try FileManager.default.createDirectory(at: f.lib("Ann Author/Cut"), withIntermediateDirectories: true)
+        for path in paths {
+            // Longer than what the engine reads at a time.
+            if format == "mp3" { try M.makeSilentMP3(seconds: 240).write(to: f.lib(path)) } else { try M.makeAAC(at: f.lib(path), seconds: 240) }
         }
-        #expect(try f.service.listenThrough(bookId: id).notListened.count == 1)
-        #expect(try faults(f, id).isEmpty)
-        // A part that cannot be read for the comparing: said, and tried again next time.
-        f.service.listening.listen = real
-        let parts = f.service.readParts
-        f.service.readParts = { _, _ in throw POSIXError(.EIO) }
-        #expect(try f.service.listenThrough(bookId: id).notListened.map(\.reason) == [ListenText.partsAway])
-        f.service.readParts = parts
-        try f.service.listenThrough(bookId: id)
-        #expect(try faults(f, id) == [.partMissing])
-    }
-
-    @Test func AM62c_whatIsWrongWithThePartsIsInTheReport() throws {
-        let f = try F()
-        let id = try mp3Parts(f, tracks: ["1", "2", "4"])
-        var comparing = 0
-        let first = try f.service.listenThrough(bookId: id, comparingParts: { comparing += 1 })
-        #expect(first.files == 3 && first.damaged.isEmpty && first.hasOtherFaults && comparing == 1)
-        // Found before, and still so: nothing is compared again, but it is still said.
-        let second = try f.service.listenThrough(bookId: id, comparingParts: { comparing += 1 })
-        #expect(second.files == 0 && second.hasOtherFaults && comparing == 1)
-
-        let other = try F()
-        let sound = try mp3Parts(other, tracks: ["1", "2", "3"])
-        #expect(try !other.service.listenThrough(bookId: sound).hasOtherFaults)
+        let id = try shelve(f, "Cut", paths)
+        let first = f.lib(paths[0]), whole = try Data(contentsOf: first)
+        var cut = false
+        let report = try f.service.listenThrough(bookId: id, progress: { done in
+            guard !cut, done > 0 else { return }
+            cut = true
+            #expect(truncate(first.path, 1000) == 0)
+        })
+        let files = try f.store.files(bookId: id)
+        #expect(cut && report.files == 1 && report.damaged.isEmpty && !report.stopped)
+        #expect(report.notListened.map(\.fileId) == [files[0].id] && report.notListened.map(\.reason) == [ListenText.away])
+        #expect(files.map { $0.checked?.listen != nil } == [false, true])
+        // It is back, and is listened to.
+        try whole.write(to: first)
+        #expect(try f.service.listenThrough(bookId: id).files == 1)
     }
 
     // MARK: What lists read

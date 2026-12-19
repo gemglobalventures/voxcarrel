@@ -9,9 +9,6 @@ public struct ListenReport: Sendable {
     public var damaged: [Int64] = []
     /// Files that were not listened to, each with why, as a sentence.
     public var notListened: [(fileId: Int64, reason: String)] = []
-    /// True when the book's parts do not fit together, as compared now or by an earlier
-    /// listen that still holds.
-    public var hasOtherFaults = false
     /// True when it was stopped before every file had been listened to.
     public var stopped = false
 
@@ -24,7 +21,6 @@ public enum ListenText {
     public static let notSound = "It cannot be read as the kind of file its name says it is."
     public static let notHandled = "Its sound is of a kind that cannot be listened through."
     public static let changed = "It was changed while it was listened to."
-    public static let partsAway = "The parts of the book could not be compared, because one could not be read now."
 }
 
 /// How a file is listened to, and how BookMend is asked whether the damage found can be
@@ -104,19 +100,17 @@ extension LibraryService {
     ///
     /// What was found is kept a file at a time: a listen that is stopped loses only the
     /// file in hand. A file that cannot be listened to is named in the answer with why,
-    /// nothing is recorded of it, and the others go on. When every file has been heard,
-    /// the parts of a book with an MP3 are compared, which Check Files leaves to this.
+    /// nothing is recorded of it, and the others go on. How the files fit together as the
+    /// book's parts is for Check Files to say (`settleParts`).
     ///
     /// Blocks while it decodes: seconds to minutes for a long book.
     ///
     /// - Parameters:
     ///   - progress: Called with how much of what is to be listened to has been, from 0 to 1.
-    ///   - comparingParts: Called when all has been listened to and the parts are about to
-    ///     be compared, which reads them all once more.
     ///   - isCancelled: Asked all through; once true the listen stops.
     @discardableResult
     public func listenThrough(
-        bookId: Int64, pace: Pace = .full, progress: (Double) -> Void = { _ in }, comparingParts: () -> Void = {},
+        bookId: Int64, pace: Pace = .full, progress: (Double) -> Void = { _ in },
         isCancelled: () -> Bool = { false }
     ) throws -> ListenReport {
         guard try store.book(id: bookId) != nil else { throw LibraryError.bookNotFound(bookId) }
@@ -169,10 +163,6 @@ extension LibraryService {
                 report.notListened.append((item.id, why))
             }
         }
-        if !report.stopped, report.notListened.isEmpty {
-            try comparePartsAfterListen(
-                ofBook: bookId, report: &report, comparingParts: comparingParts, isCancelled: isCancelled)
-        }
         return report
     }
 
@@ -212,42 +202,5 @@ extension LibraryService {
         else { return nil }
         try store.changeChecked(ofFiles: [id]) { _, checked in checked = .keeping(listen, with: checked) }
         return id
-    }
-
-    /// Compares the files of a book with an MP3 as its parts, unless they are what they
-    /// were when last compared, and keeps what is found as Check Files does: on the first
-    /// of them (`settleParts`).
-    private func comparePartsAfterListen(
-        ofBook bookId: Int64, report: inout ListenReport, comparingParts: () -> Void, isCancelled: () -> Bool
-    ) throws {
-        let audio = try store.files(bookId: bookId).filter { $0.role == .audio }
-        guard audio.count >= 2, !Self.partsAreCompared(audio), let holder = audio.first?.id,
-              let layout = partsLayout(of: audio)
-        else { return }
-        // Made before the files are read: one that changes meanwhile does not match it.
-        let key = partsKey(layout)
-        if let key, let before = audio.first?.checked, key == before.partsKey {
-            report.hasOtherFaults = before.findings.contains { $0.fault.isFoundAcrossParts }
-            return
-        }
-        if isCancelled() {
-            report.stopped = true
-            return
-        }
-        let found: [FileFinding]
-        do {
-            guard key != nil else { throw CocoaError(.fileReadUnknown) }
-            comparingParts()
-            found = try readParts(layout.root, layout.urls)
-        } catch {
-            report.notListened.append((holder, ListenText.partsAway))
-            return
-        }
-        report.hasOtherFaults = !found.isEmpty
-        // One that was first before and is not now no longer speaks for the book.
-        let others = audio.dropFirst().filter { $0.checked?.partsKey != nil }.compactMap(\.id)
-        try store.changeChecked(ofFiles: [holder] + others) { id, checked in
-            if id == holder { checked?.setParts(found, key: key) } else { checked?.setParts([], key: nil) }
-        }
     }
 }

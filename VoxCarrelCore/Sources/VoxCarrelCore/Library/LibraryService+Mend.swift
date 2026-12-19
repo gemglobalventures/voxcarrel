@@ -614,11 +614,30 @@ extension LibraryService {
             MetadataIOError.verificationFailed("it could not be shown that the mend can be undone")
         case is MP4Error, is MP3Error, is DecodeError:
             CocoaError(.fileReadCorruptFile)
+        case let error as POSIXError:
+            plainReadError(error)
         default:
             // What BookMend's checks of the mended copy throw has no public type.
             String(reflecting: type(of: error)).hasPrefix("BookMend.")
                 ? MetadataIOError.verificationFailed("the mended copy was not as it should be") : error
         }
+    }
+
+    /// An error of BookMend's reading of a file, which names the file, as the one the system's
+    /// own reading gives: that one is said in words, with the file's name. Any other is left
+    /// as it is.
+    private static func plainReadError(_ error: POSIXError) -> Error {
+        guard let path = error.userInfo[NSFilePathErrorKey] as? String else { return error }
+        let code: CocoaError.Code
+        switch error.code {
+        case .ENOENT, .ENOTDIR: code = .fileReadNoSuchFile
+        case .EACCES, .EPERM: code = .fileReadNoPermission
+        case .EIO, .ENXIO, .ENODEV, .ESTALE, .ETIMEDOUT, .ENOTCONN, .EBADF: code = .fileReadUnknown
+        default: return error
+        }
+        // The name of a working copy says nothing to anyone.
+        let isCopy = isBookMendCopy((path as NSString).lastPathComponent)
+        return CocoaError(code, userInfo: isCopy ? [:] : [NSFilePathErrorKey: path])
     }
 
     /// Whether an error says that a file could not be read or written now, and nothing of

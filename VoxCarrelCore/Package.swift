@@ -13,7 +13,7 @@ let package = Package(
         .package(url: "https://github.com/sbooth/CXXTagLib", from: "2.3.2"),
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.20"),
         // Finds and mends damaged audiobook files. Exact: before 1.0 a minor version may change the API.
-        .package(url: "https://github.com/gvdb-dev/bookmend", exact: "0.2.3"),
+        .package(url: "https://github.com/gvdb-dev/bookmend", exact: "0.2.4"),
     ],
     targets: [
         // Objective-C++ shim: the only target that sees TagLib's C++ headers. It also asks

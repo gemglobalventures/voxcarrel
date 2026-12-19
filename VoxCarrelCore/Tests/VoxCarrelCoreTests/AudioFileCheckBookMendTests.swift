@@ -187,32 +187,100 @@ import VoxCarrelFixtures
         #expect(try f.service.checkFiles().booksWithFaults == [id])
     }
 
-    @Test func AM61_checkFilesDoesNotReadMP3PartsThrough() throws {
+    /// Three MP3 parts of different lengths, numbered as given.
+    func mp3Book(_ f: F, _ title: String = "MP3", tracks: [String]) throws -> Int64 {
+        let paths = tracks.indices.map { "An Author/\(title)/\($0 + 1).mp3" }
+        try FileManager.default.createDirectory(at: f.lib("An Author/\(title)"), withIntermediateDirectories: true)
+        for (index, path) in paths.enumerated() {
+            try M.makeSilentMP3(seconds: Double(index + 1)).write(to: f.lib(path))
+            let changes = CTBChanges()
+            changes.setItems = ["TRCK": [tracks[index]]]
+            try CTBTagFile.writeMP3(atPath: f.lib(path).path, changes: changes)
+        }
+        return try shelve(f, title, paths)
+    }
+
+    @Test func AM61_checkFilesComparesTheMP3PartsOnce() throws {
         let f = try F()
-        let paths = (1...3).map { "An Author/MP3/\($0).mp3" }
-        try FileManager.default.createDirectory(at: f.lib("An Author/MP3"), withIntermediateDirectories: true)
-        for (index, path) in paths.enumerated() { try M.makeSilentMP3(seconds: Double(index + 1)).write(to: f.lib(path)) }
-        let id = try shelve(f, "MP3", paths)
+        let id = try mp3Book(f, tracks: ["1", "2", "4"])
         var calls = 0
-        f.service.readParts = { _, _ in calls += 1; return [] }
-        try f.service.checkFiles()
+        let real = f.service.readParts
+        f.service.readParts = { calls += 1; return try real($0, $1) }
+        var steps: [Int] = []
+        let first = try f.service.checkFiles(progress: { done, total, _ in steps += [done, total] })
+        #expect(first.read == 3 && first.booksWithFaults == [id] && calls == 1)
+        #expect(steps == [0, 4, 1, 4, 2, 4, 3, 4])
+        #expect(try f.service.fileFindings(ofBook: id).map { $0.findings.map(\.fault) } == [[.partMissing]])
 
-        // As a listen leaves them.
-        let files = try f.store.files(bookId: id)
-        let first = try #require(files.first), firstId = try #require(first.id)
-        let layout = try #require(f.service.partsLayout(of: files))
-        var checked = try #require(first.checked)
-        checked.setParts([FileFinding(.partMissing, "x")], key: f.service.partsKey(layout))
-        try f.store.setChecked([firstId: checked])
-        #expect(try f.service.checkFiles().booksWithFaults == [id])
+        let second = try f.service.checkFiles()
+        #expect(second.read == 0 && second.booksWithFaults == [id] && calls == 1)
         #expect(try f.service.checkFiles(again: true).booksWithFaults == [id])
-        #expect(try f.store.file(id: firstId)?.checked == checked)
+        #expect(calls == 2)
 
-        // A part changes: what was found may no longer be so.
-        try M.makeSilentMP3(seconds: 7).write(to: f.lib(paths[2]))
+        // A part changes: they are compared again, once.
+        let last = f.lib("An Author/MP3/3.mp3")
+        let changes = CTBChanges()
+        changes.setItems = ["TRCK": ["3"]]
+        try CTBTagFile.writeMP3(atPath: last.path, changes: changes)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: last.path)
         #expect(try f.service.checkFiles().booksWithFaults == [])
-        let after = try f.store.file(id: firstId)?.checked
-        #expect(after?.partsKey == nil && after?.findings == [] && calls == 0)
+        #expect(try f.service.checkFiles().booksWithFaults == [])
+        #expect(calls == 3)
+    }
+
+    /// A book with files of both kinds is compared too.
+    @Test func AM61b_aBookOfMP3AndM4AIsCompared() throws {
+        let f = try F()
+        try makeM4A(f, "An Author/Mixed/1.m4a", track: "1", seconds: 3)
+        try M.makeSilentMP3(seconds: 1).write(to: f.lib("An Author/Mixed/2.mp3"))
+        let id = try shelve(f, "Mixed", ["An Author/Mixed/1.m4a", "An Author/Mixed/2.mp3"])
+        #expect(try f.service.checkFiles().booksWithFaults == [id])
+        #expect(try f.service.fileFindings(ofBook: id).flatMap(\.findings).map(\.fault) == [.mixedFormats])
+    }
+
+    @Test func AM61c_anEditedMP3BookIsFoundAgainToBeWhatItIs() throws {
+        let f = try F()
+        let id = try mp3Book(f, tracks: ["1", "2", "3"])
+        // The same sound twice, which no edit of the details changes.
+        let copy = f.lib("An Author/MP3/3.mp3")
+        try FileManager.default.removeItem(at: copy)
+        try FileManager.default.copyItem(at: f.lib("An Author/MP3/2.mp3"), to: copy)
+        let faults = { try f.service.fileFindings(ofBook: id).flatMap(\.findings).map(\.fault) }
+        try f.service.checkFiles()
+        #expect(try faults().contains(.partDuplicated))
+
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.metadata.title = "Another Title"
+        guard case .saved? = try f.service.save([edit]).first else { Issue.record("not saved"); return }
+        let report = try f.service.checkFiles()
+        #expect(report.read == 3 && report.booksWithFaults == [id])
+        #expect(try faults().contains(.partDuplicated))
+        #expect(try f.service.checkFiles().read == 0)
+        #expect(try faults().contains(.partDuplicated))
+    }
+
+    /// A part that may no longer be read once its own check is done: the engine's own error.
+    @Test(arguments: ["m4a", "mp3"]) func AM45g_aPartLostPartWayThroughTheCheckRecordsNothing(format: String) throws {
+        let f = try F()
+        let id = try format == "mp3" ? mp3Book(f, "Parts", tracks: ["1", "2", "4"]) : book(f, tracks: ["1", "2", "4"])
+        let other = try mp3Book(f, "Whole", tracks: ["1", "2", "4"])
+        let files = try f.store.files(bookId: id).map(f.store.url)
+        func set(_ mode: Int) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: files[1].path) }
+        defer { try? set(0o644) }
+        let real = f.service.checkAudio
+        f.service.checkAudio = { url, alone, print, reader in
+            let found = try real(url, alone, print, reader)
+            if url.path == files[2].path { try set(0) }
+            return found
+        }
+        let report = try f.service.checkFiles()
+        // Nothing is said of the parts, and the other book is gone on to.
+        #expect(report.read == 6 && report.away == 1 && report.booksWithFaults == [other])
+        #expect(try f.store.files(bookId: id).allSatisfy { $0.checked?.partsKey == nil && $0.checked?.findings == [] })
+        #expect(throws: POSIXError.self) { try f.service.partsFindings(f.store.files(bookId: id)) }
+        try set(0o644)
+        let next = try f.service.checkFiles()
+        #expect(next.read == 0 && next.away == 0 && next.booksWithFaults == [id, other].sorted())
     }
 
     @Test func AM45e_raisingTheChecksReachesABookThatDidNotChange() throws {
@@ -443,9 +511,11 @@ import VoxCarrelFixtures
             let folder = "Author \(index % 800)/Title \(index)"
             try FileManager.default.createDirectory(at: f.lib(folder), withIntermediateDirectories: true)
             let files = try (0..<each).map { part in
-                let path = "\(folder)/Part \(part + 1).m4a"
+                // Every other book is of MP3 parts.
+                let format: FileFormat = index.isMultiple(of: 2) ? .m4a : .mp3
+                let path = "\(folder)/Part \(part + 1).\(format.rawValue)"
                 try Data("x".utf8).write(to: f.lib(path))
-                return BookFile(path: path, format: .m4a, role: .audio, position: part)
+                return BookFile(path: path, format: format, role: .audio, position: part)
             }
             return (VoxCarrelCore.Book(metadata: BookMetadata(title: "Title \(index)", authors: ["An Author"])), files)
         })

@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gvdb-dev/bookmend",
       "state" : {
-        "revision" : "9e7202d1a774bbd0a1c6fcd72f7cacab3b99a35a",
-        "version" : "0.2.3"
+        "revision" : "dd2e709b9979dc3b990b77d1f6be7d2689f3238f",
+        "version" : "0.2.4"
       }
     },
     {

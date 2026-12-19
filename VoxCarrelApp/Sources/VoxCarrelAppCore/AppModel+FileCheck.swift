@@ -263,12 +263,6 @@ extension AppModel {
                             self.busyLabel = MendText.listening(done, book: index, of: ids.count)
                         }
                     },
-                    comparingParts: { [weak self] in
-                        Task { @MainActor [weak self] in
-                            guard let self, self.isCheckingFiles else { return }
-                            self.busyLabel = MendText.comparingParts
-                        }
-                    },
                     isCancelled: { stop.withLock { $0 } }))
             }
             failed = false

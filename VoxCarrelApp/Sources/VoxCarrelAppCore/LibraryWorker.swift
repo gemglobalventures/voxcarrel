@@ -1523,9 +1523,9 @@ public actor LibraryWorker {
 
     /// Listens through a book's audio for damage, and records what is found. No file is changed.
     public func listenThrough(
-        bookId: Int64, progress: @Sendable (Double) -> Void, comparingParts: @Sendable () -> Void, isCancelled: @Sendable () -> Bool
+        bookId: Int64, progress: @Sendable (Double) -> Void, isCancelled: @Sendable () -> Bool
     ) throws -> ListenReport {
-        try service.listenThrough(bookId: bookId, progress: progress, comparingParts: comparingParts, isCancelled: isCancelled)
+        try service.listenThrough(bookId: bookId, progress: progress, isCancelled: isCancelled)
     }
 
     // MARK: Series

@@ -21,7 +21,8 @@ public enum AudioFaults {
     }
 
     /// What is wrong with how the files of one book fit together as its parts: `files`
-    /// in their order by name, all below `root`. An MP3 among them is read through.
+    /// in their order by name, all below `root`. An MP3 among them is not read through,
+    /// unless the files are of more than one format and it does not state its length.
     ///
     /// - Throws: When a file could not be read now.
     static func parts(root: URL, files: [URL]) throws -> [FileFinding] {
@@ -29,46 +30,19 @@ public enum AudioFaults {
         do {
             found = try Parts.findings(for: BookMend.Book(root: root, files: files))
         } catch let error as PartsError {
-            // A part that was read once and could not be read again to compare its sound.
+            // A part that was read once and made no sense when it was read again to
+            // compare its sound: it changed meanwhile.
             if case .unreadable = error { throw error }
             // A link or a hidden file among them, which BookMend does not take for a part.
             return []
         }
-        // Tags that could not be read are taken for none: with the last file still
-        // there, the drive did not go away before its tags were read.
-        if let last = files.last { try AudioFileCheck.confirmCanBeRead(last) }
-        let passedOver = found.filter { $0.fault == .notHandled && $0.detail?.contains(Self.notRead) == true }
-        guard !passedOver.isEmpty else { return fileFindings(found) }
-        // BookMend gives why only as text, so each is read again: an error that is not
-        // of the file itself is thrown on.
-        for finding in passedOver {
-            let file = files.first { file in
-                let path = file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
-                return finding.detail?.hasPrefix(path + Self.notRead) == true
-            }
-            guard let file, try !makesSense(file) else {
-                // It can be read after all, so it was out of reach for a moment.
-                throw CocoaError(.fileReadUnknown)
-            }
-        }
-        // A part that was passed over would be taken for a missing one.
-        return fileFindings(found.filter { $0.fault != .partMissing })
+        // A part that makes no sense is passed over, and would be taken for a missing one.
+        let passedOver = found.contains { $0.fault == .notHandled && $0.detail?.contains(Self.notRead) == true }
+        return fileFindings(passedOver ? found.filter { $0.fault != .partMissing } : found)
     }
 
-    /// What BookMend says, after its path, of a part it could not read.
+    /// What BookMend says, after its path, of a part it could not make sense of.
     private static let notRead = " cannot be read ("
-
-    /// Whether BookMend can read an audio file. Throws when the file could not be read now.
-    private static func makesSense(_ url: URL) throws -> Bool {
-        do {
-            if FileFormat(url: url) == .mp3 { _ = try MP3Audio(url) } else { _ = try MP4Audio(url) }
-            return true
-        } catch is MP4Error {
-            return false
-        } catch is MP3Error {
-            return false
-        }
-    }
 
     /// What BookMend found, as findings of a file. A fault is matched by name; what
     /// BookMend does not handle is left out, as it says nothing of the file. Its details

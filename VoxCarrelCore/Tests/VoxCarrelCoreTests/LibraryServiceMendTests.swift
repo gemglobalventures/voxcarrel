@@ -477,6 +477,63 @@ import VoxCarrelFixtures
         #expect(kept(f, "").isEmpty && !names(f).contains { $0.contains(".bookmend") })
     }
 
+    /// The engine itself fails to read the second file, which was readable until then.
+    @Test func AM24h_aFileLostAsItIsMendedChangesNothing() throws {
+        let f = try F()
+        let first = try heardBook(f, "First"), second = try heardBook(f, "Second")
+        let urls = [try url(f, first), try url(f, second)]
+        let before = try urls.map(sha), rows = [try row(f, first), try row(f, second)]
+        let label = try f.service.undoLabel()
+        func set(_ mode: Int) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: urls[1].path) }
+        defer { try? set(0o644) }
+        let asked = watching(f) { if $0 == urls[1] { try set(0) } }
+        let thrown = #expect(throws: CocoaError.self) { try mend(f, [first, second], [.silence]) }
+        // Said as other files that cannot be read are, with the file's name.
+        #expect(thrown?.code == .fileReadNoPermission && thrown?.localizedDescription.contains(urls[1].lastPathComponent) == true)
+        try set(0o644)
+        #expect(asked.only.count == 2)
+        #expect(try urls.map(sha) == before && f.service.undoLabel() == label)
+        #expect(try [row(f, first), row(f, second)] == rows)
+        #expect(kept(f, "").isEmpty && !names(f).contains { $0.contains(".bookmend") })
+    }
+
+    /// A mend listens first where the kept listen no longer holds; the file loses its end then.
+    @Test func AM24i_aFileCutShortWhileAMendListensIsNotMended() throws {
+        let f = try F()
+        let id = try damagedBook(f, seconds: 240)
+        try f.service.listenThrough(bookId: id)
+        let file = try url(f, id)
+        // Touched, so that what was heard is of another file.
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
+        let before = try row(f, id), label = try f.service.undoLabel()
+        var cut = false
+        #expect(throws: CocoaError.self) {
+            try f.service.mendAudio(fileIds: [try fileId(f, id)], kinds: [.silence], progress: { done in
+                guard !cut, done > 0 else { return }
+                cut = true
+                #expect(truncate(file.path, 1000) == 0)
+            })
+        }
+        #expect(cut && QuickFileStamp(of: file)?.size == 1000)
+        #expect(try row(f, id) == before && f.service.undoLabel() == label)
+        #expect(kept(f, "").isEmpty && !names(f).contains { $0.contains(".bookmend") })
+    }
+
+    @Test func AM24j_aReadErrorOfTheEnginesNamesTheFileInPlainWords() {
+        func said(_ code: POSIXErrorCode, _ path: String?) -> String {
+            LibraryService.describeMend(POSIXError(code, userInfo: path.map { [NSFilePathErrorKey: $0] } ?? [:]))
+        }
+        #expect(said(.EIO, "/Books/A Book.m4b").contains("A Book.m4b"))
+        #expect(!said(.EIO, "/Books/A Book.m4b").contains("nput/output"))
+        #expect(said(.ENOENT, "/Books/A Book.m4b") != said(.EIO, "/Books/A Book.m4b"))
+        // A working copy's name means nothing to anyone.
+        #expect(!said(.EIO, "/Books/.bookmend-\(UUID().uuidString).m4b").contains("bookmend"))
+        // One that names no file is not known to be of reading one.
+        #expect(LibraryService.plainMendError(POSIXError(.ENOSPC)) is POSIXError)
+        // The disk is full is said as it is.
+        #expect(LibraryService.plainMendError(POSIXError(.ENOSPC, userInfo: [NSFilePathErrorKey: "/a"])) is POSIXError)
+    }
+
     @Test func AM24b_aMendThatCannotBeRecordedIsTakenBack() throws {
         let f = try F()
         let id = try heardBook(f)

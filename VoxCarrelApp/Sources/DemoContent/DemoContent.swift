@@ -70,7 +70,8 @@ public enum DemoContent {
         let trainCover = cover.next(train, square: true)
         for part in 1...4 {
             let url = trainFolder.appendingPathComponent("Night Train to Vostok - Part \(part).mp3")
-            try write(MediaFixtures.makeSilentMP3(seconds: 1), to: url)
+            // Each of its own length: silence of one length would be one part four times.
+            try write(MediaFixtures.makeSilentMP3(seconds: 0.9 + Double(part) / 10), to: url)
             try FileMetadataIO().write(
                 train, cover: .set(trainCover), part: PartPosition(index: part, count: 4), to: url)
         }

@@ -15,12 +15,8 @@ struct PartsLayout {
 }
 
 extension LibraryService {
-    /// Whether Check Files compares a book's audio files as its parts: there are two or
-    /// more, and none is an MP3, which would have to be read through. A book with an
-    /// MP3 is compared when it is listened to.
-    static func partsAreCompared(_ audio: [BookFile]) -> Bool {
-        audio.count >= 2 && !audio.contains { $0.format == .mp3 }
-    }
+    /// Whether Check Files compares a book's audio files as its parts: there are two or more.
+    static func partsAreCompared(_ audio: [BookFile]) -> Bool { audio.count >= 2 }
 
     /// The root and the order of a book's audio files; `files` may hold its others too.
     /// Nil for a book with no audio. Worked out from the paths alone.
@@ -78,8 +74,7 @@ extension LibraryService {
     }
 
     /// Compares a book's files as its parts where they are not what they were when last
-    /// compared, and keeps what is found on the first of them. For a book with an MP3
-    /// nothing is read: what a listen found stays while the files are the same.
+    /// compared, and keeps what is found on the first of them.
     ///
     /// - Parameters:
     ///   - audio: The book's audio files, by position.
@@ -99,22 +94,20 @@ extension LibraryService {
             other.setParts([], key: nil)
             changed[id] = other
         }
-        let comparing = Self.partsAreCompared(audio)
-        guard comparing || first.partsKey != nil else { return changed }
-        var key: String?
-        if audio.count >= 2, let layout = partsLayout(of: audio) {
-            key = partsKey(layout) { file in
-                file.id.flatMap { known[$0] }.map { QuickFileStamp(size: $0.size, modified: $0.modified) }
-            }
-            if comparing, again || key != first.partsKey {
-                willRead(layout.root.lastPathComponent)
-                first.setParts(try partsFindings(audio), key: key)
+        guard Self.partsAreCompared(audio), let layout = partsLayout(of: audio) else {
+            // One file is left of a book that had more.
+            if first.partsKey != nil {
+                first.setParts([], key: nil)
                 changed[holder] = first
-                return changed
             }
+            return changed
         }
-        if key != first.partsKey {
-            first.setParts([], key: nil)
+        let key = partsKey(layout) { file in
+            file.id.flatMap { known[$0] }.map { QuickFileStamp(size: $0.size, modified: $0.modified) }
+        }
+        if again || key != first.partsKey {
+            willRead(layout.root.lastPathComponent)
+            first.setParts(try partsFindings(audio), key: key)
             changed[holder] = first
         }
         return changed

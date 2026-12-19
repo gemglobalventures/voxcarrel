@@ -1,13 +1,13 @@
 {
-  "originHash" : "19dd1639abc55e6368cd149ccde3ea7bc36330312ff8eaaf53c483e976a13a4a",
+  "originHash" : "cdef0074b0fd88e2a021ceadd6ac5139508e835a890c0a0d3d33059e3c5850b4",
   "pins" : [
     {
       "identity" : "bookmend",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gvdb-dev/bookmend",
       "state" : {
-        "revision" : "9e7202d1a774bbd0a1c6fcd72f7cacab3b99a35a",
-        "version" : "0.2.3"
+        "revision" : "dd2e709b9979dc3b990b77d1f6be7d2689f3238f",
+        "version" : "0.2.4"
       }
     },
     {
