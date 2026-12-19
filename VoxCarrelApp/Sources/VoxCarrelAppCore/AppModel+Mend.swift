@@ -61,9 +61,11 @@ public enum MendText {
         why.hasSuffix(".") ? why : "Part of this would be left as it is: \(why)."
     }
 
-    /// A part that would be left out of a re-encode of the others.
-    static func leftOut(_ name: String, _ why: String) -> String {
-        "\"\(name)\" would be left as it is: " + (why.hasSuffix(".") ? String(why.dropLast()) : why) + "."
+    static let nothingToReencode = "Nothing in this book can be re-encoded."
+
+    /// A part that would be left out of a re-encode.
+    static func leftOut(_ name: String?, _ why: String) -> String {
+        (name.map { "\"\($0)\"" } ?? "A file") + " would be left as it is: " + (why.hasSuffix(".") ? String(why.dropLast()) : why) + "."
     }
 
     static let mp3NotReencoded = "MP3 books are not re-encoded"
@@ -71,6 +73,7 @@ public enum MendText {
     // MARK: While it works, and in the sheets
 
     static let readingChapters = "Reading the chapters…"
+    static let comparingFormats = "Comparing the files of this book… This can take a while."
     static let readingOrder = "Reading the track numbers…"
     static let reencoding = "Re-encoding… This can take a while."
     static let orderingParts = "Putting the parts in order…"
@@ -80,12 +83,18 @@ public enum MendText {
     static func mendingLabel(_ done: Double, files: Int, listens: Int) -> String {
         let percent = "\(Int(done * 100))%"
         guard files > 1 else {
-            return listens > 0 && done < 1 ? "Listening through it again before mending… \(percent)" : "Mending 1 file…"
+            return listens > 0 && done < 1 ? "Listening through it again before mending… \(percent)" : "Mending 1 file… This can take a while."
         }
         return "Mending \(files) files" + (listens > 0 ? ", listening through \(listens) again first" : "") + ": \(percent)…"
     }
 
     static let chaptersHeading = "Write These Chapters?"
+    /// The note over the chapters when a list is left in the only file there is.
+    static let chaptersNoteOneLeft = "One of the chapter lists in the file will hold these chapters. The other cannot be written "
+        + "and stays as it is, so some players can go on showing its chapters. The sound is not touched, and Undo puts the file back exactly."
+    static func listLeft(_ name: String) -> String {
+        "One of the chapter lists in \"\(name)\" cannot be written and stays as it is, so some players can go on showing its chapters."
+    }
     static let chaptersNote = "Every chapter list in the file will hold these chapters. The sound is not touched, and Undo puts the file back exactly."
     static let writeChapters = "Write These Chapters"
     static let mendAllNote = "These chapters will be written, and everything else that can be mended safely is mended with them. Undo puts the files back exactly."
@@ -279,6 +288,8 @@ public struct MendChapters: Equatable, Sendable {
         public var id: Int64
         public var name: String
         public var lines: [ChapterLine]
+        /// One of the file's lists cannot be written, and stays as it is.
+        var leavesAList = false
     }
 
     public var files: [File]
@@ -287,7 +298,10 @@ public struct MendChapters: Equatable, Sendable {
     var isAll: Bool
 
     public var heading: String { isAll ? MendText.mendAll : MendText.chaptersHeading }
-    public var note: String { isAll ? MendText.mendAllNote : MendText.chaptersNote }
+    public var note: String {
+        guard isAll else { return files.contains(where: \.leavesAList) ? MendText.chaptersNoteOneLeft : MendText.chaptersNote }
+        return ([MendText.mendAllNote] + files.filter(\.leavesAList).map { MendText.listLeft($0.name) }).joined(separator: " ")
+    }
     public var writeTitle: String { isAll ? MendText.mendAll : MendText.writeChapters }
 }
 
@@ -305,6 +319,8 @@ public struct PartsToOrder: Equatable, Sendable {
     var byTracks: [String]?
     var byNames: [String]
     var namesGoAgainstDiscs: Bool
+    /// The same, as the library is told of them when one is chosen.
+    var shown: PartsOrderShown
     var partIsMissing = false
     public internal(set) var order: PartsChoice
 
@@ -322,31 +338,21 @@ public struct PartsToOrder: Equatable, Sendable {
 
 // MARK: What the worker is asked, and answers
 
-/// What re-encoding a book would do, as the inspector offers it.
+/// What re-encoding a book would do, as it is told before the question is asked.
 struct ReencodeOffer: Equatable, Sendable {
     /// Whether there is a file to re-encode.
-    var canBegin = false
-    /// Why there is none, or what would be left out.
+    var canBegin: Bool
+    /// What would be left as it is, or why nothing can be done; nil when all would be done.
     var note: String?
-    var away: String?
-
-    static let away = ReencodeOffer(away: MendText.away)
-
-    private init(away: String) { self.away = away }
 
     /// - Parameter refused: The files that differ and would be left, each by its name, with why.
-    init(files: Int, refused: [(name: String, reason: String)]) {
+    init(files: Int, refused: [(name: String?, reason: String)]) {
         canBegin = files > 0
-        if files > 0 {
-            let lines = refused.prefix(3).map { MendText.leftOut($0.name, $0.reason) }
-            let more = refused.count - lines.count
-            note = lines.isEmpty ? nil : lines.joined(separator: " ") + (more > 0 ? " So would \(more) more." : "")
-        } else {
-            // Each reason once.
-            var said: Set<String> = []
-            let reasons = refused.map(\.reason).filter { said.insert($0).inserted }.prefix(3).map(MendText.refused)
-            note = reasons.isEmpty ? MendText.noLongerFound : reasons.joined(separator: " ")
-        }
+        // A long list is cut short: the message has to fit on the screen.
+        let lines = refused.prefix(4).map { MendText.leftOut($0.name, $0.reason) }
+        let more = refused.count - lines.count
+        let left = lines.isEmpty ? nil : lines.joined(separator: " ") + (more > 0 ? " So would \(more) more." : "")
+        note = canBegin ? left : left.map { MendText.nothingToReencode + " " + $0 } ?? MendText.noLongerFound
     }
 }
 
@@ -380,8 +386,24 @@ struct MendDone: Equatable, Sendable {
 /// What a re-encode came to, its files by their names.
 struct ReencodeDone: Equatable, Sendable {
     var reencoded = 0
+    /// How many files that differ were not re-encoded.
+    var left = 0
+    /// How many of the files as they were are in the Trash.
+    var trashed = 0
     var refused: [ResultSummary.Line] = []
     var keptAt: [URL] = []
+}
+
+extension ReencodeDone {
+    /// - Parameter names: The names of the book's files, by their rows as they are now.
+    init(_ report: ReencodeReport, names: [Int64: String]) {
+        self.init(
+            reencoded: report.reencoded.count,
+            // One that was re-encoded and differs still is named too, and was not left.
+            left: Set(report.refused.map(\.0)).subtracting(report.reencoded).count, trashed: report.trashed,
+            refused: report.refused.map { UserMessage.leftLine(names[$0.0], $0.1) },
+            keptAt: report.keptAt)
+    }
 }
 
 // MARK: The mends
@@ -397,6 +419,7 @@ extension AppModel {
     ///
     /// One file is asked about at a time, so that the library answers other questions in between.
     public func workOutMends() {
+        mendsAreWorkedOut = mendsAudio
         guard mendsAudio, let worker, case .one(let detail, _) = inspecting, !detail.row.book.keptOutside,
               detail.files.contains(where: { !$0.faultsToMend.isEmpty })
         else { return }
@@ -404,42 +427,40 @@ extension AppModel {
         spawn {
             var found: [Int64: FileMends] = [:]
             for file in detail.files where !file.faultsToMend.isEmpty {
-                found[file.id] = await worker.mends(of: file)
+                found[file.id] = await worker.mends(of: file, isAllMP3: detail.isAllMP3)
                 guard generation == self.inspectorGeneration else { return }
             }
             await self.beforeUsingMends?(bookId)
-            guard self.show(found, inBook: bookId, generation) else { return }
-            // Last, as the MP3 files beside others are read through for it.
-            guard let holder = detail.files.first(where: { $0.faultsToMend.contains(.mixedFormats) }),
-                  var mends = found[holder.id]
-            else { return }
-            if detail.isAllMP3 {
-                mends.notes[.mixedFormats] = MendText.refused(MendText.mp3NotReencoded)
-            } else {
-                let offer = await worker.reencodeOffer(ofBook: bookId, files: detail.files)
-                if offer.canBegin, let button = MendButton(.mixedFormats) { mends.buttons.append(button) }
-                mends.notes[.mixedFormats] = offer.note
-                if let away = offer.away { mends.away = away }
-            }
-            _ = self.show([holder.id: mends], inBook: bookId, generation)
+            self.show(found, inBook: bookId, generation)
         }
     }
 
-    /// False when the book is no longer the one shown, or has been read again since.
-    private func show(_ mends: [Int64: FileMends], inBook bookId: Int64, _ generation: Int) -> Bool {
-        guard generation == inspectorGeneration, case .one(var detail, let draft) = inspecting, detail.row.id == bookId
-        else { return false }
+    /// Takes note of a licence that was put in or taken out while a book is shown: its buttons
+    /// come, or go. Does nothing while the licence is as it was.
+    public func noteLicence() {
+        guard mendsAudio != mendsAreWorkedOut else { return }
+        if mendsAudio { return workOutMends() }
+        mendsAreWorkedOut = false
+        guard case .one(var detail, let draft) = inspecting else { return }
+        for index in detail.files.indices { detail.files[index].mends = FileMends() }
+        inspecting = .one(detail, draft)
+    }
+
+    /// Not when the book is no longer the one shown, has been read again since, or the licence went.
+    private func show(_ mends: [Int64: FileMends], inBook bookId: Int64, _ generation: Int) {
+        guard mendsAudio, generation == inspectorGeneration, case .one(var detail, let draft) = inspecting,
+              detail.row.id == bookId
+        else { return }
         for index in detail.files.indices {
             if let known = mends[detail.files[index].id] { detail.files[index].mends = known }
         }
         inspecting = .one(detail, draft)
-        return true
     }
 
     /// The inspected book, when its files may be mended now.
     private var bookToMend: BookDetail? {
         // SV7, FL12
-        guard mendsAudio, filesCanChange, busyLabel == nil, case .one(let detail, _) = inspecting,
+        guard canMend, case .one(let detail, _) = inspecting,
               !holdsMissing([detail.row.id]), !detail.row.book.keptOutside
         else { return nil }
         return detail
@@ -508,7 +529,7 @@ extension AppModel {
 
     /// Reads the chapters that would be written, and shows them.
     private func showChapters(_ wanted: [MendWanted], isAll: Bool) async {
-        guard canMend, let worker = await begin(MendText.readingChapters) else { return }
+        guard let worker = await begin(MendText.readingChapters) else { return }
         do {
             guard await worker.booksAreReachable() else { throw LibraryError.booksNotReachable }
             let sheet = try await worker.chaptersToWrite(wanted, isAll: isAll)
@@ -536,15 +557,32 @@ extension AppModel {
 
     // MARK: Re-encoding
 
-    /// Asks whether to re-encode the inspected book's files that differ (`PendingPrompt.reencode`).
+    /// Compares the inspected book's files, and asks whether to re-encode those that differ
+    /// (`PendingPrompt.reencode`). Where none can be re-encoded, says why, and asks nothing.
     public func askToReencode() async {
-        guard canMend, let detail = bookToMend else { return }
-        raise(.reencode(bookId: detail.row.id, isOneFile: detail.files.filter { $0.file.role == .audio }.count == 1))
+        guard let detail = bookToMend, let worker = await begin(MendText.comparingFormats) else { return }
+        let id = detail.row.id
+        var offer: ReencodeOffer?
+        do {
+            guard await worker.booksAreReachable() else { throw LibraryError.booksNotReachable }
+            offer = try await worker.reencodeOffer(ofBook: id)
+        } catch {
+            show(error)
+        }
+        // Nothing in the library was changed, so there is nothing to read again.
+        busyLabel = nil
+        guard let offer, inspects(id) else { return }
+        guard offer.canBegin else {
+            alert = offer.note
+            return
+        }
+        let isOneFile = detail.files.filter { $0.file.role == .audio }.count == 1
+        _ = raise(.reencode(bookId: id, isOneFile: isOneFile, left: offer.note))
     }
 
     /// Goes on with the re-encode that was asked about.
     public func confirmReencode() async {
-        guard busyLabel == nil, case .reencode(let bookId, _) = storedPrompt else { return }
+        guard busyLabel == nil, case .reencode(let bookId, _, _) = storedPrompt else { return }
         storedPrompt = nil
         guard inspects(bookId) else { return }
         await reencodeMixed()
@@ -557,13 +595,9 @@ extension AppModel {
         let id = detail.row.id
         await perform(MendText.reencoding) { worker in
             guard await worker.booksAreReachable() else { throw LibraryError.booksNotReachable }
-            let report = try await worker.reencodeMixed(bookId: id)
-            let names = try await worker.fileNames(of: report.refused.map(\.0))
-            let done = ReencodeDone(
-                reencoded: report.reencoded.count,
-                refused: report.refused.map { UserMessage.leftLine(names[$0.0], $0.1) }, keptAt: report.keptAt)
+            let done = try await worker.reencode(bookId: id)
             let summary = UserMessage.reencodeSummary(of: done)
-            if summary.isClean { alert = UserMessage.reencoded(done.reencoded) } else { result = summary }
+            if summary.isClean { alert = UserMessage.reencoded(done) } else { result = summary }
         }
     }
 
@@ -571,7 +605,7 @@ extension AppModel {
 
     /// Reads the orders the inspected book's parts can be put in, and shows them.
     private func showPartsOrder() async {
-        guard canMend, let detail = bookToMend, let worker = await begin(MendText.readingOrder) else { return }
+        guard let detail = bookToMend, let worker = await begin(MendText.readingOrder) else { return }
         do {
             guard await worker.booksAreReachable() else { throw LibraryError.booksNotReachable }
             var sheet = try await worker.partsToOrder(bookId: detail.row.id)
@@ -593,11 +627,11 @@ extension AppModel {
     /// Puts the inspected book's parts in this order. Closes the sheet it was chosen in.
     public func putPartsInOrder(order: PartsChoice) async {
         guard let detail = bookToMend else { return }
-        let id = partsToOrder?.bookId ?? detail.row.id
+        let id = partsToOrder?.bookId ?? detail.row.id, shown = partsToOrder?.shown
         partsToOrder = nil
         let titles = [id: rows.first { $0.id == id }?.book.title ?? detail.row.book.title]
         await perform(MendText.orderingParts) { worker in
-            let summary = UserMessage.summary(of: try await worker.putPartsInOrder(bookId: id, order: order), titles: titles)
+            let summary = UserMessage.summary(of: try await worker.putPartsInOrder(bookId: id, order: order, shown: shown), titles: titles)
             if !summary.isClean { result = summary }
         }
     }

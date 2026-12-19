@@ -38,12 +38,12 @@ public actor LibraryWorker {
     private var keptDiskBytes: (signature: Int, bytes: Int64)?
     /// Each file's size on disk as last asked, by the file and where it was then.
     private var keptFileSizes: [Int64: (path: String, size: Int64)] = [:]
-    /// What mending a file would do as last worked out, by its place, with its size and date
-    /// then; and the same for re-encoding a book, with those of each of its files.
+    /// What mending a file would do as last worked out, by its place, with its size and date then.
     private var keptMendPlans: [String: (stamp: FileChecked, plan: MendPlan)] = [:]
-    private var keptReencodeOffers: [Int64: (stamps: [String: FileChecked], offer: ReencodeOffer)] = [:]
-    /// How many of those have been worked out. For tests.
+    /// How many of those have been worked out, and how often the files of a book were compared
+    /// for a re-encode. For tests.
     private(set) var mendPlansRead = 0
+    private(set) var reencodePlansRead = 0
 
     /// Opens (creating if new) the library at `libraryRoot`.
     ///
@@ -1562,29 +1562,34 @@ public actor LibraryWorker {
         return FileChecked(fileAt: url, findings: [])
     }
 
-    /// What can be mended of what was found in a file, but for a re-encode, which is asked of
-    /// the book (`reencodeOffer`). Only the file's index is read, and only where it has changed
-    /// since it was last asked about.
-    func mends(of row: FileRow) -> FileMends {
+    /// What can be mended of what was found in a file. Only the file's index is read, and only
+    /// where it has changed since it was last asked about.
+    ///
+    /// What is done to the book as a whole is offered from the finding alone, and no file is
+    /// looked at for it: that can mean reading every part through, which is done when it is
+    /// asked for (`reencodeOffer`, `partsToOrder`).
+    /// - Parameter isAllMP3: Whether every audio file of the book is an MP3.
+    func mends(of row: FileRow, isAllMP3: Bool) -> FileMends {
         var mends = FileMends()
-        guard let stamp = stamp(of: row.url) else {
-            mends.away = MendText.away
-            return mends
-        }
         func offer(_ fault: FileFault) { if let button = MendButton(fault) { mends.buttons.append(button) } }
         for fault in row.faultsToMend {
             switch fault {
+            case .partsOrder: offer(fault)
+            case .mixedFormats:
+                if isAllMP3 { mends.notes[fault] = MendText.refused(MendText.mp3NotReencoded) } else { offer(fault) }
             case .soundDamaged:
+                guard stamp(of: row.url) != nil else {
+                    mends.away = MendText.away
+                    continue
+                }
                 // A refusal is of the file that was listened to. Another is listened to again first.
                 if let listen = row.file.checked?.listen, let why = listen.silenceRefused, listen.describes(fileAt: row.url) {
                     mends.notes[fault] = MendText.refused(why)
                 } else {
                     offer(fault)
                 }
-            case .partsOrder: offer(fault)
-            case .mixedFormats: break
             default:
-                guard let plan = mendPlan(of: row, stamp) else {
+                guard let stamp = stamp(of: row.url), let plan = try? mendPlan(of: row.file, stamp) else {
                     mends.away = MendText.away
                     continue
                 }
@@ -1600,39 +1605,30 @@ public actor LibraryWorker {
         return mends
     }
 
-    /// Nil when the file could not be read now, which is not remembered.
-    private func mendPlan(of row: FileRow, _ stamp: FileChecked) -> MendPlan? {
-        if let kept = keptMendPlans[row.file.path], kept.stamp == stamp { return kept.plan }
+    /// What mending a file would do. One that could not be read now is not remembered.
+    private func mendPlan(of file: BookFile, _ stamp: FileChecked) throws -> MendPlan {
+        if let kept = keptMendPlans[file.path], kept.stamp == stamp { return kept.plan }
+        guard let id = file.id else { throw LibraryError.fileNotFound(0) }
         mendPlansRead += 1
-        guard let plan = try? service.mendPlan(fileId: row.id) else { return nil }
+        let plan = try service.mendPlan(fileId: id)
         if keptMendPlans.count >= 2000 { keptMendPlans = [:] }
-        keptMendPlans[row.file.path] = (stamp, plan)
+        keptMendPlans[file.path] = (stamp, plan)
         return plan
     }
 
-    /// What re-encoding a book's files would do, for one that was found to hold more than one
-    /// format. The MP3 files beside others are read through for it, so it is never asked again
-    /// while none of the files has changed.
-    func reencodeOffer(ofBook bookId: Int64, files: [FileRow]) -> ReencodeOffer {
-        var stamps: [String: FileChecked] = [:]
-        for file in files where file.file.role == .audio {
-            guard let stamp = stamp(of: file.url) else { return .away }
-            stamps[file.file.path] = stamp
-        }
-        if let kept = keptReencodeOffers[bookId], kept.stamps == stamps { return kept.offer }
-        mendPlansRead += 1
-        let offer: ReencodeOffer
-        do {
-            let plan = try service.reencodePlan(bookId: bookId)
-            let names = Dictionary(files.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-            offer = ReencodeOffer(files: plan.files.count, refused: plan.refused.map { (names[$0.0] ?? "", $0.1) })
-        } catch {
-            if LibraryService.saysNotReadNow(error) { return .away }
-            offer = ReencodeOffer(files: 0, refused: [("", UserMessage.text(for: error))])
-        }
-        if keptReencodeOffers.count >= 200 { keptReencodeOffers = [:] }
-        keptReencodeOffers[bookId] = (stamps, offer)
-        return offer
+    /// What re-encoding a book's files would do. The MP3 files beside others are read through
+    /// for it, so it is worked out only when a person asks for the re-encode.
+    func reencodeOffer(ofBook bookId: Int64) throws -> ReencodeOffer {
+        reencodePlansRead += 1
+        let plan = try service.reencodePlan(bookId: bookId)
+        let names = try partNames(ofBook: bookId)
+        return ReencodeOffer(files: plan.files.count, refused: plan.refused.map { (names[$0.0], $0.1) })
+    }
+
+    /// Re-encodes a book's files that differ, and names them as they are afterwards.
+    func reencode(bookId: Int64) throws -> ReencodeDone {
+        let report = try service.reencodeMixed(bookId: bookId)
+        return ReencodeDone(report, names: (try? partNames(ofBook: bookId)) ?? [:])
     }
 
     /// The row of a file to mend as it is now.
@@ -1662,9 +1658,11 @@ public actor LibraryWorker {
             if item.kinds.contains(.chapters) {
                 let (id, file) = try row(of: item)
                 if let chapters = try service.plannedChapters(fileId: id) {
+                    guard let stamp = stamp(of: store.url(for: file)) else { throw LibraryError.booksNotReachable }
                     item.chapters = chapters
-                    sheet.files.append(
-                        .init(id: id, name: store.url(for: file).lastPathComponent, lines: ChapterLine.lines(chapters)))
+                    sheet.files.append(.init(
+                        id: id, name: store.url(for: file).lastPathComponent, lines: ChapterLine.lines(chapters),
+                        leavesAList: try mendPlan(of: file, stamp).leavesChapterList))
                 } else {
                     item.kinds.remove(.chapters)
                 }
@@ -1709,24 +1707,36 @@ public actor LibraryWorker {
         return names
     }
 
-    /// The orders a book's parts can be put in. The tags of each of its files are read.
-    func partsToOrder(bookId: Int64) throws -> PartsToOrder {
-        let order = try service.partsOrder(ofBook: bookId)
+    /// The names of a book's audio files, by their rows. Parts in a folder for each disc can
+    /// have the same names: then each is named with its folder.
+    private func partNames(ofBook bookId: Int64) throws -> [Int64: String] {
         var paths: [Int64: String] = [:]
-        for file in try store.files(bookId: bookId) { if let id = file.id { paths[id] = file.path } }
+        for file in try store.files(bookId: bookId) where file.role == .audio { if let id = file.id { paths[id] = file.path } }
         func last(_ count: Int) -> [Int64: String] {
             paths.mapValues { ($0 as NSString).pathComponents.suffix(count).joined(separator: "/") }
         }
-        // Parts in a folder for each disc can have the same names.
-        var names = last(1)
-        if Set(order.byNames.compactMap { names[$0] }).count < order.byNames.count { names = last(2) }
-        return PartsToOrder(
-            bookId: bookId, byTracks: order.byTracks?.compactMap { names[$0] }, byNames: order.byNames.compactMap { names[$0] },
-            namesGoAgainstDiscs: order.namesGoAgainstDiscs, order: order.byTracks == nil ? .names : .tracks)
+        let names = last(1)
+        return Set(names.values).count < names.count ? last(2) : names
     }
 
-    func putPartsInOrder(bookId: Int64, order: PartsChoice) throws -> [SaveOutcome] {
-        try service.putPartsInOrder(bookId: bookId, order: order == .tracks ? .tracks : .names)
+    /// The orders a book's parts can be put in. The tags of each of its files are read.
+    func partsToOrder(bookId: Int64) throws -> PartsToOrder {
+        let order = try service.partsOrder(ofBook: bookId), names = try partNames(ofBook: bookId)
+        var paths: [Int64: String] = [:]
+        for file in try store.files(bookId: bookId) { if let id = file.id { paths[id] = file.path } }
+        return PartsToOrder(
+            bookId: bookId, byTracks: order.byTracks?.compactMap { names[$0] }, byNames: order.byNames.compactMap { names[$0] },
+            namesGoAgainstDiscs: order.namesGoAgainstDiscs,
+            shown: PartsOrderShown(
+                byTracks: order.byTracks?.compactMap { paths[$0] }, byNames: order.byNames.compactMap { paths[$0] },
+                namesGoAgainstDiscs: order.namesGoAgainstDiscs),
+            order: order.byTracks == nil ? .names : .tracks)
+    }
+
+    /// - Parameter shown: What the person was shown; where the files give another order now,
+    ///   nothing is changed.
+    func putPartsInOrder(bookId: Int64, order: PartsChoice, shown: PartsOrderShown?) throws -> [SaveOutcome] {
+        try service.putPartsInOrder(bookId: bookId, order: order == .tracks ? .tracks : .names, shown: shown)
     }
 
     // MARK: Series

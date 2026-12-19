@@ -8,6 +8,12 @@ public struct MendPlan: Equatable, Sendable {
     /// Those that are there and would be left, each with why, in plain words. A fault can be
     /// here and in `mendable` too, when only one of two chapter lists can be mended.
     public var refused: [FileFault: String] = [:]
+    /// Whether one of the file's chapter lists would be left as it is while the other is
+    /// written: a player that reads that one goes on showing its chapters.
+    public var leavesChapterList: Bool {
+        let faults: [FileFault] = [.chaptersDisagree, .chaptersBroken]
+        return faults.contains(where: mendable.contains) && faults.contains { refused[$0] != nil }
+    }
 
     public init() {}
 }

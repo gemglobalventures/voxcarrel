@@ -12,6 +12,8 @@ public struct ReencodeReport: Sendable {
     /// The files as they were before that are still in the library folder: the Trash would
     /// not take one, or what is at its name now is not the file the re-encode made.
     public var keptAt: [URL] = []
+    /// How many of the files as they were before are in the Trash.
+    public var trashed = 0
 
     public init() {}
 }
@@ -136,6 +138,7 @@ extension LibraryService {
             }
             do {
                 try trashItem(file.kept)
+                report.trashed += 1
                 // A book that was moved meanwhile left its folder for this file's sake.
                 if !layout.urls.contains(file.url) {
                     removeEmptyFolders(from: file.kept.deletingLastPathComponent())

@@ -397,7 +397,7 @@ extension PendingPrompt {
             return files == 1
                 ? "Repair 1 file where it is, outside the library?"
                 : "Repair \(files) files where they are, outside the library?"
-        case .reencode(_, let isOneFile):
+        case .reencode(_, let isOneFile, _):
             return isOneFile ? MendText.reencodeFileTitle : MendText.reencodeTitle
         }
     }
@@ -463,8 +463,8 @@ extension PendingPrompt {
                 + " when the book was added, and VoxCarrel does not otherwise change "
                 + (files == 1 ? "it" : "them") + ". Repairing rewrites the length header in the file itself. "
                 + "Undo puts the file back exactly as it was."
-        case .reencode:
-            return MendText.reencodeLoss + " " + MendText.reencodeWait
+        case .reencode(_, _, let left):
+            return [MendText.reencodeLoss, MendText.reencodeWait, left].compactMap { $0 }.joined(separator: " ")
         }
     }
 }

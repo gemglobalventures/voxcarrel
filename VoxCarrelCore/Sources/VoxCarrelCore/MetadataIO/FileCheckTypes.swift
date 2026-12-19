@@ -361,6 +361,19 @@ public struct FileChecked: Codable, Equatable, Sendable {
         now.isSame(size: size, modified: modified)
     }
 
+    /// What was known of a file before something that has been taken back byte for byte, for
+    /// the file as it is now. What held for the file then holds again; what did not, as the
+    /// file had changed since, keeps the size and date it was of.
+    func again(_ rewrite: FileRewrite) -> FileChecked {
+        var checked = self
+        if describes(rewrite.before) {
+            checked.size = rewrite.after.size
+            checked.modified = rewrite.after.modified
+        }
+        if let listen { checked.listen = listen.carried(over: rewrite) }
+        return checked
+    }
+
     /// Puts what comparing the book's files found in place of what it found before.
     /// What was found in the file itself stays.
     mutating func setParts(_ found: [FileFinding], key: String?) {

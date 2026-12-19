@@ -60,7 +60,8 @@ public enum PendingPrompt: Equatable {
     case repairOutside(ids: [Int64], files: Int)
     /// Whether to re-encode the files of a book that differ in format, which Undo cannot take
     /// back. Answered with `AppModel.confirmReencode`, or dismissed by setting `prompt` to nil.
-    case reencode(bookId: Int64, isOneFile: Bool)
+    /// `left` says which of them would be left as they are, and why; nil when none would.
+    case reencode(bookId: Int64, isOneFile: Bool, left: String?)
 }
 
 public enum UnsavedChoice: Sendable {
@@ -1264,7 +1265,7 @@ public final class AppModel {
         }
         await perform("Undoing…") { worker in
             let report = try await worker.undoLast()
-            if !report.leftMended.isEmpty { self.alert = UserMessage.leftMended(report.leftMended.map(\.name)) }
+            if !report.leftMended.isEmpty { self.alert = UserMessage.leftMended(report) }
             // GH27: what is not saved yet goes back with the list, before it is read again.
             if let undone { self.returnUnsavedGenres(undone) }
         }
@@ -2044,6 +2045,8 @@ public final class AppModel {
     @ObservationIgnored var beforeApplyingRows: (@Sendable (String) async -> Void)?
     /// Awaited when a cover's file has been read, before the cover is given to the draft.
     @ObservationIgnored var beforeUsingCover: (@Sendable () async -> Void)?
+    /// Whether what can be mended was last worked out with the licence for it.
+    @ObservationIgnored var mendsAreWorkedOut = false
     /// Awaited when what can be mended in a book has been worked out, before it is shown.
     /// Given the book.
     @ObservationIgnored var beforeUsingMends: (@Sendable (Int64) async -> Void)?

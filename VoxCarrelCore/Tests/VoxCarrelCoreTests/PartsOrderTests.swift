@@ -127,6 +127,31 @@ private final class OneMoveFails: FileManager, @unchecked Sendable {
         #expect(f.hiddenTree().filter { $0.contains("moved-back") } == [])
     }
 
+    /// The order as it was shown: where the tags give another now, nothing is written.
+    @Test(arguments: [false, true]) func AM32f_onlyTheOrderThatWasShownIsWritten(byNames: Bool) throws {
+        let f = try F()
+        let id = try filed(f, tracks: ["3", "1", "2"])
+        func shown() throws -> PartsOrderShown {
+            let order = try f.service.partsOrder(ofBook: id)
+            let paths = Dictionary(uniqueKeysWithValues: try rows(f, id).compactMap { row in row.id.map { ($0, row.path) } })
+            return PartsOrderShown(
+                byTracks: order.byTracks?.compactMap { paths[$0] }, byNames: order.byNames.compactMap { paths[$0] },
+                namesGoAgainstDiscs: order.namesGoAgainstDiscs)
+        }
+        let order: PartOrder = byNames ? .names : .tracks, before = try shown()
+        try made.setTrack("1", in: f.store.url(for: try rows(f, id)[0]))
+        try made.setTrack("3", in: f.store.url(for: try rows(f, id)[1]))
+        let (was, stamped, label) = (try sounds(f, id), try stamps(f, id), try f.service.undoLabel())
+        #expect(reason(try f.service.putPartsInOrder(bookId: id, order: order, shown: before)) == MendReason.orderChanged)
+        #expect(try sounds(f, id) == was && stamps(f, id) == stamped && f.service.undoLabel() == label)
+
+        var read = 0
+        let now = try shown(), real = f.service.readTrackNumber
+        f.service.readTrackNumber = { read += 1; return real($0) }
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: order, shown: now)))
+        #expect(read == 3)
+    }
+
     @Test func AM31c_eachNumberIsReadOnceAndOnlyWhatIsWrongIsWritten() throws {
         let f = try F()
         let id = try filed(f, tracks: ["1/4", "3/4", "2/4", "4/4"])

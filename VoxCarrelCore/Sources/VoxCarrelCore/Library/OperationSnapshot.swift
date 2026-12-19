@@ -218,6 +218,15 @@ struct AudioMendState: Codable, Equatable {
     var undoFile: String
     /// The file's content print before it was mended; nil when it had none.
     var printBefore: String?
+    /// The size and date it had right before it was mended, by which what was known of it then
+    /// is known again once the mend is undone. Nil when they were not noted.
+    var sizeBefore: Int64?
+    var modifiedBefore: Double?
+
+    var stampBefore: QuickFileStamp? {
+        get { sizeBefore.flatMap { size in modifiedBefore.map { QuickFileStamp(size: size, modified: $0) } } }
+        set { (sizeBefore, modifiedBefore) = (newValue?.size, newValue?.modified) }
+    }
 }
 
 struct FileState: Codable, Equatable {

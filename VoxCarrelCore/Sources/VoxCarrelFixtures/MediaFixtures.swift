@@ -49,6 +49,17 @@ public enum MediaFixtures {
         try CTBTagFile.setMP4Chapters(list([(0, "Alpha"), (2, "Beta"), (4, "Gamma")]), quickTime: false, atPath: url.path)
     }
 
+    /// Spoils the second of the two lists of `setDisagreeingChapters`, so that it cannot be
+    /// read, and leaves the first.
+    public static func spoilNeroChapters(_ url: URL) throws {
+        var bytes = try Data(contentsOf: url)
+        guard let at = bytes.range(of: Data("chpl".utf8)) else { throw CocoaError(.fileReadCorruptFile) }
+        // The length of the first title: it runs past the end of the list.
+        let version1 = bytes[at.upperBound] == 1
+        bytes[at.upperBound + (version1 ? 9 : 5) + 8] = 0xFF
+        try bytes.write(to: url)
+    }
+
     /// Writes the track number of an MPEG-4 file ("2/3"), and the number of its disc when given.
     public static func setTrack(_ track: String, disc: String? = nil, in url: URL) throws {
         let changes = CTBChanges()

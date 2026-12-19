@@ -126,7 +126,7 @@ import VoxCarrelFixtures
         #expect(undone == UndoReport(label: "Mend 1 file"))
         #expect(try sha(file) == before)
         let back = try row(f, id)
-        #expect(back.contentPrint == print && back.checked == nil)
+        #expect(back.contentPrint == print && back.checked?.listen?.hasDamage == true)
         #expect(back.earlierPrints.contains(try #require(print)))
     }
 
@@ -1048,7 +1048,7 @@ import VoxCarrelFixtures
         #expect(try sha(one) == changed && sha(two) == before)
         // Its row says what it is.
         #expect(try row(f, first).contentPrint == mended.contentPrint && row(f, first).checked == mended.checked)
-        #expect(try row(f, second).checked == nil)
+        #expect(try row(f, second).checked?.listen?.hasDamage == true)
     }
 
     @Test func AM23b_aFileThatIsAwayIsNamedByUndo() throws {
@@ -1181,7 +1181,145 @@ import VoxCarrelFixtures
         #expect(try sha(file) == before)
         f.service.beforeCommit = nil
         #expect(try f.service.undoLastReporting() == UndoReport(label: "Mend 1 file"))
-        #expect(try sha(file) == before && row(f, id).checked == nil)
+        #expect(try sha(file) == before && row(f, id).checked?.listen?.describes(fileAt: file) == true)
+    }
+
+    // MARK: What is known again after an undo
+
+    /// The row of a file that was put back says what it said before, of the file as it is now.
+    func isBack(_ f: F, _ now: BookFile, _ before: BookFile) throws {
+        let (checked, known) = (try #require(now.checked), try #require(before.checked)), file = f.store.url(for: now)
+        #expect(checked.findings == known.findings && checked.audioChecks == known.audioChecks)
+        #expect(checked.describes(fileAt: file))
+        guard let listen = known.listen else { return #expect(checked.listen == nil) }
+        #expect(checked.listen?.findings == listen.findings && checked.listen?.damagedPackets == listen.damagedPackets)
+        #expect(checked.listen?.silenceRefused == listen.silenceRefused && checked.listen?.describes(fileAt: file) == true)
+    }
+
+    @Test func AM20c_undoBringsBackWhatWasFound() throws {
+        let f = try F()
+        let id = try book(f) {
+            try chapters($0)
+            try overstate($0)
+            try M.moveIndexToEnd($0)
+            try L.damage($0, packets: try L.middle($0))
+        }
+        try f.service.checkFiles()
+        try f.service.listenThrough(bookId: id)
+        let known = try row(f, id)
+        #expect(known.checked?.allFindings.contains { $0.fault == .soundDamaged } == true)
+        #expect(try mend(f, [id], Set(AudioMendKind.allCases)).mended.count == 1)
+        #expect(try row(f, id).checked?.allFindings == [])
+        _ = try f.service.undoLast()
+        let back = try row(f, id)
+        try isBack(f, back, known)
+
+        // Check Files agrees, and has nothing to read.
+        let check = try f.service.checkFiles()
+        #expect(check.read == 0 && check.unchanged == 1 && check.booksWithFaults == [id])
+        #expect(try row(f, id).checked == back.checked)
+        #expect(try f.service.checkFiles(again: true).read == 1)
+        #expect(try row(f, id).checked?.allFindings == back.checked?.allFindings)
+        // And the sound can be mended again without a listen.
+        let count = countingListens(f)
+        #expect(try mend(f, [id], [.silence]).mended.count == 1 && count() == 0)
+    }
+
+    /// What comparing a book's files found is kept on the first of them, with what they were
+    /// then: the others changing and coming back changes nothing in it.
+    @Test(arguments: [1, 0]) func AM20d_soDoesWhatWasFoundOfTheBooksParts(mended index: Int) throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        try M.moveIndexToEnd(try urls(f, id)[index])
+        try f.service.checkFiles()
+        let known = try rows(f, id)
+        #expect(Set(try faults(f, id)) == [.mixedFormats, .indexAtEnd])
+        #expect(try f.service.mendAudio(fileIds: [try #require(known[index].id)], kinds: [.index]).mended.count == 1)
+        _ = try f.service.undoLast()
+        for (now, before) in zip(try rows(f, id), known) { try isBack(f, now, before) }
+        var compared = 0
+        let real = f.service.readParts
+        f.service.readParts = { compared += 1; return try real($0, $1) }
+        #expect(try f.service.checkFiles().read == 0 && compared == 0)
+        #expect(Set(try faults(f, id)) == [.mixedFormats, .indexAtEnd])
+    }
+
+    /// Another part that changed meanwhile is another matter: the files are compared again.
+    @Test func AM20e_partsThatChangedMeanwhileAreComparedAgain() throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let files = try urls(f, id)
+        try M.moveIndexToEnd(files[0])
+        try f.service.checkFiles()
+        #expect(try f.service.mendAudio(fileIds: [try #require(try rows(f, id)[0].id)], kinds: [.index]).mended.count == 1)
+        try FileManager.default.removeItem(at: files[2])
+        try M.makeAAC(at: files[2], seconds: 4)
+        _ = try f.service.undoLast()
+        #expect(try f.service.checkFiles().read == 1)
+        #expect(try faults(f, id).contains(.indexAtEnd) && !faults(f, id).contains(.mixedFormats))
+    }
+
+    /// What was known was of an earlier file already: it is not passed off as of this one.
+    @Test func AM20f_whatHeldNoLongerBeforeTheMendDoesNotHoldAfterItsUndo() throws {
+        let f = try F()
+        let id = try heardBook(f)
+        try f.service.checkFiles()
+        let file = try url(f, id)
+        try FileManager.default.removeItem(at: file)
+        try M.makeAAC(at: file, seconds: 5)
+        try M.moveIndexToEnd(file)
+        #expect(try mend(f, [id], [.index]).mended.count == 1)
+        _ = try f.service.undoLast()
+        let back = try #require(try row(f, id).checked)
+        #expect(!back.describes(fileAt: file) && back.listen?.describes(fileAt: file) == false)
+        #expect(try f.service.checkFiles().read == 1)
+        #expect(try faults(f, id).contains(.indexAtEnd) && !faults(f, id).contains(.soundDamaged))
+    }
+
+    @Test(arguments: [false, true]) func AM63g_itIsKnownAgainAfterAnEditWasUndoneToo(renamed: Bool) throws {
+        let f = try F()
+        let id = try foreignBook(f)
+        try f.service.checkFiles()
+        let known = try row(f, id), file = try url(f, id), before = try sha(file)
+        _ = try mend(f, [id], [.silence])
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        if renamed { edit.metadata.title = "Another Title" } else { edit.metadata.narrators = ["Nan Narrator"] }
+        _ = try f.service.save([edit])
+        _ = try f.service.undoLast()
+        #expect(try f.service.undoLastReporting().leftMended.isEmpty && sha(file) == before)
+        try isBack(f, try row(f, id), known)
+        #expect(try f.service.checkFiles().read == 0 && faults(f, id) == [.soundDamaged])
+    }
+
+    @Test func AM23f_theReportSaysWhatIsGoneAndWhetherAnythingWasUndone() throws {
+        let f = try F()
+        let one = try heardBook(f, "One"), two = try heardBook(f, "Two")
+        let file = try url(f, one)
+        _ = try mend(f, [one], [.silence])
+        try L.damage(file, packets: [20])
+        var report = try f.service.undoLastReporting()
+        #expect(report.leftMended.map(\.isGone) == [false] && report.undidNothing)
+        _ = try mend(f, [two], [.silence])
+        try FileManager.default.removeItem(at: try url(f, two))
+        report = try f.service.undoLastReporting()
+        #expect(report.leftMended.map(\.isGone) == [true] && report.undidNothing)
+
+        let three = try heardBook(f, "Three"), four = try heardBook(f, "Four")
+        _ = try mend(f, [three, four], [.silence])
+        try FileManager.default.removeItem(at: try url(f, three))
+        report = try f.service.undoLastReporting()
+        #expect(report.leftMended.map(\.isGone) == [true] && !report.undidNothing)
+    }
+
+    @Test func AM28z_howManyOriginalsAreInTheTrashIsCounted() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 44_100, 22_050, 22_050], seconds: [5, 6, 7, 2, 3]), sent = trashing(f)
+        let real = f.service.trashItem
+        f.service.trashItem = { if $0.lastPathComponent.hasPrefix("5") { throw CocoaError(.fileWriteNoPermission) }; try real($0) }
+        let report = try await reencode(f, id)
+        #expect(report.reencoded.count == 2 && report.refused.map(\.1) == [])
+        #expect(report.keptAt.map(\.lastPathComponent) == ["5.before-bookmend.m4a"])
+        #expect(report.trashed == 1 && sent.urls.count == 1)
     }
 
     // MARK: Afterwards
@@ -2053,7 +2191,7 @@ extension LibraryServiceMendTests {
 
     @Test func AM67_aReencodeThatCannotBeRecordedIsPutBack() async throws {
         let f = try F()
-        let id = try parts(f, [44_100, 44_100, 44_100, 22_050, 22_050])
+        let id = try parts(f, [44_100, 44_100, 44_100, 22_050, 22_050], seconds: [5, 6, 7, 2, 3])
         let files = try urls(f, id), before = try files.map(sha), known = try rows(f, id), sent = trashing(f)
         f.service.beforeCommit = { throw Boom() }
         await #expect(throws: Boom.self) { try await reencode(f, id) }

@@ -64,8 +64,24 @@ public enum MendReason {
     public static let partsKeptOutside = "This book is kept where its files are, so its parts are left as they are."
     public static let partsChanged = "The audio files of this book are not the ones the order was chosen for, "
         + "so nothing was changed."
+    public static let orderChanged = "The order of this book's parts is not what it was when it was shown, "
+        + "so nothing was changed. Ask for it again."
     public static let noTrackOrder = "The track numbers of this book's parts give no order: "
         + "a part has none, or two have the same."
+}
+
+/// The orders of a book's parts as a person was shown them, by the files' paths: rows are
+/// given new ids by a save.
+public struct PartsOrderShown: Equatable, Sendable {
+    public var byTracks: [String]?
+    public var byNames: [String]
+    public var namesGoAgainstDiscs: Bool
+
+    public init(byTracks: [String]?, byNames: [String], namesGoAgainstDiscs: Bool) {
+        self.byTracks = byTracks
+        self.byNames = byNames
+        self.namesGoAgainstDiscs = namesGoAgainstDiscs
+    }
 }
 
 /// How the track and disc numbers in a file's tags are read.
@@ -95,9 +111,14 @@ private struct MendingBook {
     /// kept among its earlier ones.
     /// `hadChanged`: the file was not the one of its print before the mend either. The print
     /// stays then, so that it is still found to have changed.
-    mutating func noteChanged(_ index: Int, at url: URL, undoFile: String, hadChanged: Bool) {
+    /// `before`: the size and date the file had right before; nil when they are not known.
+    mutating func noteChanged(
+        _ index: Int, at url: URL, undoFile: String, hadChanged: Bool, before: QuickFileStamp? = nil
+    ) {
         let print = rows[index].contentPrint
-        states.append((index, AudioMendState(path: url.path, undoFile: undoFile, printBefore: print)))
+        var state = AudioMendState(path: url.path, undoFile: undoFile, printBefore: print)
+        state.stampBefore = before
+        states.append((index, state))
         newRows[index].checked = nil
         if let print, !print.isEmpty, !hadChanged {
             newRows[index].replacePrint(with: "")
@@ -356,7 +377,7 @@ extension LibraryService {
         let mended = Set(made.outcome.mended.compactMap { AudioMendKind($0) })
         // Noted before anything else is asked of the file: whatever fails from here on,
         // it is known to be mended.
-        work.noteChanged(index, at: url, undoFile: undoName, hadChanged: hadChanged)
+        work.noteChanged(index, at: url, undoFile: undoName, hadChanged: hadChanged, before: made.rewrite?.before)
         report.mended.append((id, AudioMendKind.allCases.filter(mended.contains)))
         if mended.contains(.length) { work.lengthWasSet = true }
         guard let rewrite = made.rewrite else { throw CocoaError(.fileReadUnknown) }
@@ -643,9 +664,13 @@ extension LibraryService {
         guard try store.book(id: bookId) != nil else { throw LibraryError.bookNotFound(bookId) }
         guard let layout = partsLayout(of: try store.files(bookId: bookId)) else { return (nil, [], false) }
         let numbers = try partNumbers(of: layout)
-        let byNames = layout.files.compactMap(\.id)
-        let discs = byNames.map { numbers[$0]?.disc ?? 0 }
-        return (Self.trackOrder(of: layout, numbers), byNames, zip(discs, discs.dropFirst()).contains { $0 > $1 })
+        return (
+            Self.trackOrder(of: layout, numbers), layout.files.compactMap(\.id), Self.namesGoAgainstDiscs(layout, numbers))
+    }
+
+    private static func namesGoAgainstDiscs(_ layout: PartsLayout, _ numbers: PartNumbers) -> Bool {
+        let discs = layout.files.compactMap(\.id).map { numbers[$0]?.disc ?? 0 }
+        return zip(discs, discs.dropFirst()).contains { $0 > $1 }
     }
 
     /// Puts a book's audio files in order as its parts, by the order the person chose
@@ -661,10 +686,12 @@ extension LibraryService {
     /// Nothing is renamed or written where the names and the numbers are in that order already.
     /// A part that is missing or there twice is left as it is.
     ///
+    /// - Parameter shown: The orders the person was shown. Where the files give others now,
+    ///   nothing is changed, and the outcome says so. Nil when none were shown.
     /// - Returns: The outcome for the book, as `save` gives it.
     /// - Throws: As `save`, and when a file could not be read now. Nothing is changed then.
     @discardableResult
-    public func putPartsInOrder(bookId: Int64, order: PartOrder) throws -> [SaveOutcome] {
+    public func putPartsInOrder(bookId: Int64, order: PartOrder, shown: PartsOrderShown? = nil) throws -> [SaveOutcome] {
         guard store.booksAreReachable else { throw LibraryError.booksNotReachable }
         try refuseWhileLayoutChangeIsInterrupted()
         guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
@@ -683,6 +710,13 @@ extension LibraryService {
                 return [.failed(bookId: bookId, reason: MendReason.noTrackOrder)]
             }
             wanted = byTracks
+        }
+        if let shown {
+            let paths = Dictionary(layout.files.map { ($0.id, $0.path) }, uniquingKeysWith: { first, _ in first })
+            let now = PartsOrderShown(
+                byTracks: Self.trackOrder(of: layout, numbers)?.compactMap { paths[$0] }, byNames: layout.files.map(\.path),
+                namesGoAgainstDiscs: Self.namesGoAgainstDiscs(layout, numbers))
+            guard now == shown else { return [.failed(bookId: bookId, reason: MendReason.orderChanged)] }
         }
 
         if rows.filter({ $0.role == .audio }).compactMap(\.id) == wanted, Self.isInOrder(wanted, layout, numbers) {

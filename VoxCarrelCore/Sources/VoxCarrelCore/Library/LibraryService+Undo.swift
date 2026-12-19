@@ -233,6 +233,25 @@ extension LibraryService {
         row.checked = .keeping(carried, with: row.checked)
     }
 
+    /// What comparing a book's files as its parts found holds again where each mended file was
+    /// put back and no other changed meanwhile: the note of what the files were then, on the
+    /// first of them, is made for what they are now. Otherwise it stays as it was, and the next
+    /// Check Files compares them again.
+    private func keepComparison(of files: inout [BookFile], before: [BookFile], _ mends: [String: UndoneMend]) {
+        guard let first = files.firstIndex(where: { $0.role == .audio }), let key = files[first].checked?.partsKey,
+              let layout = partsLayout(of: before)
+        else { return }
+        let then = partsKey(layout) { [store] file in
+            let url = store.url(for: file)
+            return mends[url.path]?.rewrite?.before ?? QuickFileStamp(of: url)
+        }
+        guard then == key else { return }
+        files[first].checked?.partsKey = partsKey(layout) { [store] file in
+            let url = store.url(for: file)
+            return mends[url.path]?.rewrite?.after ?? QuickFileStamp(of: url)
+        }
+    }
+
     /// Reverses the most recent import or edit. Returns its label. (A change of folder
     /// layout is reversed by `undoLayoutChange`, which see.)
     ///
@@ -320,14 +339,25 @@ extension LibraryService {
         // Mended audio files first, each byte for byte or not at all. Where one cannot be
         // put back now but may be later, the operation is kept, and what would undo it.
         var report = UndoReport(label: batch.label)
-        var mends: [String: (state: AudioMendState, undone: Bool)] = [:]
+        var mends: [String: UndoneMend] = [:]
         for mend in snapshot?.books.flatMap(\.audioMends) ?? [] {
             do {
-                if case .undone = try undoMend(mend, token: snapshot?.token ?? "") {
-                    mends[mend.path] = (mend, true)
-                } else {
-                    mends[mend.path] = (mend, false)
+                // As for a write: the size and date are noted at once, so that what is written
+                // into the file from outside later is not taken for what it was.
+                let noted = try FileRewrite.noting(URL(fileURLWithPath: mend.path)) {
+                    try undoMend(mend, token: snapshot?.token ?? "")
                 }
+                var made = UndoneMend(state: mend, undone: false)
+                switch noted.value {
+                case .undone:
+                    made.undone = true
+                    if let before = mend.stampBefore, let now = noted.rewrite?.after {
+                        made.rewrite = FileRewrite(before: before, after: now)
+                    }
+                case .left(let reason):
+                    made.isGone = reason == .notThere
+                }
+                mends[mend.path] = made
             } catch {
                 let why = "\"\((mend.path as NSString).lastPathComponent)\" could not be put back as it was: "
                     + Self.describeMend(error)
@@ -412,7 +442,7 @@ extension LibraryService {
                     before.needsAttention = true
                 }
                 let kept = keptByBook[book.bookId] ?? []
-                let files = book.filesBefore.enumerated().map { index, row -> BookFile in
+                var files = book.filesBefore.enumerated().map { index, row -> BookFile in
                     var row = row
                     // The prints the file has been known by since stay with it, and the listen.
                     if index < kept.count { putBack(kept[index], to: &row, rewritten: rewritten) }
@@ -424,9 +454,11 @@ extension LibraryService {
                     if let mend = mends[path] {
                         if mend.undone {
                             row.restorePrint(to: mend.state.printBefore)
-                            row.checked = nil
+                            // Byte for byte the file it was, so what was known of it holds again.
+                            row.checked = mend.rewrite.flatMap { row.checked?.again($0) }
                         } else {
-                            report.leftMended.append(.init(fileId: row.id, name: store.url(for: row).lastPathComponent))
+                            report.leftMended.append(
+                                .init(fileId: row.id, name: store.url(for: row).lastPathComponent, isGone: mend.isGone))
                             if index < kept.count, let now = kept[index].mended {
                                 row.contentPrint = now.contentPrint
                                 row.checked = now.checked
@@ -435,6 +467,7 @@ extension LibraryService {
                     }
                     return row
                 }
+                if !book.audioMends.isEmpty { keepComparison(of: &files, before: book.filesBefore, mends) }
                 // The length a mend put right stays with a file that is left mended.
                 if book.audioMends.contains(where: { mends[$0.path]?.undone == false }),
                    let current = try store.book(id: book.bookId), current.durationSeconds != before.durationSeconds {
@@ -530,6 +563,8 @@ extension LibraryService {
                 }
             }
         }
+        report.undidNothing = !report.leftMended.isEmpty && !mends.values.contains(where: \.undone) && batch.moves.isEmpty
+            && (snapshot?.books ?? []).allSatisfy { $0.fileStates.isEmpty && $0.headerRepairs.isEmpty }
         forgetUndoData()
         refreshDetailsFiles(
             ofBooks: (snapshot?.books.map(\.bookId) ?? []) + (merge?.removed.compactMap(\.book.id) ?? []))
@@ -560,6 +595,8 @@ public struct UndoReport: Equatable, Sendable {
         public var fileId: Int64?
         /// The file's name.
         public var name: String
+        /// True when no file was there.
+        public var isGone = false
     }
 
     /// The label of the operation that was undone.
@@ -567,6 +604,20 @@ public struct UndoReport: Equatable, Sendable {
     /// The files that were left mended: each has changed since it was mended, was not
     /// there, or could not be shown to come back as it was. The rest was undone.
     public var leftMended: [LeftMended] = []
+    /// True when there was nothing in the operation but files that were left.
+    public var undidNothing = false
+}
+
+/// What undoing the mend of one file came to.
+private struct UndoneMend {
+    var state: AudioMendState
+    /// The file is byte for byte what it was before the mend.
+    var undone: Bool
+    /// The size and date it had right before the mend, and those it has now; nil when the
+    /// mend was not undone, or they are not known.
+    var rewrite: FileRewrite?
+    /// No file was there.
+    var isGone = false
 }
 
 /// What a file row that undo writes back keeps of what is known of the file now.

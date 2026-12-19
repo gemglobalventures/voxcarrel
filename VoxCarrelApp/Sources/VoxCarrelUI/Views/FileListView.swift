@@ -5,6 +5,7 @@ import VoxCarrelCore
 /// I6: the book's files, each with its role, and what is wrong with any of them.
 struct FileListView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.controlActiveState) private var windowState
     let detail: BookDetail
 
     var body: some View {
@@ -50,8 +51,9 @@ struct FileListView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // A licence that was put in while the book is shown.
-        .onChange(of: model.mendsAudio) { model.workOutMends() }
+        // A licence is put in or taken out in Settings, which tells nobody: it is looked at
+        // when this window is used again.
+        .onChange(of: windowState) { model.noteLicence() }
     }
 }
 

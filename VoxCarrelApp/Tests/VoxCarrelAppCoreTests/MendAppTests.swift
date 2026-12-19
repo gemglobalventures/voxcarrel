@@ -40,6 +40,7 @@ import VoxCarrelFixtures
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let rows = try book.parts.enumerated().map { index, part in
                 let url = folder.appendingPathComponent(part.name)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try part.make(url)
                 return BookFile(
                     path: "Ann Author/\(book.title)/\(part.name)", format: try #require(FileFormat(url: url)), role: .audio,
@@ -142,13 +143,69 @@ import VoxCarrelFixtures
         ])
         try await h.select("Mixed")
         let worker = try #require(h.model.worker)
-        #expect(await worker.mendPlansRead == 2)
+        #expect(await worker.mendPlansRead == 1)
         for title in ["Index", "Fine", "Mixed", "Index"] { try await h.select(title) }
-        #expect(await worker.mendPlansRead == 2 && buttons(h) == ["Move Index to Front"])
+        #expect(await worker.mendPlansRead == 1 && buttons(h) == ["Move Index to Front"])
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -500)], ofItemAtPath: try url(h).path)
         try await h.select("Fine")
         try await h.select("Index")
-        #expect(await worker.mendPlansRead == 3)
+        #expect(await worker.mendPlansRead == 2)
+    }
+
+    /// A book is shown without a look into the files for a re-encode, which can mean reading
+    /// them through: that is done when it is asked for.
+    @Test func AM35e_showingAMixedBookComparesNothingAndPressingDoesOnce() async throws {
+        let h = try await library([
+            ("Mixed", [part("1.m4a", seconds: 9), part("2.m4a", rate: 22_050), ("3.mp3", { try M.makeSilentMP3(seconds: 2).write(to: $0) })]),
+        ])
+        let worker = try #require(h.model.worker)
+        await h.model.refreshInspector()
+        await h.model.settle()
+        #expect(await worker.reencodePlansRead == 0)
+        #expect(await worker.mendPlansRead == 0)
+        #expect(buttons(h) == ["Re-encode…"] && h.detail?.files[0].mends.notes == [:])
+        h.recordBusyLabels()
+        try await press(h, "Re-encode…")
+        #expect(await worker.reencodePlansRead == 1)
+        #expect(h.busyLabels == ["Comparing the files of this book… This can take a while."] && h.model.busyLabel == nil)
+        let prompt = try #require(h.model.prompt)
+        #expect(prompt.reencodeTitle == "Re-encode" && prompt.message.hasPrefix("This loses a little quality"))
+        #expect(prompt.message.hasSuffix("\"3.mp3\" would be left as it is: MP3 books are not re-encoded."))
+    }
+
+    @Test func AM35f_whereNothingCanBeReencodedThatIsSaidAndNothingIsAsked() async throws {
+        let h = try await library([
+            ("Odd", [part("1.m4a", seconds: 9), ("2.mp3", { try M.makeSilentMP3(seconds: 2).write(to: $0) })]),
+            ("Alike", [part("1.m4a"), part("2.m4a", seconds: 3)]),
+        ])
+        #expect(buttons(h) == ["Re-encode…"])
+        try await press(h, "Re-encode…")
+        #expect(h.model.prompt == nil)
+        #expect(h.model.alert == "Nothing in this book can be re-encoded. \"2.mp3\" would be left as it is: MP3 books are not re-encoded.")
+        h.model.alert = nil
+
+        try await h.select("Alike")
+        try h.store().changeChecked(ofFiles: [try #require(h.detail?.files.first?.id)]) { _, checked in
+            checked?.findings = [FileFinding(.mixedFormats)]
+        }
+        await h.model.refreshInspector()
+        await h.model.settle()
+        try await press(h, "Re-encode…")
+        #expect(h.model.prompt == nil && h.model.alert == MendText.noLongerFound)
+    }
+
+    /// Nothing is said under the first file of another that could not be read.
+    @Test func AM35g_apartOutOfReachIsSaidWhenItIsAskedFor() async throws {
+        let h = try await library([("Mixed", [part("1.m4a", seconds: 9), part("2.m4a", rate: 22_050)])])
+        let file = try url(h, 1)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0, .modificationDate: Date(timeIntervalSinceNow: -500)], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        await h.model.refreshInspector()
+        await h.model.settle()
+        #expect(buttons(h) == ["Re-encode…"] && h.detail?.files.allSatisfy { $0.mends.away == nil } == true)
+        try await press(h, "Re-encode…")
+        #expect(h.model.prompt == nil && h.model.alert?.contains("2.m4a") == true)
     }
 
     @Test func AM34f_theFindingsAreThereFirstAndALateAnswerIsDropped() async throws {
@@ -238,18 +295,35 @@ import VoxCarrelFixtures
     }
 
     @Test func AM56_aBookKeptOutsideHasNoButtons() async throws {
-        let h = try await library([("Index", [indexAtEnd("a.m4b")])]) { $0.keptOutside = true }
-        #expect(faults(h) == [.indexAtEnd] && buttons(h).isEmpty)
+        let first: Part = ("1.m4a", {
+            try M.makeAAC(at: $0, seconds: 6)
+            try M.setTrack("2", in: $0)
+            try M.moveIndexToEnd($0)
+            try self.damage($0)
+        })
+        let h = try await library([("Outside", [first, part("2.m4a", seconds: 2, track: "1")])]) { $0.keptOutside = true }
+        await h.model.listenThrough(for: [try h.id("Outside")])
+        h.model.alert = nil
+        await h.model.settle()
+        #expect(Set(faults(h)) == [.indexAtEnd, .partsOrder, .soundDamaged] && buttons(h).isEmpty)
+        #expect(await h.model.worker?.mendPlansRead == 0)
         for unlocked in [true, false] {
             let note = try #require(h.detail?.mendNote(unlocked: unlocked))
             #expect(note == .keptOutside && note.text == "This book is kept where its files are, so it is reported and not changed.")
         }
         let before = try Data(contentsOf: try url(h))
-        await h.model.mend(fileId: try #require(h.detail?.files.first?.id), kinds: [.index])
+        h.recordBusyLabels()
+        let id = try #require(h.detail?.files.first?.id)
+        await h.model.mend(fileId: id, kinds: [.index, .silence])
+        for fault in [FileFault.soundDamaged, .chaptersBroken, .mixedFormats, .partsOrder] {
+            await h.model.press(try #require(MendButton(fault)), ofFile: id)
+        }
         await h.model.mendAll()
         await h.model.reencodeMixed()
-        await h.model.putPartsInOrder(order: .names)
+        await h.model.putPartsInOrder(order: .tracks)
         #expect(try Data(contentsOf: try url(h)) == before && h.model.undoLabel == nil)
+        // Not even asked of the library.
+        #expect(h.busyLabels.isEmpty && h.model.result == nil && h.model.alert == nil && h.model.prompt == nil)
     }
 
     @Test func AM37_lockedShowsTheLineAndNoButtons() async throws {
@@ -272,6 +346,42 @@ import VoxCarrelFixtures
         #expect(buttons(h) == ["Move Index to Front"] && h.detail?.mendNote(unlocked: h.model.mendsAudio) == nil)
         try await h.select("Fine")
         #expect(h.detail?.mendNote(unlocked: false) == nil)
+    }
+
+    @Test func AM37b_theLockHoldsForWhatIsOpenAlready() async throws {
+        let h = try await library([
+            ("Broken", [broken]), ("Parts", [part("1.m4a", seconds: 4, track: "2"), part("2.m4a", rate: 22_050, track: "1")]),
+        ])
+        let before = try Data(contentsOf: try url(h))
+        try await press(h, "Tidy Chapters…")
+        h.model.extensions.entitlements = NoEntitlements()
+        await h.model.writeChapters()
+        #expect(try Data(contentsOf: try url(h)) == before && h.model.undoLabel == nil)
+        h.model.cancelChapters()
+
+        h.model.extensions.entitlements = Unlocked()
+        try await h.select("Parts")
+        let names = h.detail?.files.map(\.name), bytes = try (0...1).map { try Data(contentsOf: try url(h, $0)) }
+        try await press(h, "Put Parts in Order…")
+        h.model.extensions.entitlements = NoEntitlements()
+        await h.model.putPartsInOrder(order: .tracks)
+        await h.model.reencodeMixed()
+        await h.model.settle()
+        #expect(h.detail?.files.map(\.name) == names && h.model.undoLabel == nil && h.model.alert == nil)
+        #expect(try (0...1).map { try Data(contentsOf: try url(h, $0)) } == bytes)
+    }
+
+    @Test func AM37c_theButtonsGoWithTheLicence() async throws {
+        let h = try await library([("Index", [indexAtEnd("a.m4b")])])
+        #expect(buttons(h) == ["Move Index to Front"])
+        h.model.extensions.entitlements = NoEntitlements()
+        h.model.noteLicence()
+        await h.model.settle()
+        #expect(buttons(h).isEmpty && h.detail?.mendNote(unlocked: h.model.mendsAudio) == .locked)
+        h.model.extensions.entitlements = Unlocked()
+        h.model.noteLicence()
+        await h.model.settle()
+        #expect(buttons(h) == ["Move Index to Front"])
     }
 
     // MARK: Mending
@@ -299,9 +409,26 @@ import VoxCarrelFixtures
         #expect(Set(buttons(h)) == ["Re-encode…", "Put Parts in Order…"] && h.detail?.showsMendAll == false)
         await h.model.undo()
         await h.model.settle()
-        // The files are to be checked again, as after every undo of a mend.
-        await h.model.checkFiles()
+        // The findings are back, and their buttons, without Check Files.
         #expect(Set(faults(h)) == [.indexAtEnd, .wrongLength, .mixedFormats, .partsOrder])
+        #expect(Set(buttons(h)) == ["Move Index to Front", "Re-encode…", "Put Parts in Order…"] && h.detail?.showsMendAll == true)
+    }
+
+    @Test func AM26c_damagedSoundAndItsButtonAreBackAfterUndo() async throws {
+        let h = try await library([("Broken", [("a.m4b", {
+            try M.makeAAC(at: $0, seconds: 6)
+            try self.damage($0)
+        })])])
+        await h.model.listenThrough(for: [try h.id("Broken")])
+        h.model.alert = nil
+        await h.model.settle()
+        let before = try Data(contentsOf: try url(h))
+        try await press(h, "Fill with Silence")
+        #expect(faults(h).isEmpty && h.model.undoLabel == "Mend 1 file")
+        await h.model.undo()
+        await h.model.settle()
+        #expect(try Data(contentsOf: try url(h)) == before)
+        #expect(faults(h) == [.soundDamaged] && buttons(h) == ["Fill with Silence"])
     }
 
     @Test func AM36c_mendAllShowsTheChaptersBeforeItWritesThem() async throws {
@@ -337,6 +464,31 @@ import VoxCarrelFixtures
         #expect(try Data(contentsOf: try url(h)) == before)
     }
 
+    @Test func AM34i_theSheetSaysWhenAListIsLeftAsItIs() async throws {
+        let h = try await library([
+            ("One", [("a.m4b", {
+                try M.makeAAC(at: $0, seconds: 6)
+                try M.setDisagreeingChapters($0)
+                try M.spoilNeroChapters($0)
+                try M.moveIndexToEnd($0)
+            })]),
+            ("Both", [broken]),
+        ])
+        try await press(h, "Tidy Chapters…")
+        var sheet = try #require(h.model.mendChapters)
+        #expect(sheet.note == "One of the chapter lists in the file will hold these chapters. The other cannot be written and stays "
+            + "as it is, so some players can go on showing its chapters. The sound is not touched, and Undo puts the file back exactly.")
+        h.model.cancelChapters()
+        await h.model.mendAll()
+        sheet = try #require(h.model.mendChapters)
+        #expect(sheet.isAll && sheet.note.hasSuffix(
+            "One of the chapter lists in \"a.m4b\" cannot be written and stays as it is, so some players can go on showing its chapters."))
+        h.model.cancelChapters()
+        try await h.select("Both")
+        try await press(h, "Tidy Chapters…")
+        #expect(h.model.mendChapters?.note.hasPrefix("Every chapter list in the file will hold these chapters.") == true)
+    }
+
     @Test func AM34g_aListThatIsNoLongerTheOneShownIsNotWritten() async throws {
         let h = try await library([("Broken", [broken])])
         try await press(h, "Tidy Chapters…")
@@ -365,13 +517,45 @@ import VoxCarrelFixtures
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -500)], ofItemAtPath: file.url.path)
         #expect(try await worker.listensBeforeMending([wanted]) == 1)
         #expect(MendText.mendingLabel(0.344, files: 1, listens: 1) == "Listening through it again before mending… 34%")
-        #expect(MendText.mendingLabel(1, files: 1, listens: 1) == "Mending 1 file…")
+        #expect(MendText.mendingLabel(1, files: 1, listens: 1) == "Mending 1 file… This can take a while.")
         #expect(MendText.mendingLabel(0.5, files: 3, listens: 0) == "Mending 3 files: 50%…")
         #expect(MendText.mendingLabel(0.5, files: 3, listens: 1) == "Mending 3 files, listening through 1 again first: 50%…")
 
         try await press(h, "Fill with Silence")
         #expect(faults(h).isEmpty && h.model.result == nil && h.model.undoLabel == "Mend 1 file")
         #expect(h.model.progressCancelTitle == nil && !h.model.isCheckingFiles && h.model.fileCheckStop == nil)
+    }
+
+    /// The listen is held as it is made on a slow drive, until Stop is pressed.
+    @Test func AM24l_stopEndsAMendThatListensFirst() async throws {
+        let h = try await library([("Broken", [("a.m4b", {
+            try M.makeAAC(at: $0, seconds: 6)
+            try self.damage($0)
+        })])])
+        await h.model.listenThrough(for: [try h.id("Broken")])
+        h.model.alert = nil
+        await h.model.settle()
+        let file = try url(h), before = try Data(contentsOf: file), button = try #require(h.detail?.files.first?.mendButtons.first)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -500)], ofItemAtPath: file.path)
+        try await h.model.worker?.withService { service in
+            let real = service.listening.listen
+            service.listening.listen = { url, depth, progress, isCancelled in
+                progress(0.25)
+                // Goes on by itself in the end, so that a Stop that does nothing fails the test.
+                for _ in 0..<1000 where !isCancelled() { Thread.sleep(forTimeInterval: 0.005) }
+                return try real(url, depth, progress, isCancelled)
+            }
+        }
+        let id = try #require(h.detail?.files.first?.id)
+        let mending = Task { await h.model.press(button, ofFile: id) }
+        let label = "Listening through it again before mending… 25%"
+        for _ in 0..<2000 where h.model.busyLabel != label { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(h.model.busyLabel == label && h.model.progressSheetLabel == label && h.model.progressCancelTitle == "Stop")
+        h.model.cancelProgress()
+        await mending.value
+        #expect(h.model.result == ResultSummary(headline: "Stopped. Nothing was mended", problems: [], isClean: false))
+        #expect(try Data(contentsOf: file) == before && h.model.undoLabel == nil)
+        #expect(h.model.progressCancelTitle == nil && h.model.busyLabel == nil)
     }
 
     @Test func AM24d_aStoppedMendSaysSoAndWhatIsDoneStays() async throws {
@@ -421,6 +605,73 @@ import VoxCarrelFixtures
         #expect(!h.model.canMend)
     }
 
+    @Test(arguments: ["save", "import", "check", "listen"])
+    func AM36f_noMendBeginsWhileSomethingElseRuns(what: String) async throws {
+        let h = try await library([
+            ("Broken", [broken]), ("Parts", [part("1.m4a", seconds: 4, track: "2"), part("2.m4a", rate: 22_050, track: "1")]),
+        ])
+        if what == "import" {
+            let folder = try makeTempDir()
+            await h.model.beginImport([try MediaFixtures.makeEPUB3(in: folder, name: "New.epub")])
+            #expect(h.model.review != nil && !h.model.canMend)
+        }
+        if what == "save" { h.model.updateDraft { $0.genres = ["Horror"] } }
+        let id = try h.id("Broken"), file = try #require(h.detail?.files.first), before = try Data(contentsOf: file.url)
+        let gate = Gate()
+        h.model.beforeOperation = { await gate.wait() }
+        let running = Task {
+            switch what {
+            case "save": await h.model.save()
+            case "import": await h.model.confirmImport()
+            case "check": await h.model.checkFiles()
+            default: await h.model.listenThrough(for: [id])
+            }
+        }
+        await gate.arrival()
+        h.model.beforeOperation = nil
+        let label = h.model.busyLabel
+        #expect(label != nil && !h.model.canMend)
+        await h.model.mend(fileId: file.id, kinds: [.index])
+        for button in file.mendButtons { await h.model.press(button, ofFile: file.id) }
+        await h.model.mendAll()
+        await h.model.askToReencode()
+        await h.model.reencodeMixed()
+        await h.model.putPartsInOrder(order: .names)
+        #expect(try Data(contentsOf: file.url) == before && h.model.busyLabel == label)
+        #expect(h.model.mendChapters == nil && h.model.prompt == nil && h.model.undoLabel == nil)
+        await gate.release()
+        await running.value
+    }
+
+    /// Every save gives a book's files new rows.
+    @Test func AM36g_aFileIsFoundByItsPlaceOnceItsRowIsAnother() async throws {
+        let h = try await library([("Broken", [broken])])
+        let file = try #require(h.detail?.files.first), worker = try #require(h.model.worker), book = try h.id("Broken")
+        func mend(_ kinds: Set<AudioMendKind>) async throws -> MendDone {
+            try await worker.mend([MendWanted(bookId: book, file: file, kinds: kinds)], progress: { _ in }, isCancelled: { false })
+        }
+        #expect(try await mend([.index]) == MendDone(mended: 1))
+        #expect(try h.store().file(id: file.id) == nil)
+        #expect(try await mend([.length]) == MendDone(mended: 1))
+        #expect(try !h.store().files(bookId: book)[0].checked!.findings.contains { $0.fault == .wrongLength })
+    }
+
+    @Test func AM36h_whatIsOpenIsClosedWithTheLibrary() async throws {
+        let h = try await library([("Broken", [broken]), ("Parts", [part("1.m4a", track: "2"), part("2.m4a", seconds: 3, track: "1")])])
+        try await press(h, "Tidy Chapters…")
+        #expect(h.model.mendChapters != nil)
+        await h.model.openLibrary()
+        await h.model.settle()
+        #expect(h.model.mendChapters == nil)
+        h.model.libraryCheck = nil
+        try await h.select("Parts")
+        try await press(h, "Put Parts in Order…")
+        #expect(h.model.partsToOrder != nil)
+        await h.model.openLibrary()
+        await h.model.settle()
+        #expect(h.model.partsToOrder == nil)
+    }
+
     @Test func AM26b_undoNamesAFileItLeftMended() async throws {
         let h = try await library([("Index", [indexAtEnd("a.m4b")])])
         try await press(h, "Move Index to Front")
@@ -431,9 +682,25 @@ import VoxCarrelFixtures
         let now = try Data(contentsOf: try url(h))
         await h.model.undo()
         #expect(try Data(contentsOf: try url(h)) == now)
-        #expect(h.model.alert == "\"a.m4b\" is still mended. It has changed since, is not there, or could not be shown to come back "
-            + "exactly as it was, so Undo left it as it is. Everything else was undone.")
-        #expect(UserMessage.leftMended(["a", "b"]).hasPrefix("These files are still mended: \"a\", \"b\". They have changed"))
+        #expect(h.model.alert == "\"a.m4b\" is still mended. It has changed since, or could not be shown to come back "
+            + "exactly as it was, so Undo left it as it is.")
+    }
+
+    @Test func AM26d_onlyWhatIsTrueIsSaidOfWhatUndoLeft() {
+        func said(_ left: [(String, Bool)], undidNothing: Bool = false) -> String {
+            UserMessage.leftMended(UndoReport(
+                label: "", leftMended: left.map { .init(fileId: 1, name: $0.0, isGone: $0.1) }, undidNothing: undidNothing))
+        }
+        let end = "Everything else was undone."
+        #expect(said([("a", true)], undidNothing: true) == "\"a\" is not there any more, so its mend could not be undone.")
+        #expect(said([("a", true)]) == "\"a\" is not there any more, so its mend could not be undone. " + end)
+        #expect(said([("a", true), ("b", true)], undidNothing: true)
+            == "These files are not there any more, so their mends could not be undone: \"a\", \"b\".")
+        let both = said([("a", false), ("b", true)])
+        #expect(both.hasPrefix("\"a\" is still mended.") && both.contains("\"b\" is not there any more") && both.hasSuffix(end))
+        let many = said((1...8).map { ("\($0)", false) }, undidNothing: true)
+        #expect(many.hasPrefix("These files are still mended: \"1\", \"2\", \"3\", \"4\", \"5\", \"6\" and 2 more. They have changed"))
+        #expect(!many.contains("not there") && !many.contains(end))
     }
 
     // MARK: Re-encoding
@@ -468,6 +735,41 @@ import VoxCarrelFixtures
         #expect(result.problems.contains { $0.title == "4.m4a" && $0.detail.contains("beside") })
         let kept = try #require(result.problems.first { $0.title == "2.before-bookmend.m4a" })
         #expect(kept.detail.contains(h.root.lastPathComponent) && kept.detail.contains("library folder") && h.model.alert == nil)
+        #expect(!result.problems.contains { $0.detail.contains("in the Trash") && $0 != kept })
+    }
+
+    @Test func AM28t_theHeadlineCountsEachFileForWhatWasDoneToIt() {
+        var report = ReencodeReport()
+        report.reencoded = [1, 2]
+        report.refused = [(2, "the re-encoded part still differs from the rest of the book"), (3, "there is no sound track"), (4, "x")]
+        report.trashed = 2
+        let names: [Int64: String] = [1: "1.m4a", 2: "2.m4a", 3: "CD 1/3.m4a", 4: "CD 2/3.m4a"]
+        let summary = UserMessage.reencodeSummary(of: ReencodeDone(report, names: names))
+        #expect(summary.headline == "2 files were re-encoded, 2 were left as they were")
+        #expect(summary.problems.prefix(3).map(\.title) == ["2.m4a", "CD 1/3.m4a", "CD 2/3.m4a"])
+        #expect(summary.problems[0].detail == "The re-encoded part still differs from the rest of the book.")
+        #expect(summary.problems.last == .init(title: "The files as they were", detail: "The originals of the files that were re-encoded are in the Trash."))
+
+        report.refused.removeLast(2)
+        #expect(UserMessage.reencodeSummary(of: ReencodeDone(report, names: names)).headline == "2 files were re-encoded")
+        report.trashed = 1
+        #expect(UserMessage.reencodeSummary(of: ReencodeDone(report, names: names)).problems.last?.detail
+            == "1 original of the files that were re-encoded is in the Trash.")
+        report.trashed = 0
+        #expect(UserMessage.reencodeSummary(of: ReencodeDone(report, names: names)).problems.count == 1)
+    }
+
+    @Test func AM28u_partsOfTheSameNameAreToldApartByTheirFolders() async throws {
+        let trash = try Trash()
+        let h = try await library([
+            ("Mixed", [part("CD 1/1.m4a", seconds: 9), part("CD 1/2.m4a", rate: 22_050), part("CD 2/1.m4a", seconds: 3), part("CD 2/2.m4a", rate: 22_050)]),
+        ], trash: trash)
+        try M.makeAAC(at: try url(h, 3).deletingPathExtension().appendingPathExtension("before-bookmend.m4a"), seconds: 1)
+        await h.model.reencodeMixed()
+        let result = try #require(h.model.result)
+        #expect(result.headline == "1 file was re-encoded, 1 was left as it was")
+        #expect(result.problems.map(\.title) == ["CD 2/2.m4a", "The file as it was"])
+        #expect(result.problems.last?.detail == "The original of the file that was re-encoded is in the Trash.")
     }
 
     // MARK: Parts in order
@@ -490,6 +792,20 @@ import VoxCarrelFixtures
         try await press(h, "Put Parts in Order…")
         await h.model.putPartsInOrder(order: .tracks)
         #expect(h.model.partsToOrder == nil && h.model.result == nil && h.model.undoLabel == "Put the parts of Parts in order")
+    }
+
+    /// What is written is what was shown: a file tagged by another program meanwhile gives another order.
+    @Test(arguments: [PartsChoice.tracks, .names])
+    func AM32e_anOrderThatIsNoLongerTheOneShownIsNotWritten(order: PartsChoice) async throws {
+        let h = try await library([("Parts", [part("1.m4a", track: "2"), part("2.m4a", seconds: 2.5, track: "1"), part("3.m4a", seconds: 3, track: "3")])])
+        try await press(h, "Put Parts in Order…")
+        #expect(h.model.partsToOrder?.byTracks == ["2.m4a", "1.m4a", "3.m4a"])
+        try M.setTrack("4", in: try url(h))
+        let names = h.detail?.files.map(\.name), before = try Data(contentsOf: try url(h))
+        await h.model.putPartsInOrder(order: order)
+        await h.model.settle()
+        #expect(h.model.result?.problems.map(\.detail) == [MendReason.orderChanged] && h.model.undoLabel == nil)
+        #expect(try h.detail?.files.map(\.name) == names && Data(contentsOf: try url(h)) == before)
     }
 
     @Test func AM55d_withNoOrderByTrackOnlyNamesAreOfferedAndTheServicesWordsAreShown() async throws {

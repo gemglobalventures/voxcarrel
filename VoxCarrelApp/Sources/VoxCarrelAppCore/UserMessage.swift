@@ -409,7 +409,7 @@ public enum UserMessage {
     /// What a re-encode left as it was and why, and the files from before it that are still
     /// in the library folder; clean when there are none of either.
     static func reencodeSummary(of done: ReencodeDone) -> ResultSummary {
-        let (made, left) = (done.reencoded, Set(done.refused.map(\.title)).count)
+        let (made, left) = (done.reencoded, done.left)
         var headline = made == 0 ? "Nothing was re-encoded" : "\(made) \(made == 1 ? "file was" : "files were") re-encoded"
         if made > 0, left > 0 { headline += ", \(left) \(left == 1 ? "was left as it was" : "were left as they were")" }
         var problems = done.refused + done.keptAt.map { url in
@@ -421,28 +421,54 @@ public enum UserMessage {
         if made == 0, problems.isEmpty {
             problems = [.init(title: "Nothing was left to re-encode", detail: MendText.noLongerFound)]
         }
-        return ResultSummary(headline: headline, problems: problems, isClean: problems.isEmpty)
+        let isClean = problems.isEmpty
+        if !isClean, done.trashed > 0 {
+            problems.append(.init(title: made == 1 ? "The file as it was" : "The files as they were", detail: originals(of: done)))
+        }
+        return ResultSummary(headline: headline, problems: problems, isClean: isClean)
+    }
+
+    /// Where the originals of the files that were re-encoded are, as far as they are in the Trash.
+    private static func originals(of done: ReencodeDone) -> String {
+        if done.trashed < done.reencoded {
+            return done.trashed == 1
+                ? "1 original of the files that were re-encoded is in the Trash."
+                : "\(done.trashed) originals of the files that were re-encoded are in the Trash."
+        }
+        return done.reencoded == 1
+            ? "The original of the file that was re-encoded is in the Trash."
+            : "The originals of the files that were re-encoded are in the Trash."
     }
 
     /// Said when every file that differed was re-encoded.
-    static func reencoded(_ count: Int) -> String {
-        count == 1
-            ? "1 file was re-encoded. The file as it was is in the Trash."
-            : "\(count) files were re-encoded. The files as they were are in the Trash."
+    static func reencoded(_ done: ReencodeDone) -> String {
+        let made = done.reencoded == 1 ? "1 file was re-encoded." : "\(done.reencoded) files were re-encoded."
+        guard done.trashed >= done.reencoded else { return done.trashed > 0 ? made + " " + originals(of: done) : made }
+        return made + (done.reencoded == 1 ? " The file as it was is in the Trash." : " The files as they were are in the Trash.")
     }
 
     /// Said when Undo did not put every mended file back.
-    static func leftMended(_ names: [String]) -> String {
-        let end = "Everything else was undone."
-        guard names.count != 1 else {
-            return "\"\(names[0])\" is still mended. It has changed since, is not there, or could not be shown to come back "
-                + "exactly as it was, so Undo left it as it is. " + end
-        }
+    static func leftMended(_ report: UndoReport) -> String {
         // A long list is cut short: the message has to fit on the screen.
-        let named = names.prefix(6).map { "\"\($0)\"" }.joined(separator: ", ")
-        let more = names.count > 6 ? " and \(names.count - 6) more" : ""
-        return "These files are still mended: \(named)\(more). They have changed since, are not there, or could not be shown "
-            + "to come back exactly as they were, so Undo left them as they are. " + end
+        func named(_ names: [String]) -> String {
+            names.prefix(6).map { "\"\($0)\"" }.joined(separator: ", ") + (names.count > 6 ? " and \(names.count - 6) more" : "")
+        }
+        let mended = report.leftMended.filter { !$0.isGone }.map(\.name), gone = report.leftMended.filter(\.isGone).map(\.name)
+        var said: [String] = []
+        if mended.count == 1 {
+            said.append("\(named(mended)) is still mended. It has changed since, or could not be shown to come back "
+                + "exactly as it was, so Undo left it as it is.")
+        } else if !mended.isEmpty {
+            said.append("These files are still mended: \(named(mended)). They have changed since, or could not be shown "
+                + "to come back exactly as they were, so Undo left them as they are.")
+        }
+        if gone.count == 1 {
+            said.append("\(named(gone)) is not there any more, so its mend could not be undone.")
+        } else if !gone.isEmpty {
+            said.append("These files are not there any more, so their mends could not be undone: \(named(gone)).")
+        }
+        if !report.undidNothing { said.append("Everything else was undone.") }
+        return said.joined(separator: " ")
     }
 
     // MARK: Field names

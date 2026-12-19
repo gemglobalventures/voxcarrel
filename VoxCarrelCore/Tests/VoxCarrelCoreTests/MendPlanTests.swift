@@ -28,6 +28,20 @@ import VoxCarrelFixtures
         #expect(try f.service.plannedChapters(fileId: try made.fileId(f, id)) == nil)
     }
 
+    @Test func AM34h_thePlanSaysWhetherAChapterListIsLeft() throws {
+        let f = try F()
+        let both = try made.book(f, "Both") { try made.chapters($0) }
+        #expect(try !f.service.mendPlan(fileId: try made.fileId(f, both)).leavesChapterList)
+        let one = try made.book(f, "One") {
+            try made.chapters($0)
+            try MediaFixtures.spoilNeroChapters($0)
+        }
+        let plan = try f.service.mendPlan(fileId: try made.fileId(f, one))
+        #expect(plan.mendable.contains(.chaptersBroken) && plan.leavesChapterList)
+        #expect(plan.refused[.chaptersBroken] == "one of its chapter lists cannot be read")
+        #expect(try f.service.plannedChapters(fileId: try made.fileId(f, one))?.isEmpty == false)
+    }
+
     @Test func AM34d_thePlanTellsAFileOutOfReachFromABadOne() throws {
         let f = try F()
         let id = try made.book(f) { try MediaFixtures.moveIndexToEnd($0) }
