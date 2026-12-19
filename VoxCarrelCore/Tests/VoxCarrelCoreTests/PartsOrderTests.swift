@@ -259,6 +259,95 @@ private final class OneMoveFails: FileManager, @unchecked Sendable {
         #expect(try f.service.partsOrder(ofBook: id).byTracks == [now[1], now[2], now[0], now[3]])
     }
 
+    // MARK: Numbers that run through the discs
+
+    /// Writes a track and a disc number as another program would.
+    func setNumbers(_ track: String, disc: String, in url: URL) throws {
+        let changes = CTBChanges()
+        changes.setItems = ["trkn": [track], "disk": [disc]]
+        try CTBTagFile.writeMP4(atPath: url.path, changes: changes)
+    }
+
+    /// A book in the library as it is, each part given as its name, disc and track.
+    func discs(_ f: F, _ title: String, _ parts: [(name: String, disc: String, track: String)]) throws -> Int64 {
+        let paths = parts.map { "An Author/\(title)/\($0.name).m4a" }
+        for (index, path) in paths.enumerated() {
+            try made.makeM4A(f, path, seconds: 1 + Double(index) / 2)
+            try setNumbers(parts[index].track, disc: parts[index].disc, in: f.lib(path))
+        }
+        return try made.shelve(f, title, paths)
+    }
+
+    @Test func AM31i_partsOfTwoDiscsPutInOrderAreNotSaidToBeMissing() throws {
+        let f = try F()
+        let id = try discs(f, "Discs", [("2a", "2", "1"), ("2b", "2", "2"), ("9a", "1", "1"), ("9b", "1", "2")])
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.partsOrder])
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
+        #expect(try tracks(f, id) == ["1/4", "2/4", "3/4", "4/4"])
+        // The discs stay as they were in the files.
+        #expect(try rows(f, id).map { TrackNumbers.read(f.store.url(for: $0)).disc } == [1, 1, 2, 2])
+        #expect(try f.service.checkFiles().booksWithFaults == [])
+        #expect(try faults(f, id) == [])
+    }
+
+    @Test func AM31j_norAreThoseOfAnImportedBook() throws {
+        let f = try F()
+        let parts = try (0..<4).map { index -> URL in
+            let url = try f.makeM4B("D/CD \(index / 2 + 1)/\(index % 2 + 1).m4a", tags: F.meta("x", "y"), seconds: 1 + Double(index) / 2)
+            try setNumbers("\(index % 2 + 1)", disc: "\(index / 2 + 1)", in: url)
+            return url
+        }
+        let id = try f.importNew(parts, F.meta("Discs", "An Author"))
+        #expect(try tracks(f, id) == ["1/4", "2/4", "3/4", "4/4"])
+        #expect(try f.service.checkFiles().booksWithFaults == [])
+        #expect(try faults(f, id) == [])
+    }
+
+    @Test func AM31k_aPartThatIsMissingIsStillSaid() throws {
+        let f = try F()
+        let ofDisc = try discs(f, "Of Disc 2", [("1", "1", "1"), ("2", "1", "2"), ("3", "2", "1"), ("4", "2", "3")])
+        let butOne = try discs(f, "But One", [("1", "1", "1"), ("2", "1", "2"), ("3", "2", "3"), ("4", "2", "5")])
+        // The numbers run through, and say themselves that there are more.
+        let atTheEnd = try discs(f, "At the End", [("1", "1", "1/5"), ("2", "1", "2/5"), ("3", "2", "3/5"), ("4", "2", "4/5")])
+        #expect(Set(try f.service.checkFiles().booksWithFaults) == [ofDisc, butOne, atTheEnd])
+        for id in [ofDisc, butOne, atTheEnd] { #expect(try faults(f, id) == [.partMissing]) }
+        let said = try f.service.fileFindings(ofBook: ofDisc).flatMap(\.findings).first?.detail
+        #expect(said?.contains("disc 2") == true && said?.contains("disc 1") == false)
+    }
+
+    /// Only "part missing" is dropped. A player that goes by the disc plays this one wrong.
+    @Test func AM31l_anOrderByNameAgainstTheDiscsIsSaidAgain() throws {
+        let f = try F()
+        let id = try discs(f, "Discs", [("1", "2", "1"), ("2", "2", "2"), ("3", "1", "1"), ("4", "1", "2")])
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .names)))
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.partsOrder])
+    }
+
+    @Test func AM31m_theNumbersAreReadAgainOnlyWhereADiscIsSaidToLackThem() throws {
+        let f = try F()
+        func reads(_ id: Int64) throws -> Int {
+            let layout = try #require(f.service.partsLayout(of: try rows(f, id)))
+            var read = 0
+            _ = try AudioFaults.parts(root: layout.root, files: layout.urls) { read += 1; return TrackNumbers.read($0) }
+            return read
+        }
+        #expect(try reads(discs(f, "Whole", [("1", "1", "1"), ("2", "1", "2"), ("3", "2", "1")])) == 0)
+        #expect(try reads(made.book(f, tracks: ["1", "2", "4"])) == 0)
+        #expect(try reads(discs(f, "Through", [("1", "1", "1"), ("2", "1", "2"), ("3", "2", "3")])) == 3)
+
+        // A part that goes out of reach then is not one without a number.
+        let id = try discs(f, "Gone", [("1", "1", "1"), ("2", "1", "2"), ("3", "2", "3")])
+        let layout = try #require(f.service.partsLayout(of: try rows(f, id)))
+        #expect(throws: CocoaError.self) {
+            try AudioFaults.parts(root: layout.root, files: layout.urls) {
+                try? FileManager.default.removeItem(at: $0)
+                return TrackNumbers.read($0)
+            }
+        }
+    }
+
     // MARK: By name
 
     @Test func AM32_byNamesUsesNaturalOrder() throws {

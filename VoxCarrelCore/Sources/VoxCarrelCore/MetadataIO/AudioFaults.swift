@@ -28,9 +28,14 @@ public enum AudioFaults {
     /// in their order by name, all below `root`. An MP3 among them is not read through,
     /// unless the files are of more than one format and it does not state its length.
     ///
+    /// BookMend counts the parts of each disc. Where the numbers run on from one disc to the
+    /// next, as VoxCarrel writes them, it finds parts missing that are not: that is left out.
+    ///
     /// - Throws: When a file could not be read now, or the files cannot be compared because an
     ///   earlier mend of them did not finish (`PartsNotCompared`).
-    static func parts(root: URL, files: [URL]) throws -> [FileFinding] {
+    static func parts(
+        root: URL, files: [URL], readNumber: TrackNumberReader = { TrackNumbers.read($0) }
+    ) throws -> [FileFinding] {
         let found: [BookMend.Finding]
         do {
             found = try Parts.findings(for: BookMend.Book(root: root, files: files))
@@ -46,8 +51,34 @@ public enum AudioFaults {
         let passedOver = notHandled.contains { $0.detail?.contains(Self.notRead) == true }
         // Said of the book and not of a part, it is all BookMend says: nothing was compared.
         if !notHandled.isEmpty, !passedOver { throw PartsNotCompared() }
-        return fileFindings(passedOver ? found.filter { $0.fault != .partMissing } : found)
+        let leavesOutMissing = try passedOver
+            || found.contains { $0.fault == .partMissing && $0.detail?.contains(Self.ofADisc) == true }
+            && numbersRunThrough(files, readNumber)
+        return fileFindings(leavesOutMissing ? found.filter { $0.fault != .partMissing } : found)
     }
+
+    /// Whether the track numbers of these files, whatever their discs, are 1 to the number of
+    /// files, each once, and none of them says that there are more.
+    private static func numbersRunThrough(_ files: [URL], _ readNumber: TrackNumberReader) throws -> Bool {
+        let numbers = try files.map { try trackNumber(of: $0, readNumber) }
+        return numbers.compactMap(\.track).sorted() == Array(1...max(1, files.count))
+            && numbers.allSatisfy { ($0.total ?? 0) <= files.count }
+    }
+
+    /// The track and disc numbers in a file's tags.
+    /// - Throws: When the file could not be read now, which is not the same as having none.
+    static func trackNumber(of url: URL, _ readNumber: TrackNumberReader) throws -> TrackNumber {
+        let number = readNumber(url)
+        if number.track == nil {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            _ = try handle.read(upToCount: 1)
+        }
+        return number
+    }
+
+    /// What BookMend says in a missing part's finding when it counted the parts by disc.
+    private static let ofADisc = " on disc "
 
     /// What BookMend says, after its path, of a part it could not make sense of.
     private static let notRead = " cannot be read ("

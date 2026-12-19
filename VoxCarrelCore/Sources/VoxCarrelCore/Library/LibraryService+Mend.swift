@@ -633,6 +633,11 @@ extension LibraryService {
     /// in it as one operation, which Undo takes back. What was found of the order is dropped,
     /// and the next Check Files compares the files again.
     ///
+    /// The disc numbers in the tags stay as they are. So where the order by name puts a part of a
+    /// later disc before one of an earlier disc (one with no disc number counts as before the
+    /// first), the next Check Files finds `partsOrder` again. That is true: a player that sorts
+    /// by disc plays the book in another order.
+    ///
     /// Nothing is renamed or written where the names and the numbers are in that order already.
     /// A part that is missing or there twice is left as it is.
     ///
@@ -709,13 +714,7 @@ extension LibraryService {
         var numbers: PartNumbers = [:]
         for (file, url) in zip(layout.files, layout.urls) {
             guard let id = file.id else { continue }
-            let number = readTrackNumber(url)
-            if number.track == nil {
-                let handle = try FileHandle(forReadingFrom: url)
-                defer { try? handle.close() }
-                _ = try handle.read(upToCount: 1)
-            }
-            numbers[id] = number
+            numbers[id] = try AudioFaults.trackNumber(of: url, readTrackNumber)
         }
         return numbers
     }
