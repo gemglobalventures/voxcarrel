@@ -160,32 +160,36 @@ import ZIPFoundation
         let dir = try makeTempDir()
         let good = dir.appendingPathComponent("good.m4b")
         try M.makeAAC(at: good, seconds: 2)
-        #expect(AudioFileCheck.findings(for: good, aloneInBook: true, arrivedWith: nil) == [])
+        #expect(try AudioFileCheck.findings(for: good, aloneInBook: true, arrivedWith: nil) == [])
 
         let empty = dir.appendingPathComponent("empty.m4b")
         try Data().write(to: empty)
-        #expect(AudioFileCheck.findings(for: empty, aloneInBook: true, arrivedWith: nil) == [FileFinding(.empty)])
+        #expect(try AudioFileCheck.findings(for: empty, aloneInBook: true, arrivedWith: nil) == [FileFinding(.empty)])
 
         let cut = dir.appendingPathComponent("cut.m4b")
         let whole = try Data(contentsOf: good)
         try whole.prefix(whole.count / 2).write(to: cut)
-        #expect(AudioFileCheck.findings(for: cut, aloneInBook: true, arrivedWith: nil) == [FileFinding(.cutShort)])
+        #expect(try AudioFileCheck.findings(for: cut, aloneInBook: true, arrivedWith: nil) == [FileFinding(.cutShort)])
 
         let text = dir.appendingPathComponent("text.m4b")
         try Data(repeating: 0x41, count: 4000).write(to: text)
-        #expect(AudioFileCheck.findings(for: text, aloneInBook: true, arrivedWith: nil) == [FileFinding(.unreadable)])
+        #expect(try AudioFileCheck.findings(for: text, aloneInBook: true, arrivedWith: nil) == [FileFinding(.unreadable)])
     }
 
     // FC10
     @Test func FC10_chaptersAreMissedOnlyInALongBookInOneFile() throws {
         let dir = try makeTempDir()
+        // A file this long is written with its index at the end, which is noted too.
+        func found(_ url: URL, alone: Bool) throws -> [FileFinding] {
+            try AudioFileCheck.findings(for: url, aloneInBook: alone, arrivedWith: nil).filter { $0.fault != .indexAtEnd }
+        }
         let long = dir.appendingPathComponent("long.m4b")
         try M.makeAAC(at: long, seconds: AudioFileCheck.leastSecondsForChapters + 5)
-        #expect(AudioFileCheck.findings(for: long, aloneInBook: true, arrivedWith: nil) == [FileFinding(.noChapters)])
-        #expect(AudioFileCheck.findings(for: long, aloneInBook: false, arrivedWith: nil) == [])
+        #expect(try found(long, alone: true) == [FileFinding(.noChapters)])
+        #expect(try found(long, alone: false) == [])
         let chaptered = dir.appendingPathComponent("chaptered.m4b")
         try M.makeChapteredM4B(at: chaptered, seconds: AudioFileCheck.leastSecondsForChapters + 5, chapters: [(0, "One"), (900, "Two")])
-        #expect(AudioFileCheck.findings(for: chaptered, aloneInBook: true, arrivedWith: nil) == [])
+        #expect(try found(chaptered, alone: true) == [])
     }
 
     // FC11
@@ -195,9 +199,9 @@ import ZIPFoundation
         try M.makeSilentMP3(seconds: 3).write(to: url)
         let print = try #require(ContentPrint.of(url))
         try FileMetadataIO().write(BookMetadata(title: "Renamed", authors: ["Someone"]), to: url)
-        #expect(AudioFileCheck.findings(for: url, aloneInBook: true, arrivedWith: print) == [])
+        #expect(try AudioFileCheck.findings(for: url, aloneInBook: true, arrivedWith: print) == [])
         try M.makeSilentMP3(seconds: 4).write(to: url)
-        #expect(AudioFileCheck.findings(for: url, aloneInBook: true, arrivedWith: print) == [FileFinding(.changed)])
+        #expect(try AudioFileCheck.findings(for: url, aloneInBook: true, arrivedWith: print) == [FileFinding(.changed)])
     }
 
     // MARK: The pass over a library

@@ -83,6 +83,9 @@ public enum FileFault: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// True for a fault found by comparing a book's files, which is kept on the first of them.
+    var isFoundAcrossParts: Bool { isPartsFault || self == .mixedFormats }
+
     /// True for a fault of audio that BookMend can mend. A missing part cannot be.
     public var isMendable: Bool {
         switch self {
@@ -172,16 +175,20 @@ public struct FileChecked: Codable, Equatable, Sendable {
     public var findings: [FileFinding]
     /// Which audio checks made this stamp; nil for every stamp made before they were counted.
     public var audioChecks: Int?
+    /// On a book's first audio file: what the book's files were when they were last
+    /// compared as its parts (`LibraryService.partsKey`). Nil where they have not been.
+    public var partsKey: String?
 
     /// The audio checks as they are now. Raised when a check is added, so that a stamp
     /// made without it is read again.
     public static let currentAudioChecks = 1
 
-    public init(size: Int64, modified: Double, findings: [FileFinding], audioChecks: Int? = nil) {
+    public init(size: Int64, modified: Double, findings: [FileFinding], audioChecks: Int? = nil, partsKey: String? = nil) {
         self.size = size
         self.modified = modified
         self.findings = findings
         self.audioChecks = audioChecks
+        self.partsKey = partsKey
     }
 
     /// For the file at `url` as it is now; nil when it cannot be looked at.
@@ -203,6 +210,7 @@ public struct FileChecked: Codable, Equatable, Sendable {
         }
         findings = read
         audioChecks = try c.decodeIfPresent(Int.self, forKey: .audioChecks)
+        partsKey = try? c.decodeIfPresent(String.self, forKey: .partsKey)
     }
 
     private struct Skipped: Decodable {}
@@ -210,6 +218,19 @@ public struct FileChecked: Codable, Equatable, Sendable {
     /// Whether the file at `url` is still the one that was read.
     public func describes(fileAt url: URL) -> Bool {
         guard let now = QuickFileStamp(of: url) else { return false }
-        return now.size == size && abs(now.modified - modified) < 0.001
+        return describes(now)
+    }
+
+    /// The same, for a file whose size and date have been looked at already.
+    func describes(_ now: QuickFileStamp) -> Bool {
+        now.size == size && abs(now.modified - modified) < 0.001
+    }
+
+    /// Puts what comparing the book's files found in place of what it found before.
+    /// What was found in the file itself stays.
+    mutating func setParts(_ found: [FileFinding], key: String?) {
+        findings.removeAll { $0.fault.isFoundAcrossParts }
+        findings += found
+        partsKey = key
     }
 }

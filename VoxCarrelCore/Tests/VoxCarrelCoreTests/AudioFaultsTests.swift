@@ -41,20 +41,20 @@ import Testing
         #expect(checked.audioChecks == nil)
     }
 
-    @Test func AM5_aFindingWithSpansRoundTrips() throws {
+    @Test func AM4b_aFindingWithSpansRoundTrips() throws {
         let finding = FileFinding(fault: .soundDamaged, detail: nil, spans: [FileSpan(start: 1, end: 2)], worthReplacing: true)
         let checked = FileChecked(size: 1, modified: 2, findings: [finding])
         let back = try JSONDecoder().decode(FileChecked.self, from: JSONEncoder().encode(checked))
         #expect(back == checked)
     }
 
-    @Test func AM6_unreadableSpansAreNilNotAnError() throws {
+    @Test func AM4c_unreadableSpansAreNilNotAnError() throws {
         let json = #"{"size":1,"modified":2,"findings":[{"fault":"soundDamaged","spans":"x","worthReplacing":3}]}"#
         let checked = try JSONDecoder().decode(FileChecked.self, from: Data(json.utf8))
         #expect(checked.findings == [FileFinding(.soundDamaged)])
     }
 
-    @Test func AM7_theFaultGroups() {
+    @Test func AM4d_theFaultGroups() {
         #expect(FileFault.indexAtEnd.isOnlyNoted)
         #expect(!FileFault.wrongLength.isOnlyNoted)
         for f: FileFault in [.indexAtEnd, .wrongLength, .chaptersDisagree, .chaptersBroken] { #expect(f.isAudioStructure) }

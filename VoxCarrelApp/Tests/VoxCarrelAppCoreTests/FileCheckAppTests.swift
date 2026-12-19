@@ -58,6 +58,20 @@ import ZIPFoundation
         }
     }
 
+    @Test func AM10_eachNewFaultHasASentence() {
+        let new: [FileFault] = [
+            .soundDamaged, .mixedFormats, .indexAtEnd, .wrongLength, .chaptersDisagree, .chaptersBroken,
+            .partMissing, .partDuplicated, .partsOrder,
+        ]
+        for fault in new {
+            let said = FileCheckText.sentence(FileFinding(fault)).lowercased()
+            #expect(!said.isEmpty)
+            for word in ["moov", "packet", "sample"] { #expect(!said.contains(word), "\(fault): \(said)") }
+        }
+        #expect(FileCheckText.sentence(FileFinding(.partMissing, "Track number 3 missing."))
+            == "A part of this book seems to be missing: Track number 3 missing.")
+    }
+
     // FA3
     @Test func FA3_theOutcomeCountsWhatWasReadPassedOverAndStopped() {
         var report = FileCheckReport()

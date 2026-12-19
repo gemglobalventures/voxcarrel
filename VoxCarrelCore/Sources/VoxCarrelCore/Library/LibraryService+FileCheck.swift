@@ -36,8 +36,10 @@ extension LibraryService {
     ///
     /// - Parameters:
     ///   - progress: Called before each file is read with how many have been dealt
-    ///     with, how many there are, and the file's name.
-    ///   - isCancelled: Asked before each file; once true the pass stops.
+    ///     with, how many there are, and the file's name. Comparing the files of a book
+    ///     in parts counts as one more, with the name of the book's folder.
+    ///   - isCancelled: Asked before each file, and before the files of a book in parts
+    ///     are compared; once true the pass stops.
     @discardableResult
     public func checkFiles(
         of bookIds: Set<Int64>? = nil, again: Bool = false,
@@ -48,54 +50,106 @@ extension LibraryService {
             guard let id = file.bookId, Self.isChecked(file) else { return false }
             return bookIds?.contains(id) ?? true
         }
-        var audioCount: [Int64: Int] = [:]
-        for file in files where file.role == .audio { audioCount[file.bookId ?? 0, default: 0] += 1 }
+        // Grouped once: the files come ordered by book, and by position within it.
+        var books: [[BookFile]] = []
+        for file in files {
+            if let last = books.last?.first, last.bookId == file.bookId {
+                books[books.count - 1].append(file)
+            } else {
+                books.append([file])
+            }
+        }
+        // Comparing the files of a book in parts is a step of its own.
+        let total = files.count + books.filter { Self.partsAreCompared($0.filter { $0.role == .audio }) }.count
 
         var report = FileCheckReport()
         var faulty: Set<Int64> = []
         var pending: [Int64: FileChecked?] = [:]
-        func note(_ file: BookFile, _ checked: FileChecked?) {
-            if let id = file.bookId, checked?.findings.contains(where: { !$0.fault.isOnlyNoted }) == true { faulty.insert(id) }
-        }
-        for (index, file) in files.enumerated() {
-            if isCancelled() {
-                report.stopped = true
-                break
-            }
-            guard let fileId = file.id else { continue }
-            let url = store.url(for: file)
-            guard QuickFileStamp(of: url) != nil else {
-                report.away += 1
-                continue
-            }
-            if !again, let known = file.checked, known.describes(fileAt: url) {
-                report.unchanged += 1
-                note(file, known)
-                continue
-            }
-            progress(index, files.count, url.lastPathComponent)
-            let findings: [FileFinding]
-            if file.role == .audio {
-                findings = AudioFileCheck.findings(
-                    for: url, aloneInBook: audioCount[file.bookId ?? 0] == 1, arrivedWith: file.contentPrint, reader: metadataIO)
-            } else {
-                var found = EpubCheck.findings(for: url)
-                if let print = file.contentPrint, !print.isEmpty, !found.contains(where: { $0.fault == .damaged }),
-                   let now = ContentPrint.of(url), now != print {
-                    found.append(FileFinding(.changed))
-                }
-                findings = found
-            }
-            // The stamp is taken after the reading: a file that changed meanwhile is
-            // read again next time.
-            let checked = FileChecked(fileAt: url, findings: findings)
+        func keep(_ checked: FileChecked, for fileId: Int64) throws {
             pending[fileId] = checked
-            note(file, checked)
-            report.read += 1
             if pending.count >= 20 {
                 try store.setChecked(pending)
                 pending = [:]
             }
+        }
+        var done = 0
+        for book in books {
+            let audio = book.filter { $0.role == .audio }
+            // What is known now of each file of the book that could be looked at.
+            var known: [Int64: FileChecked] = [:]
+            for file in book {
+                if isCancelled() {
+                    report.stopped = true
+                    break
+                }
+                defer { done += 1 }
+                guard let fileId = file.id else { continue }
+                let url = store.url(for: file)
+                guard let stamp = QuickFileStamp(of: url) else {
+                    report.away += 1
+                    continue
+                }
+                if !again, let before = file.checked, before.describes(stamp),
+                   file.role != .audio || before.audioChecks == FileChecked.currentAudioChecks {
+                    report.unchanged += 1
+                    known[fileId] = before
+                    continue
+                }
+                progress(done, total, url.lastPathComponent)
+                let findings: [FileFinding]
+                if file.role == .audio {
+                    do {
+                        findings = try checkAudio(url, audio.count == 1, file.contentPrint, metadataIO)
+                    } catch {
+                        // It could not be read now: what was known of it stays, and it
+                        // is tried again next time.
+                        report.away += 1
+                        continue
+                    }
+                } else {
+                    var found = EpubCheck.findings(for: url)
+                    if let print = file.contentPrint, !print.isEmpty, !found.contains(where: { $0.fault == .damaged }),
+                       let now = ContentPrint.of(url), now != print {
+                        found.append(FileFinding(.changed))
+                    }
+                    findings = found
+                }
+                // The stamp is taken after the reading: a file that changed meanwhile is
+                // read again next time.
+                guard var checked = FileChecked(
+                    fileAt: url, findings: findings, audioChecks: file.role == .audio ? FileChecked.currentAudioChecks : nil)
+                else {
+                    report.away += 1
+                    continue
+                }
+                // What comparing the book's files found stays until they are compared again.
+                if let before = file.checked {
+                    checked.setParts(before.findings.filter { $0.fault.isFoundAcrossParts }, key: before.partsKey)
+                }
+                known[fileId] = checked
+                report.read += 1
+                try keep(checked, for: fileId)
+            }
+            let comparing = Self.partsAreCompared(audio)
+            if comparing, !report.stopped, isCancelled() { report.stopped = true }
+            if !report.stopped {
+                var settled: [Int64: FileChecked] = [:]
+                do {
+                    settled = try settleParts(of: audio, known: known, again: again) { progress(done, total, $0) }
+                } catch {
+                    // A part went out of reach: the book's files are compared next time.
+                    report.away += 1
+                }
+                for (fileId, checked) in settled {
+                    known[fileId] = checked
+                    try keep(checked, for: fileId)
+                }
+                if comparing { done += 1 }
+            }
+            if let id = book.first?.bookId, known.values.contains(where: { $0.findings.contains { !$0.fault.isOnlyNoted } }) {
+                faulty.insert(id)
+            }
+            if report.stopped { break }
         }
         try store.setChecked(pending)
         report.booksWithFaults = faulty.sorted()

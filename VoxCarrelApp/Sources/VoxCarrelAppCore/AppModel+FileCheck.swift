@@ -112,10 +112,15 @@ public enum FileCheckText {
         case .empty: return "This file holds no sound."
         case .tooSmall: return "This file is far smaller than sound of the length it states can be. It may not play."
         case .noChapters: return "This audiobook is one file with no chapters."
-        // Placeholder wording: the real sentences come with the mending work.
-        case .soundDamaged, .mixedFormats, .indexAtEnd, .wrongLength, .chaptersDisagree, .chaptersBroken,
-             .partMissing, .partDuplicated, .partsOrder:
-            return saying("This audiobook has a fault", then: "It may not play as it should.")
+        case .indexAtEnd: return "This file's index is at its end, so players that stream it must fetch the whole file first."
+        case .wrongLength: return "The length written in this file is not the length of its sound, so players show the wrong time."
+        case .chaptersDisagree: return "Its two chapter lists disagree, so players show different chapters."
+        case .chaptersBroken: return naming("Its chapter list is broken")
+        case .partMissing: return naming("A part of this book seems to be missing")
+        case .partDuplicated: return naming("One part of this book is here twice")
+        case .partsOrder: return "The parts of this book are not in the same order by name and by track number."
+        case .mixedFormats: return naming("The sound of this book is not all one format, so some players go silent at the change")
+        case .soundDamaged: return "Some of the sound in this file is damaged. Players may freeze or stop there."
         case .damaged: return naming("This EPUB is damaged and may not open")
         case .packaging: return saying("It is packed wrongly", then: "Strict readers refuse a book packed this way.")
         case .unlistedFiles: return naming("Holds files its own list does not name, which stricter readers and shops refuse")

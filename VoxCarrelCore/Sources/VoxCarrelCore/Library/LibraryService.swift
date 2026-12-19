@@ -55,6 +55,15 @@ public final class LibraryService {
     /// launch check makes when it only looks at an MP3's length header.
     var didReadHeader: ((URL, Int) -> Void)?
 
+    /// How Check Files looks at one audio file, and how it compares the files of a book
+    /// in parts. Test seams.
+    var checkAudio: (_ url: URL, _ aloneInBook: Bool, _ print: String?, _ reader: FileMetadataIO) throws -> [FileFinding] = {
+        try AudioFileCheck.findings(for: $0, aloneInBook: $1, arrivedWith: $2, reader: $3)
+    }
+    var readParts: (_ root: URL, _ files: [URL]) throws -> [FileFinding] = {
+        try AudioFaults.parts(root: $0, files: $1)
+    }
+
     /// Test seam: how `removeBook` sends one file to the Trash.
     var trashItem: (URL) throws -> Void = { _ = try LibraryService.moveToSystemTrash($0) }
 

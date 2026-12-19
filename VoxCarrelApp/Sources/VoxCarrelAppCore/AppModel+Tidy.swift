@@ -57,7 +57,7 @@ extension AppModel {
         // The app itself has nothing for it: it is listed only where an extension has.
         case .manyAudioFiles: []
         // What Check Files found: each file's fault is said in the book's details.
-        case .filesWillNotOpen, .audioNoChapters, .filesChanged, .ebookFaults: []
+        case .filesWillNotOpen, .audioNoChapters, .filesChanged, .ebookFaults, .audioFaults, .audioDamaged: []
         }
     }
 

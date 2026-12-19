@@ -83,6 +83,11 @@ struct QuickFileStamp: Equatable {
     /// In seconds since the reference date.
     var modified: Double
 
+    init(size: Int64, modified: Double) {
+        self.size = size
+        self.modified = modified
+    }
+
     /// Nil when there is no such file, or it cannot be looked at. A link is followed.
     init?(of url: URL) {
         var info = stat()

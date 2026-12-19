@@ -42,6 +42,26 @@ public enum MediaFixtures {
         try CTBTagFile.setMP4Chapters(list, quickTime: true, atPath: url.path)
     }
 
+    /// Moves the index of an MPEG-4 file to its end, as many encoders leave it: the box
+    /// where it was is made free space, so the sound stays where the index says it is.
+    public static func moveIndexToEnd(_ url: URL) throws {
+        var bytes = [UInt8](try Data(contentsOf: url))
+        var at = 0
+        while at + 8 <= bytes.count {
+            var size = bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }
+            if size == 1, at + 16 <= bytes.count { size = bytes[at + 8..<at + 16].reduce(0) { $0 << 8 | Int($1) } }
+            guard size >= 8, at + size <= bytes.count else { break }
+            if bytes[at + 4..<at + 8].elementsEqual("moov".utf8) {
+                let index = Array(bytes[at..<at + size])
+                bytes.replaceSubrange(at + 4..<at + 8, with: "free".utf8)
+                try Data(bytes + index).write(to: url)
+                return
+            }
+            at += size
+        }
+        throw CocoaError(.fileReadCorruptFile)
+    }
+
     // MARK: MP3 without an encoder
 
     /// A valid, silent MPEG-1 Layer III stream built by hand. macOS has no MP3 encoder.
