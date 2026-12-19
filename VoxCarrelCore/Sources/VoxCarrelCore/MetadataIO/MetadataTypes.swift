@@ -101,6 +101,13 @@ struct QuickFileStamp: Equatable {
     func isSame(size: Int64, modified: Double) -> Bool {
         self.size == size && abs(self.modified - modified) < 0.001
     }
+
+    /// The same, for a stamp undo keeps.
+    func isSame(_ stamp: FileStamp) -> Bool {
+        isSame(
+            size: stamp.size,
+            modified: Double(stamp.seconds) + Double(stamp.nanoseconds) / 1_000_000_000 - Date.timeIntervalBetween1970AndReferenceDate)
+    }
 }
 
 /// An MP3 whose length could not be measured although something about it called for it:

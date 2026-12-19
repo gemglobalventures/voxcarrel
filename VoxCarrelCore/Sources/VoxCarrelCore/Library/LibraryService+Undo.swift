@@ -179,8 +179,10 @@ extension LibraryService {
     /// A book none of whose current rows holds either has nothing to join, and no file or
     /// path is looked at for it.
     ///
-    /// Undo writes tags back, which are no sound, so a listen that holds before it holds
-    /// after it (`putBack`). A file whose length header it puts back is left out.
+    /// Undo writes tags back, which are no sound, so a listen that holds right before a
+    /// file is written holds after it (`putBack`). A file whose length header it puts back
+    /// is left out. So is a copy that undo deletes: the file the row then names is the
+    /// original, which is not the file that was listened to.
     func knownToKeep(
         books: [BookSnapshot], merge: MergeSnapshot?, paths: UndoPaths
     ) throws -> (byBook: [Int64: [KeptOfFile]], ofRemoved: [KeptOfFile]) {
@@ -200,7 +202,8 @@ extension LibraryService {
                 let listens = current.map { row -> FileListen? in
                     guard let listen = row.checked?.listen else { return nil }
                     let url = store.url(for: row)
-                    return !repaired.contains(url.path) && listen.describes(fileAt: url) ? listen : nil
+                    return !repaired.contains(url.path) && !paths.isCopyToDelete(url) && listen.describes(fileAt: url)
+                        ? listen : nil
                 }
                 all = zip(prints, candidates).map { prints, found in
                     KeptOfFile(earlierPrints: prints, listen: found.count == 1 ? listens[found[0]] : nil)
@@ -214,13 +217,14 @@ extension LibraryService {
         return (byBook, ofRemoved)
     }
 
-    /// Gives a row that undo writes back what is known of its file since. Called once the
-    /// files are back: the listen gets the size and date the file has then.
-    private func putBack(_ kept: KeptOfFile, to row: inout BookFile) {
+    /// Gives a row that undo writes back what is known of its file since. `rewritten` is
+    /// what `undoFiles` gave: a file it only moved, or could not write, has the size and
+    /// date it had, and the listen keeps its own.
+    private func putBack(_ kept: KeptOfFile, to row: inout BookFile, rewritten: [String: FileRewrite]) {
         row.earlierPrints = kept.earlierPrints
-        if let listen = kept.listen?.restamped(forFileAt: store.url(for: row)) {
-            row.checked = .keeping(listen, with: row.checked)
-        }
+        guard let listen = kept.listen else { return }
+        let carried = rewritten[store.url(for: row).path].map { listen.carried(over: $0) } ?? listen
+        row.checked = .keeping(carried, with: row.checked)
     }
 
     /// Reverses the most recent import or edit. Returns its label. (A change of folder
@@ -293,8 +297,9 @@ extension LibraryService {
             books: snapshot?.books ?? [], merge: snapshot?.merge, paths: UndoPaths(batch.moves))
 
         // U3, U4: files back first, all or nothing, then their tags (best effort).
+        let rewritten: [String: FileRewrite]
         do {
-            try undoFiles(
+            rewritten = try undoFiles(
                 batch.moves, states: snapshot?.books.flatMap(\.fileStates) ?? [], token: snapshot?.token ?? "")
         } catch {
             throw LibraryError.undoBlocked(Self.describe(error))
@@ -364,7 +369,7 @@ extension LibraryService {
                 let files = book.filesBefore.enumerated().map { index, row -> BookFile in
                     var row = row
                     // The prints the file has been known by since stay with it, and the listen.
-                    if index < kept.count { putBack(kept[index], to: &row) }
+                    if index < kept.count { putBack(kept[index], to: &row, rewritten: rewritten) }
                     // It holds for the file as it was then, and is found again if need be.
                     row.lengthUnmeasured = nil
                     row.lengthMeasured = nil
@@ -401,7 +406,7 @@ extension LibraryService {
             }
             let files = removed.files.enumerated().map { index, row -> BookFile in
                 var row = row
-                if offset + index < keptOfRemoved.count { putBack(keptOfRemoved[offset + index], to: &row) }
+                if offset + index < keptOfRemoved.count { putBack(keptOfRemoved[offset + index], to: &row, rewritten: rewritten) }
                 row.lengthUnmeasured = nil
                 row.lengthMeasured = nil
                 return row
@@ -494,18 +499,32 @@ struct KeptOfFile {
 /// for the whole operation: a batch can hold every file of the library.
 final class UndoPaths {
     let moves: [MoveRecord]
+    /// Whether any of the moves was a copy; most operations make none.
+    private let hasCopies: Bool
     /// How many paths have been resolved on disk (`comparable`).
     private(set) var resolved = 0
 
     /// Where each move put its file, by that place, to where it came from: made once, the
     /// first time it is asked for, resolving each move's destination once.
-    lazy var movedBack: [String: String] = {
-        var found: [String: String] = [:]
-        for move in moves { found[comparable(URL(fileURLWithPath: move.to))] = move.from }
+    lazy var movedBack: [String: String] = byPlace.mapValues(\.from)
+
+    private lazy var byPlace: [String: MoveRecord] = {
+        var found: [String: MoveRecord] = [:]
+        for move in moves { found[comparable(URL(fileURLWithPath: move.to))] = move }
         return found
     }()
 
-    init(_ moves: [MoveRecord]) { self.moves = moves }
+    init(_ moves: [MoveRecord]) {
+        self.moves = moves
+        hasCopies = moves.contains(where: \.wasCopy)
+    }
+
+    /// Whether undo deletes the file at `url`: a copy, whose original is still there. (Where
+    /// the original has gone, the copy takes its place.)
+    func isCopyToDelete(_ url: URL) -> Bool {
+        guard hasCopies, let move = byPlace[comparable(url)], move.wasCopy else { return false }
+        return FileManager.default.fileExists(atPath: move.from)
+    }
 
     func comparable(_ url: URL) -> String {
         resolved += 1

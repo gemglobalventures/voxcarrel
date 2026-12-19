@@ -85,10 +85,17 @@ public enum FileCheckText {
         }
         switch report.booksWithFaults.count {
         case 0: if looked > 0 { parts.append("Nothing wrong was found.") }
-        case 1: parts.append("Something is wrong with a file of one book. It is listed under Tidy in the sidebar, and its details say what was found.")
-        default: parts.append("Something is wrong with files of \(report.booksWithFaults.count) books. They are listed under Tidy in the sidebar, and each book's details say what was found.")
+        case 1: parts.append("Something is wrong with a file of one book. \(listedUnderTidy(books: 1))")
+        case let books: parts.append("Something is wrong with files of \(books) books. \(listedUnderTidy(books: books))")
         }
         return parts.joined(separator: " ")
+    }
+
+    /// Where the books with something wrong are to be found.
+    static func listedUnderTidy(books: Int) -> String {
+        books == 1
+            ? "It is listed under Tidy in the sidebar, and its details say what was found."
+            : "They are listed under Tidy in the sidebar, and each book's details say what was found."
     }
 
     private static func counted(_ count: Int, _ noun: String) -> String {
@@ -100,15 +107,15 @@ public enum FileCheckText {
         guard let spans = finding.spans, let first = spans.first else {
             return "Some of the sound in this file is damaged. Players may freeze or stop there."
         }
-        let length = spans.reduce(0) { $0 + $1.end - $1.start }
+        let length = finding.allSeconds ?? spans.reduce(0) { $0 + $1.end - $1.start }
         let whole = Int(length.rounded())
-        let seconds = length < 1 ? "less than a second" : whole == 1 ? "1 second" : "\(whole) seconds"
+        let seconds = length < 1 ? "Less than a second" : whole == 1 ? "About 1 second" : "About \(whole) seconds"
         let start = Int(max(0, first.start))
         let time = String(format: "%d:%02d:%02d", start / 3600, start % 3600 / 60, start % 60)
         let chapter = chapters.lastIndex { $0.start <= first.start }.map { ", in \(ChapterLine.lines(chapters)[$0].title)" }
-        let others = spans.count - 1
+        let others = (finding.allStretches ?? spans.count) - 1
         let more = others == 0 ? "" : others == 1 ? " and in 1 other place" : " and in \(others) other places"
-        return "About \(seconds) of sound \(whole <= 1 ? "is" : "are") damaged at \(time)\(chapter ?? "")\(more). Players may freeze or stop there."
+        return "\(seconds) of sound \(whole <= 1 ? "is" : "are") damaged at \(time)\(chapter ?? "")\(more). Players may freeze or stop there."
             + (finding.worthReplacing == true ? " So much is damaged that this copy is worth replacing." : "")
     }
 
@@ -254,6 +261,12 @@ extension AppModel {
                         Task { @MainActor [weak self] in
                             guard let self, self.isCheckingFiles else { return }
                             self.busyLabel = MendText.listening(done, book: index, of: ids.count)
+                        }
+                    },
+                    comparingParts: { [weak self] in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.isCheckingFiles else { return }
+                            self.busyLabel = MendText.comparingParts
                         }
                     },
                     isCancelled: { stop.withLock { $0 } }))

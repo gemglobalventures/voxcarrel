@@ -18,6 +18,9 @@ public enum MendText {
         return "Listening for damage: " + (books > 1 ? "book \(book + 1) of \(books), " : "") + percent + "…"
     }
 
+    /// Said once every file has been heard, while the parts are read once more.
+    static let comparingParts = "Comparing the parts…"
+
     /// What is said when the listen ends, of every book it was asked for.
     static func listened(_ reports: [ListenReport], stopped: Bool) -> String {
         func count(_ number: Int) -> String { number == 1 ? "1 file" : "\(number) files" }
@@ -37,6 +40,11 @@ public enum MendText {
             parts.append("Damaged sound was found in \(count(damaged)). The book's details say where.")
         } else if files > 0 {
             parts.append("No damaged sound was found.")
+        }
+        switch reports.filter(\.hasOtherFaults).count {
+        case 0: break
+        case 1: parts.append("Other problems were found in the files of one book. \(FileCheckText.listedUnderTidy(books: 1))")
+        case let books: parts.append("Other problems were found in the files of \(books) books. \(FileCheckText.listedUnderTidy(books: books))")
         }
         if !passedOver.isEmpty { parts.append("\(count(passedOver.count)) could not be listened to.") }
         // Each reason once.

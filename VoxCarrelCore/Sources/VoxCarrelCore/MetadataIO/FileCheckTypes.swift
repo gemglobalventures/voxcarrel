@@ -145,6 +145,10 @@ public struct FileFinding: Codable, Equatable, Sendable {
     public var spans: [FileSpan]?
     /// For damaged sound: whether so much is lost that another copy is better. Nil otherwise.
     public var worthReplacing: Bool?
+    /// How many stretches are damaged, and how many seconds in all, where `spans` names
+    /// only the first of them; nil where it names every one.
+    public var allStretches: Int?
+    public var allSeconds: Double?
 
     public init(_ fault: FileFault, _ detail: String? = nil) {
         self.fault = fault
@@ -166,6 +170,8 @@ public struct FileFinding: Codable, Equatable, Sendable {
         // A field that is missing or unreadable is nil, never a reason to drop the finding.
         spans = try? c.decodeIfPresent([FileSpan].self, forKey: .spans)
         worthReplacing = try? c.decodeIfPresent(Bool.self, forKey: .worthReplacing)
+        allStretches = try? c.decodeIfPresent(Int.self, forKey: .allStretches)
+        allSeconds = try? c.decodeIfPresent(Double.self, forKey: .allSeconds)
     }
 
     /// The findings of a stored list that this code can read; the others are passed over.
@@ -231,15 +237,32 @@ public struct FileListen: Codable, Equatable, Sendable {
         now.isSame(size: size, modified: modified)
     }
 
-    /// The same listen for the file at `url` as it is now: for a file whose sound is
-    /// known to be what was listened to, though its tags were written since. Nil when it
-    /// cannot be looked at.
-    func restamped(forFileAt url: URL) -> FileListen? {
-        guard let now = QuickFileStamp(of: url) else { return nil }
+    /// The same listen, for the file once its tags were written: what is written there is
+    /// no sound. It goes over only when the file was the one listened to right before the
+    /// write; otherwise it is left as it is, and describes the file no longer.
+    func carried(over rewrite: FileRewrite) -> FileListen {
+        guard describes(rewrite.before) else { return self }
         var listen = self
-        listen.size = now.size
-        listen.modified = now.modified
+        listen.size = rewrite.after.size
+        listen.modified = rewrite.after.modified
         return listen
+    }
+}
+
+/// The size and date of a file right before VoxCarrel wrote into it, and right after.
+struct FileRewrite: Equatable {
+    var before: QuickFileStamp
+    var after: QuickFileStamp
+
+    /// Does `write`, which changes the file at `url`, and notes the file on either side of
+    /// it: nothing else is done in between, so that a change made from outside is not
+    /// taken for VoxCarrel's own. Nil when the file could not be looked at.
+    static func noting<T>(_ url: URL, _ write: () throws -> T) rethrows -> (value: T, rewrite: FileRewrite?) {
+        let before = QuickFileStamp(of: url)
+        let value = try write()
+        let after = QuickFileStamp(of: url)
+        guard let before, let after else { return (value, nil) }
+        return (value, FileRewrite(before: before, after: after))
     }
 }
 

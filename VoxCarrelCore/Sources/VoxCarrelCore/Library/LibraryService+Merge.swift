@@ -608,7 +608,14 @@ extension LibraryService {
             try mergeCheckpoint?(.tagsWritten(tagsWritten))
             guard var original = originals[index] else { continue }
             if files[index].state != nil {
-                original.written = FileStamp(fileAt: files[index].url)
+                // Only the file that was kept, as it was written over, and the file as
+                // written: one that something else changed in between, or just after, gets
+                // its tags back instead, and keeps that change.
+                let written = FileStamp(fileAt: files[index].url)
+                if let rewritten = files[index].rewritten, rewritten.before.isSame(original.before),
+                   let written, rewritten.after.isSame(written) {
+                    original.written = written
+                }
                 files[index].state?.original = original
             } else {
                 // Nothing was written, so there is nothing to put back.

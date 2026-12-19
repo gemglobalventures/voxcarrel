@@ -9,6 +9,9 @@ public struct ListenReport: Sendable {
     public var damaged: [Int64] = []
     /// Files that were not listened to, each with why, as a sentence.
     public var notListened: [(fileId: Int64, reason: String)] = []
+    /// True when the book's parts do not fit together, as compared now or by an earlier
+    /// listen that still holds.
+    public var hasOtherFaults = false
     /// True when it was stopped before every file had been listened to.
     public var stopped = false
 
@@ -49,6 +52,10 @@ extension FileListen {
             findings[index].spans = stretches.prefix(Self.mostSpans).map {
                 FileSpan(start: $0.start, end: $0.end, packets: $0.packets)
             }
+            if stretches.count > Self.mostSpans {
+                findings[index].allStretches = stretches.count
+                findings[index].allSeconds = stretches.reduce(0) { $0 + $1.end - $1.start }
+            }
         }
         var ranges: [Range<Int>] = []
         for packet in result.damagedPackets {
@@ -67,11 +74,18 @@ extension FileListen {
 
     /// BookMend's own result made again, so that a mend need not listen to the file once
     /// more. Nil when the file is no longer the one listened to, since the damaged pieces
-    /// are places in that file and in no other, or when there were too many to keep.
+    /// are places in that file and in no other, or when there were too many to keep. Nil
+    /// too for pieces no file of this size can have: each is at least a byte of it, and
+    /// is there once.
     /// (Beyond `mostSpans` stretches the findings name only the first; every damaged
     /// piece is in `damagedPackets`.)
     public func result(for url: URL) -> ListenResult? {
         guard let damagedPackets, describes(fileAt: url) else { return nil }
+        var end = 0
+        for range in damagedPackets {
+            guard range.lowerBound >= end, range.upperBound <= size else { return nil }
+            end = range.upperBound
+        }
         let made = findings.compactMap { finding in
             Fault(rawValue: finding.fault.rawValue).map { fault in
                 Finding(fault: fault, detail: finding.detail, spans: (finding.spans ?? []).compactMap { span in
@@ -97,10 +111,13 @@ extension LibraryService {
     ///
     /// - Parameters:
     ///   - progress: Called with how much of what is to be listened to has been, from 0 to 1.
+    ///   - comparingParts: Called when all has been listened to and the parts are about to
+    ///     be compared, which reads them all once more.
     ///   - isCancelled: Asked all through; once true the listen stops.
     @discardableResult
     public func listenThrough(
-        bookId: Int64, pace: Pace = .full, progress: (Double) -> Void = { _ in }, isCancelled: () -> Bool = { false }
+        bookId: Int64, pace: Pace = .full, progress: (Double) -> Void = { _ in }, comparingParts: () -> Void = {},
+        isCancelled: () -> Bool = { false }
     ) throws -> ListenReport {
         guard try store.book(id: bookId) != nil else { throw LibraryError.bookNotFound(bookId) }
         var report = ListenReport()
@@ -158,7 +175,8 @@ extension LibraryService {
             }
         }
         if !report.stopped, report.notListened.isEmpty {
-            try comparePartsAfterListen(ofBook: bookId, report: &report, isCancelled: isCancelled)
+            try comparePartsAfterListen(
+                ofBook: bookId, report: &report, comparingParts: comparingParts, isCancelled: isCancelled)
         }
         return report
     }
@@ -193,14 +211,19 @@ extension LibraryService {
     /// Compares the files of a book with an MP3 as its parts, unless they are what they
     /// were when last compared, and keeps what is found as Check Files does: on the first
     /// of them (`settleParts`).
-    private func comparePartsAfterListen(ofBook bookId: Int64, report: inout ListenReport, isCancelled: () -> Bool) throws {
+    private func comparePartsAfterListen(
+        ofBook bookId: Int64, report: inout ListenReport, comparingParts: () -> Void, isCancelled: () -> Bool
+    ) throws {
         let audio = try store.files(bookId: bookId).filter { $0.role == .audio }
         guard audio.count >= 2, !Self.partsAreCompared(audio), let holder = audio.first?.id,
               let layout = partsLayout(of: audio)
         else { return }
         // Made before the files are read: one that changes meanwhile does not match it.
         let key = partsKey(layout)
-        if let key, key == audio.first?.checked?.partsKey { return }
+        if let key, let before = audio.first?.checked, key == before.partsKey {
+            report.hasOtherFaults = before.findings.contains { $0.fault.isFoundAcrossParts }
+            return
+        }
         if isCancelled() {
             report.stopped = true
             return
@@ -208,11 +231,13 @@ extension LibraryService {
         let found: [FileFinding]
         do {
             guard key != nil else { throw CocoaError(.fileReadUnknown) }
+            comparingParts()
             found = try readParts(layout.root, layout.urls)
         } catch {
             report.notListened.append((holder, ListenText.partsAway))
             return
         }
+        report.hasOtherFaults = !found.isEmpty
         // One that was first before and is not now no longer speaks for the book.
         let others = audio.dropFirst().filter { $0.checked?.partsKey != nil }.compactMap(\.id)
         try store.changeChecked(ofFiles: [holder] + others) { id, checked in

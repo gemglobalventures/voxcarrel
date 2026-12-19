@@ -352,10 +352,9 @@ public final class LibraryService {
         /// What is wrong with an MP3's length header: as just read, or, for a file the
         /// operation did not read, as recorded.
         var lengthProblem: LengthProblem?
-        /// Whether what a listen found (`FileChecked.listen`) was of the file as it was
-        /// before the operation wrote anything: what the operation writes is no sound, so
-        /// it is then of the file as the operation leaves it too.
-        var listenHeld = false
+        /// The file's size and date just before its tags were written and just after; nil
+        /// when they were not. What a listen found goes over with them (`FileListen.carried`).
+        var rewritten: FileRewrite?
     }
 
     /// A working file for something on disk, read once unless it is an extra.
@@ -377,7 +376,6 @@ public final class LibraryService {
         file.contentPrint = existing != nil ? existing?.contentPrint : (ContentPrint.of(url) ?? "")
         file.holdsCover = before?.cover != nil
         file.lengthProblem = before.map(\.lengthProblem) ?? existing?.lengthProblem
-        file.listenHeld = existing?.checked?.listen?.describes(fileAt: url) ?? false
         // Until it is written, a file is taken to hold what its format can, unless the
         // last write to it failed.
         if role != .extra, existing != nil, existing?.writeProblem == nil {
@@ -426,7 +424,10 @@ public final class LibraryService {
         var metadata = metadata
         metadata.genres = GenreName.distinct(metadata.genres)
         do {
-            let report = try metadataIO.write(metadata, cover: cover, part: part, to: file.url)
+            let (report, rewritten) = try FileRewrite.noting(file.url) {
+                try metadataIO.write(metadata, cover: cover, part: part, to: file.url)
+            }
+            file.rewritten = rewritten
             file.writeProblem = nil
             file.holds = Set(MetadataField.allCases).subtracting(report.notWritten).subtracting([.cover])
             let coverChanged = cover != .keep && !report.notWritten.contains(.cover)
@@ -504,10 +505,10 @@ public final class LibraryService {
             row.lengthProblem = file.role == .audio ? file.lengthProblem : nil
             if file.role == .audio {
                 // The stamp of the check is left as it was, so that a file written into is
-                // read again; a listen that held is given the file's size and date now.
+                // read again; a listen goes over to the file as its tags were written.
                 row.checked = file.existing?.checked
-                if file.listenHeld, let listen = row.checked?.listen?.restamped(forFileAt: file.url) {
-                    row.checked?.listen = listen
+                if let rewritten = file.rewritten, let listen = row.checked?.listen {
+                    row.checked?.listen = listen.carried(over: rewritten)
                 }
                 if let before = file.before {
                     // As just read, and for the file as the operation leaves it.
@@ -745,7 +746,10 @@ public final class LibraryService {
     /// back whole (`restoreFile`). A copy that is deleted is skipped; a
     /// copy that takes the place of an original that has gone gets the original's tags back.
     /// Safe to repeat.
-    func undoFiles(_ records: [MoveRecord], states: [FileState], token: String) throws {
+    /// - Returns: The size and date of each file put back, just before and just after, by
+    ///   the path it is at then. A file that could not be put back is not among them.
+    @discardableResult
+    func undoFiles(_ records: [MoveRecord], states: [FileState], token: String) throws -> [String: FileRewrite] {
         let fm = FileManager.default
         // Where a file at a record's destination is once the record is undone.
         var movedBack: [String: String] = [:]
@@ -761,11 +765,15 @@ public final class LibraryService {
             }
         }
         try organiser.undo(records, pruneRoot: layout.root)
+        var rewritten: [String: FileRewrite] = [:]
         for state in states where !deleted.contains(state.pathAfter) {
             let path = movedBack[state.pathAfter] ?? state.pathAfter
             guard fm.fileExists(atPath: path) else { continue }
-            try? restoreFile(state, at: path, token: token)
+            rewritten[path] = try? FileRewrite.noting(URL(fileURLWithPath: path)) {
+                try restoreFile(state, at: path, token: token)
+            }.rewrite
         }
+        return rewritten
     }
 
     // MARK: Committing

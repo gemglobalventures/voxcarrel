@@ -5,6 +5,17 @@ import Testing
 @testable import VoxCarrelCore
 import VoxCarrelFixtures
 
+/// A file manager that lets a test change a file once it has been moved or copied, as
+/// something outside VoxCarrel might before its tags are written.
+final class MeddlingFileManager: FileManager, @unchecked Sendable {
+    var afterMove: ((URL) throws -> Void)?
+
+    override func moveItem(at srcURL: URL, to dstURL: URL) throws {
+        try super.moveItem(at: srcURL, to: dstURL)
+        try afterMove?(dstURL)
+    }
+}
+
 /// Listening through a book's audio for damage, and what is kept of it.
 @Suite struct ListenThroughBookTests {
     typealias F = LibraryFixture
@@ -151,6 +162,38 @@ import VoxCarrelFixtures
         #expect(kept(every: 1, count: 5000).damagedPackets == [0..<5000])
         let row = try JSONEncoder().encode(FileChecked(size: 1, modified: 2, findings: [], listen: most))
         #expect(row.count < 40_000)
+    }
+
+    @Test func AM15e_aRangeThatCannotBeOfTheFileMakesNoResult() throws {
+        let f = try F()
+        let url = try f.makeM4B("a.m4b", tags: F.meta("x", "y"))
+        let stamp = try #require(QuickFileStamp(of: url))
+        func made(_ ranges: [Range<Int>]) -> [Int]? {
+            FileListen(size: stamp.size, modified: stamp.modified, findings: [], damagedPackets: ranges).result(for: url)?.damagedPackets
+        }
+        #expect(made([3..<5, 9..<10]) == [3, 4, 9])
+        #expect(made([-5..<3]) == nil)
+        #expect(made([0..<(Int(stamp.size) + 1)]) == nil)
+        // Nor can one be there twice, which would make the whole longer than the file.
+        #expect(made([3..<8, 5..<9]) == nil)
+    }
+
+    @Test func AM15f_theTotalsCountEveryStretch() throws {
+        func finding(_ count: Int) throws -> FileFinding {
+            let spans = (0..<count).map { BookMend.Span(start: Double($0), end: Double($0) + 0.5, packets: ($0 * 50)..<($0 * 50 + 25)) }
+            let result = ListenResult(
+                findings: [Finding(fault: .soundDamaged, detail: nil, spans: spans)], completed: true, listened: true, damagedPackets: [])
+            let listen = FileListen(result, stamp: QuickFileStamp(size: 1, modified: 2), silenceRefused: nil)
+            return try #require(try JSONDecoder().decode(FileListen.self, from: JSONEncoder().encode(listen)).findings.first)
+        }
+        let many = try finding(400)
+        #expect(many.spans?.count == 100 && many.allStretches == 400 && many.allSeconds == 200)
+        let few = try finding(100)
+        #expect(few.spans?.count == 100 && few.allStretches == nil && few.allSeconds == nil)
+        // A row written before they were kept.
+        let old = try JSONDecoder().decode(
+            FileFinding.self, from: Data(#"{"fault":"soundDamaged","spans":[{"start":1,"end":2}]}"#.utf8))
+        #expect(old.spans?.count == 1 && old.allStretches == nil && old.allSeconds == nil)
     }
 
     @Test func AM15d_whyTheDamageCannotBeSilencedIsKept() throws {
@@ -321,6 +364,152 @@ import VoxCarrelFixtures
         #expect(try listen(f, other) == nil)
     }
 
+    // MARK: Edits while something else changes the file
+
+    /// A book kept outside the library, of one M4B.
+    private func outsideBook(_ f: F) throws -> (id: Int64, url: URL) {
+        let url = try f.makeM4B("Outside.m4b", tags: F.meta("Outside", "Ann Author"), seconds: 6)
+        var book = VoxCarrelCore.Book(metadata: F.meta("Outside", "Ann Author"))
+        book.keptOutside = true
+        let file = BookFile(path: url.path, format: .m4b, role: .audio, position: 0)
+        return (try #require(try f.store.insert([(book, [file])]).first?.id), url)
+    }
+
+    @Test func AM60f_undoingACopyDoesNotGiveTheOriginalTheCopysListen() throws {
+        let f = try F()
+        let (id, original) = try outsideBook(f)
+        #expect(try f.service.bringIntoLibrary([id], mode: .copy).brought == 1)
+        let copy = f.store.url(for: try row(f, id))
+        #expect(copy != original)
+        try Self.damage(copy, packets: try Self.middle(copy))
+        #expect(try f.service.listenThrough(bookId: id).damaged.count == 1)
+        _ = try f.service.undoLast()
+        #expect(f.store.url(for: try row(f, id)).path == original.path)
+        #expect(try ListenThrough.findings(for: original).damagedPackets.isEmpty)
+        #expect(try listen(f, id) == nil && faults(f, id).isEmpty)
+    }
+
+    /// The other way about: the original is damaged, and the copy is not.
+    @Test(arguments: [false, true]) func AM60g_undoingACopyDoesNotCallADamagedOriginalSound(heardBefore: Bool) throws {
+        let f = try F()
+        let (id, original) = try outsideBook(f)
+        try Self.damage(original, packets: try Self.middle(original))
+        if heardBefore { try f.service.listenThrough(bookId: id) }
+        let own = try result(f, id)
+        #expect((own != nil) == heardBefore)
+        #expect(try f.service.bringIntoLibrary([id], mode: .copy).brought == 1)
+        let copy = f.store.url(for: try row(f, id))
+        try FileManager.default.removeItem(at: copy)
+        try M.makeAAC(at: copy, seconds: 6)
+        #expect(try f.service.listenThrough(bookId: id).damaged.isEmpty)
+        #expect(try result(f, id)?.damagedPackets == [])
+        _ = try f.service.undoLast()
+        // What was heard of the original itself still holds.
+        #expect(try result(f, id) == own)
+        #expect(try faults(f, id) == (heardBefore ? [.soundDamaged] : []))
+    }
+
+    @Test func AM60h_undoingACopyWhoseOriginalHasGoneKeepsTheListen() throws {
+        let f = try F()
+        let (id, original) = try outsideBook(f)
+        #expect(try f.service.bringIntoLibrary([id], mode: .copy).brought == 1)
+        let copy = f.store.url(for: try row(f, id))
+        try Self.damage(copy, packets: try Self.middle(copy))
+        try f.service.listenThrough(bookId: id)
+        try FileManager.default.removeItem(at: original)
+        _ = try f.service.undoLast()
+        #expect(f.store.url(for: try row(f, id)).path == original.path)
+        #expect(try result(f, id) == ListenThrough.findings(for: original))
+    }
+
+    /// What happens to a file between the moment it is looked at and the moment its tags
+    /// are written: something else writes into its sound, it can no longer be written, or both.
+    enum Meddling: CaseIterable { case changed, locked, changedAndLocked }
+
+    private func meddle(_ how: Meddling, _ url: URL) throws {
+        guard url.pathExtension == "m4b" else { return }
+        if how != .locked { try Self.damage(url, packets: [20]) }
+        if how != .changed { try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path) }
+    }
+
+    @Test(arguments: Meddling.allCases) func AM60i_aFileChangedWhileItIsSavedIsNotTakenForTheOneHeard(how: Meddling) throws {
+        let files = MeddlingFileManager()
+        let f = try F(organiser: Organiser(fileManager: files))
+        let id = try damagedBook(f)
+        try f.service.listenThrough(bookId: id)
+        let heard = try #require(try result(f, id))
+        files.afterMove = { try self.meddle(how, $0) }
+        try retitle(f, id, "Another Title")
+        #expect((try row(f, id).writeProblem != nil) == (how != .changed))
+        // A file that could not be written, and is as it was, is still the one heard.
+        #expect(try result(f, id) == (how == .locked ? heard : nil))
+    }
+
+    @Test(arguments: Meddling.allCases) func AM60j_aFileChangedWhileAnEditIsUndoneIsNotTakenForTheOneHeard(how: Meddling) throws {
+        let files = MeddlingFileManager()
+        let f = try F(organiser: Organiser(fileManager: files))
+        let id = try damagedBook(f)
+        try f.service.listenThrough(bookId: id)
+        let heard = try #require(try result(f, id))
+        try retitle(f, id, "Another Title")
+        #expect(try result(f, id) == heard)
+        files.afterMove = { try self.meddle(how, $0) }
+        _ = try f.service.undoLast()
+        #expect(try f.store.book(id: id)?.title == "Damaged")
+        #expect(try result(f, id) == (how == .locked ? heard : nil))
+    }
+
+    @Test func AM60k_aFileChangedJustAfterItWasWrittenIsNotTakenForTheOneHeard() throws {
+        let f = try F()
+        let audio = try damagedBook(f, "Dune")
+        let ebook = try f.importNew([try f.makeEPUB("dune.epub")], F.meta("Dune Text", "Ann Author"))
+        try f.service.listenThrough(bookId: audio)
+        var changed = 0
+        f.service.mergeCheckpoint = { step in
+            guard case .tagsWritten = step, let name = try? FileManager.default.subpathsOfDirectory(atPath: f.root.path)
+                .first(where: { $0.hasSuffix(".m4b") && !$0.hasPrefix(".") }), changed == 0 else { return }
+            changed += 1
+            try Self.damage(f.lib(name), packets: [20])
+        }
+        _ = try f.service.mergeBooks([ebook, audio], keep: ebook, roles: [:])
+        #expect(changed == 1)
+        let url = f.store.url(for: try row(f, ebook))
+        #expect(url.pathExtension == "m4b")
+        #expect(try result(f, ebook) == nil)
+    }
+
+    /// A merge keeps each file whole before it moves any. What is heard after it is of the
+    /// file it wrote: undo may not put the kept one in its place where they differ.
+    @Test(arguments: [false, true]) func AM60l_undoingAMergePutsBackTheSoundThatWasHeard(afterTheWrite: Bool) throws {
+        let files = MeddlingFileManager()
+        let f = try F(organiser: Organiser(fileManager: files))
+        let source = try f.makeM4B("Dune.m4b", tags: F.meta("x", "y"), seconds: 6)
+        let audio = try f.importNew([source], F.meta("Dune", "Ann Author"))
+        let ebook = try f.importNew([try f.makeEPUB("dune.epub")], F.meta("Dune Text", "Ann Author"))
+        var changed = 0
+        func change(_ url: URL) throws {
+            changed += 1
+            try Self.damage(url, packets: try Self.middle(url))
+        }
+        if afterTheWrite {
+            f.service.mergeCheckpoint = { step in
+                guard case .tagsWritten = step, changed == 0, let name = try FileManager.default.subpathsOfDirectory(atPath: f.root.path)
+                    .first(where: { $0.hasSuffix(".m4b") && !$0.hasPrefix(".") }) else { return }
+                try change(f.lib(name))
+            }
+        } else {
+            files.afterMove = { if changed == 0, $0.pathExtension == "m4b" { try change($0) } }
+        }
+        _ = try f.service.mergeBooks([ebook, audio], keep: ebook, roles: [:])
+        #expect(changed == 1)
+        files.afterMove = nil
+        #expect(try f.service.listenThrough(bookId: ebook).damaged.count == 1)
+        _ = try f.service.undoLast()
+        let engine = try ListenThrough.findings(for: f.store.url(for: try row(f, audio)))
+        #expect(!engine.damagedPackets.isEmpty)
+        #expect(try result(f, audio) == engine)
+    }
+
     // MARK: Several files
 
     @Test func AM49_aFileThatCannotBeReadDoesNotStopTheOthers() throws {
@@ -396,6 +585,21 @@ import VoxCarrelFixtures
         f.service.readParts = parts
         try f.service.listenThrough(bookId: id)
         #expect(try faults(f, id) == [.partMissing])
+    }
+
+    @Test func AM62c_whatIsWrongWithThePartsIsInTheReport() throws {
+        let f = try F()
+        let id = try mp3Parts(f, tracks: ["1", "2", "4"])
+        var comparing = 0
+        let first = try f.service.listenThrough(bookId: id, comparingParts: { comparing += 1 })
+        #expect(first.files == 3 && first.damaged.isEmpty && first.hasOtherFaults && comparing == 1)
+        // Found before, and still so: nothing is compared again, but it is still said.
+        let second = try f.service.listenThrough(bookId: id, comparingParts: { comparing += 1 })
+        #expect(second.files == 0 && second.hasOtherFaults && comparing == 1)
+
+        let other = try F()
+        let sound = try mp3Parts(other, tracks: ["1", "2", "3"])
+        #expect(try !other.service.listenThrough(bookId: sound).hasOtherFaults)
     }
 
     // MARK: What lists read

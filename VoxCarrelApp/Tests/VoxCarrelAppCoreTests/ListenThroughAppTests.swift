@@ -53,7 +53,7 @@ import VoxCarrelCore
         #expect(h.model.sidebar.tidy.first { $0.check == .audioDamaged }?.count == 1)
         _ = try await h.select(try h.book(book.id).title)
         let file = try #require(h.detail?.files.first { $0.url == book.url })
-        #expect(file.checkFindingTexts.contains { $0.hasPrefix("About ") && $0.contains("damaged at 0:00:") })
+        #expect(file.checkFindingTexts.contains { ($0.hasPrefix("About ") || $0.hasPrefix("Less than a second ")) && $0.contains("damaged at 0:00:") })
 
         // Nothing has changed: it is not listened to again.
         h.model.alert = nil
@@ -74,9 +74,14 @@ import VoxCarrelCore
             == "About 12 seconds of sound are damaged at 1:02:03, in The Storm. Players may freeze or stop there.")
         #expect(said([one]) == "About 12 seconds of sound are damaged at 1:02:03. Players may freeze or stop there.")
         #expect(said([FileSpan(start: 5, end: 5.3)], chapters)
-            == "About less than a second of sound is damaged at 0:00:05, in Opening. Players may freeze or stop there.")
+            == "Less than a second of sound is damaged at 0:00:05, in Opening. Players may freeze or stop there.")
         #expect(said([FileSpan(start: 7300, end: 7304), one, one], worth: true, chapters)
             == "About 28 seconds of sound are damaged at 2:01:40, in Chapter 3 and in 2 other places. Players may freeze or stop there. So much is damaged that this copy is worth replacing.")
+        // Beyond the stretches that are kept, the whole is what counts.
+        var many = FileFinding(fault: .soundDamaged, spans: [one, one])
+        many.allSeconds = 240.2
+        many.allStretches = 412
+        #expect(FileCheckText.sentence(many).hasPrefix("About 240 seconds of sound are damaged at 1:02:03 and in 411 other places."))
         // One with no times is still a sentence.
         #expect(FileCheckText.sentence(FileFinding(.soundDamaged)).hasPrefix("Some of the sound"))
 
@@ -98,6 +103,17 @@ import VoxCarrelCore
         let said = MendText.listened([report], stopped: true)
         #expect(said.hasPrefix("Stopped. 2 files listened to so far; the rest will be listened to next time. Damaged sound was found in 1 file."))
         #expect(said.hasSuffix("2 files could not be listened to. \(ListenText.away) \(ListenText.partsAway)"))
+
+        // What is wrong with the parts is not left out of a listen that found no damage.
+        var parts = ListenReport()
+        parts.hasOtherFaults = true
+        #expect(MendText.listened([parts], stopped: false)
+            == "Nothing has changed since it was last listened to. Other problems were found in the files of one book. It is listed under Tidy in the sidebar, and its details say what was found.")
+        parts.files = 3
+        #expect(MendText.listened([parts, ListenReport(), parts], stopped: false)
+            == "6 files listened to. No damaged sound was found. Other problems were found in the files of 2 books. They are listed under Tidy in the sidebar, and each book's details say what was found.")
+
+        #expect(MendText.comparingParts == "Comparing the parts…")
         #expect(MendText.listening(0.344, book: 1, of: 5) == "Listening for damage: book 2 of 5, 34%…")
         #expect(MendText.listening(0, book: 0, of: 1) == "Listening for damage: 0%…")
     }
