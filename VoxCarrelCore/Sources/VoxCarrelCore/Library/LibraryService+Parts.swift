@@ -56,12 +56,18 @@ extension LibraryService {
     }
 
     /// What a book's audio files are, in short: it changes when one is added, removed,
-    /// renamed or changed, and not when the whole book is moved. Nil when one of them
+    /// renamed or changed, and not when the whole book is moved. It changes with the
+    /// checks too, so that a new one reaches books compared before it. Nil when one of them
     /// cannot be looked at.
     ///
-    /// - Parameter stamp: The size and date of a file, for a caller that has them.
-    func partsKey(_ layout: PartsLayout, stamp: ((BookFile) -> QuickFileStamp?)? = nil) -> String? {
+    /// - Parameters:
+    ///   - checks: Which checks compare the files.
+    ///   - stamp: The size and date of a file, for a caller that has them.
+    func partsKey(
+        _ layout: PartsLayout, checks: Int = FileChecked.currentAudioChecks, stamp: ((BookFile) -> QuickFileStamp?)? = nil
+    ) -> String? {
         var hasher = SHA256()
+        hasher.update(data: Data("\(checks)\u{0}".utf8))
         for (index, file) in layout.files.enumerated() {
             guard let now = stamp.map({ $0(file) }) ?? QuickFileStamp(of: layout.urls[index]) else { return nil }
             // To the millisecond, which is as near as two dates of a file are compared.

@@ -202,7 +202,7 @@ import VoxCarrelFixtures
         let first = try #require(files.first), firstId = try #require(first.id)
         let layout = try #require(f.service.partsLayout(of: files))
         var checked = try #require(first.checked)
-        checked.setParts([FileFinding(.partMissing, "x")], key: try #require(f.service.partsKey(layout)))
+        checked.setParts([FileFinding(.partMissing, "x")], key: f.service.partsKey(layout))
         try f.store.setChecked([firstId: checked])
         #expect(try f.service.checkFiles().booksWithFaults == [id])
         #expect(try f.service.checkFiles(again: true).booksWithFaults == [id])
@@ -213,6 +213,171 @@ import VoxCarrelFixtures
         #expect(try f.service.checkFiles().booksWithFaults == [])
         let after = try f.store.file(id: firstId)?.checked
         #expect(after?.partsKey == nil && after?.findings == [] && calls == 0)
+    }
+
+    @Test func AM45e_raisingTheChecksReachesABookThatDidNotChange() throws {
+        let f = try F()
+        let id = try book(f, tracks: ["1", "2", "3"])
+        var calls = 0
+        f.service.readParts = { _, _ in calls += 1; return [] }
+        try f.service.checkFiles()
+        // As the checks before these left it.
+        let files = try f.store.files(bookId: id)
+        let first = try #require(files.first), firstId = try #require(first.id)
+        let layout = try #require(f.service.partsLayout(of: files))
+        var checked = try #require(first.checked)
+        checked.setParts([], key: f.service.partsKey(layout, checks: FileChecked.currentAudioChecks - 1))
+        try f.store.setChecked([firstId: checked])
+        #expect(try f.service.checkFiles().read == 0)
+        #expect(calls == 2)
+        try f.service.checkFiles()
+        #expect(calls == 2)
+    }
+
+    // MARK: A read that fails
+
+    /// The catalogue's record of the one file of a new book, checked while `fault`
+    /// stands in for the drive, and checked again with the drive back.
+    func checkedWhile(
+        _ url: URL, _ format: FileFormat, _ fault: @escaping (UInt64, Int) throws -> Void, print: String? = nil
+    ) throws -> (away: Int, during: FileChecked?, after: [FileFinding]?) {
+        let f = try F()
+        let path = "An Author/One/a.\(format.rawValue)"
+        try FileManager.default.createDirectory(at: f.lib("An Author/One"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: url, to: f.lib(path))
+        let id = try shelve(f, "One", [path])
+        if let print { try f.store.setContentPrint(print, forFile: try #require(f.store.files(bookId: id).first?.id)) }
+        let report = try ContentPrint.$willRead.withValue(fault) { try f.service.checkFiles() }
+        let during = try f.store.files(bookId: id).first?.checked
+        try f.service.checkFiles()
+        return (report.away, during, try f.store.files(bookId: id).first?.checked?.findings)
+    }
+
+    @Test func AM44b_aReadThatFailsFurtherIntoAnM4BIsNotABadFile() throws {
+        let url = try makeTempDir().appendingPathComponent("a.m4b")
+        try M.makeAAC(at: url, seconds: 2)
+        // The first box reads, the next does not.
+        let walk = try checkedWhile(url, .m4b, { offset, _ in if offset > 0 { throw POSIXError(.EIO) } })
+        #expect(walk.away == 1 && walk.during == nil && walk.after == [])
+        // The boxes read, the sound does not.
+        let sound = try checkedWhile(
+            url, .m4b, { _, count in if count > 16 { throw POSIXError(.EIO) } }, print: ContentPrint.of(url))
+        #expect(sound.away == 1 && sound.during == nil && sound.after == [])
+    }
+
+    @Test func AM44c_aReadThatFailsFurtherIntoAnMP3IsNotABadFile() throws {
+        let url = try makeTempDir().appendingPathComponent("a.mp3")
+        try M.makeSilentMP3(seconds: 2).write(to: url)
+        let sound = try checkedWhile(url, .mp3, { offset, _ in if offset > 0 { throw POSIXError(.EIO) } })
+        #expect(sound.away == 1 && sound.during == nil && sound.after == [])
+        // The tag reader fails without saying why: the file is blamed only once all of
+        // it has been read.
+        try Data(repeating: 0x41, count: 3_000_000).write(to: url)
+        let tags = try checkedWhile(url, .mp3, { offset, count in
+            if offset > 0, count > 1000 { throw POSIXError(.EIO) }
+        })
+        #expect(tags.away == 1 && tags.during == nil && tags.after == [FileFinding(.unreadable)])
+    }
+
+    @Test func AM44d_aFileReplacedWhileItIsReadIsReadAgain() throws {
+        let f = try F()
+        try makeM4A(f, "An Author/One/a.m4a")
+        let id = try shelve(f, "One", ["An Author/One/a.m4a"])
+        let real = f.service.checkAudio
+        f.service.checkAudio = { url, alone, print, reader in
+            let found = try real(url, alone, print, reader)
+            try M.moveIndexToEnd(url)
+            return found
+        }
+        #expect(try f.service.checkFiles().read == 1)
+        #expect(try f.store.files(bookId: id).first?.checked?.findings == [])
+        f.service.checkAudio = real
+        #expect(try f.service.checkFiles().read == 1)
+        #expect(try f.store.files(bookId: id).first?.checked?.findings == [FileFinding(.indexAtEnd)])
+    }
+
+    @Test func AM45f_aPartOutOfReachIsThrownNotPassedOver() throws {
+        let f = try F()
+        _ = try book(f, tracks: ["1", "2", "4"])
+        let root = f.lib("An Author/Parts")
+        let files = (1...3).map { root.appendingPathComponent("Part \($0).m4a") }
+        #expect(try AudioFaults.parts(root: root, files: files).map(\.fault) == [.partMissing])
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: files[1].path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: files[1].path) }
+        #expect(throws: (any Error).self) { try AudioFaults.parts(root: root, files: files) }
+    }
+
+    // MARK: Details
+
+    /// Details the engine itself gives, for files made to have each fault.
+    @Test func AM11_theEnginesDetailsArePutInPlainWords() throws {
+        let f = try F()
+        let root = f.lib("P")
+        try makeM4A(f, "P/1.m4a", track: "2", seconds: 1)
+        try makeM4A(f, "P/2.m4a", track: "1", seconds: 2)
+        try M.makeSilentMP3(seconds: 1).write(to: f.lib("P/3.mp3"))
+        try FileManager.default.copyItem(at: f.lib("P/1.m4a"), to: f.lib("P/4.m4a"))
+        let files = ["1.m4a", "2.m4a", "3.mp3", "4.m4a"].map { root.appendingPathComponent($0) }
+        let parts = try AudioFaults.parts(root: root, files: files)
+        #expect(parts.first { $0.fault == .mixedFormats }?.detail == "most of the book is AAC, 44.1 kHz; 3.mp3 is MP3, 44.1 kHz")
+        #expect(parts.first { $0.fault == .partDuplicated }?.detail == "4.m4a has the same sound as 1.m4a.")
+        let order = try AudioFaults.parts(root: root, files: Array(files.prefix(2)))
+        #expect(order.map(\.fault) == [.partsOrder] && order.first?.detail?.hasPrefix("By track number") == true)
+
+        // The length in the file's first header, put wrong.
+        var bytes = try Data(contentsOf: files[1])
+        let header = try #require(bytes.range(of: Data("mvhd".utf8)))
+        bytes.replaceSubrange(header.upperBound + 16..<header.upperBound + 20, with: [0x10, 0, 0, 0])
+        try bytes.write(to: files[1])
+        let length = try AudioFaults.quick(files[1])
+        #expect(length.map(\.fault) == [.wrongLength] && length.first?.detail?.hasSuffix("sound is 0:00:02") == true)
+
+        func lists(_ a: [Double]?, _ b: [Double]?, _ sound: Double) -> [String?] {
+            func list(_ starts: [Double]?) -> [BookMend.Chapter]? { starts?.map { BookMend.Chapter(start: $0, title: "x") } }
+            return AudioFaults.fileFindings(ChapterList.faults(quickTime: list(a), nero: list(b), soundDuration: sound)).map(\.detail)
+        }
+        #expect(lists([0, 10], [0], 60) == ["one of its two chapter lists has 2 chapters, the other 1"])
+        #expect(lists([0, 10], [0, 20], 60)
+            == ["chapter 2 starts at 0:00:10 in one of its two chapter lists, 0:00:20 in the other"])
+        #expect(lists([0, 70], nil, 60) == ["chapter 2 starts after the end"])
+        #expect(lists(nil, [0, 20, 10], 60) == ["chapter 3 starts before chapter 2"])
+        #expect(lists([0, 20, 20], [0, 20, 20], 60) == ["in one of its two chapter lists, chapter 2 has no length"])
+        #expect(lists([0, 80_000, 5_000], nil, 100_000) == ["chapter 3 is counted from zero again after 24 hours"])
+    }
+
+    @Test func AM11b_formatsInPlainWords() {
+        func plain(_ text: String) -> String? { AudioFaults.plainDetail(text, of: .mixedFormats) }
+        #expect(plain("Most of the book is mp4a.40.2, 44100 Hz, stereo; a (1), b.m4a (mp4a.40.2, 22050 Hz, stereo) differ.")
+            == "most of the book is AAC, 44.1 kHz; a (1), b.m4a is AAC, 22.05 kHz")
+        // The channels are said where they are what differs.
+        #expect(plain("Most of the book is mp4a.40.2, 44100 Hz, stereo; a.m4a (mp4a.40.2, 44100 Hz, mono) differ.")
+            == "most of the book is AAC, 44.1 kHz, stereo; a.m4a is AAC, 44.1 kHz, mono")
+        // A kind of sound with no name here, as the one that differs and as the most.
+        #expect(plain("Most of the book is mp4a.40.2, 48000 Hz, mono; a.m4a (zzzz, 0 Hz, 0 channels) differ.")
+            == "most of the book is AAC, 48 kHz, mono; a.m4a is another format")
+        #expect(plain("Most of the book is zzzz, 44100 Hz, mono; a.m4a (mp4a.40.5, 44100 Hz, mono) differ.")
+            == "a.m4a is HE-AAC, 44.1 kHz")
+        // Two kinds with one name.
+        #expect(plain("Most of the book is mp4a.40.5, 44100 Hz, mono; a.m4a (mp4a.40.29, 44100 Hz, mono) differ.")
+            == "most of the book is HE-AAC, 44.1 kHz; a.m4a is another format")
+        // Many are counted, not all named.
+        let many = (1...9).map { "\($0).m4a (mp4a.40.2, 22050 Hz, mono)" }.joined(separator: ", ")
+        #expect(plain("Most of the book is mp4a.40.2, 44100 Hz, mono; \(many) differ.")?.hasSuffix("3.m4a is AAC, 22.05 kHz; and 6 more differ") == true)
+        #expect(plain("2 sample descriptions") == "it holds 2 formats")
+    }
+
+    @Test func AM11c_aDetailInAnotherShapeIsDropped() {
+        for fault in FileFault.allCases {
+            #expect(AudioFaults.plainDetail("The moov of the Nero list is odd", of: fault) == nil, "\(fault)")
+        }
+        #expect(AudioFaults.plainDetail("Track number 3 missing on disc 0. The tags say 5 parts on disc 1 but only 4 files are there.", of: .partMissing)
+            == "Track number 3 missing among the files with no disc number. The tags say 5 parts on disc 1 but only 4 files are there.")
+        #expect(AudioFaults.plainDetail("Track numbers 1, 2 and 7 more missing.", of: .partMissing) != nil)
+        #expect(AudioFaults.plainDetail("Track number 3 missing. moov", of: .partMissing) == nil)
+        #expect(AudioFaults.plainDetail("Nero list cannot be read", of: .chaptersBroken) == "it cannot be read")
+        #expect(AudioFaults.plainDetail("Nero list cannot be read", of: .chaptersBroken, hasTwoLists: true)
+            == "one of its two chapter lists cannot be read")
+        #expect(AudioFaults.plainDetail("Sorted plainly, \"10.mp3\" comes where \"2.mp3\" should. Track numbers start over at \"3.mp3\" with no disc number.", of: .partsOrder) != nil)
     }
 
     // MARK: The pass

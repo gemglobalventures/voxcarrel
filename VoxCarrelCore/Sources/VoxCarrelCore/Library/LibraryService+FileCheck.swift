@@ -114,14 +114,11 @@ extension LibraryService {
                     }
                     findings = found
                 }
-                // The stamp is taken after the reading: a file that changed meanwhile is
-                // read again next time.
-                guard var checked = FileChecked(
-                    fileAt: url, findings: findings, audioChecks: file.role == .audio ? FileChecked.currentAudioChecks : nil)
-                else {
-                    report.away += 1
-                    continue
-                }
+                // The stamp is the one from before the reading: a file replaced meanwhile
+                // does not match it, and is read again next time.
+                var checked = FileChecked(
+                    size: stamp.size, modified: stamp.modified, findings: findings,
+                    audioChecks: file.role == .audio ? FileChecked.currentAudioChecks : nil)
                 // What comparing the book's files found stays until they are compared again.
                 if let before = file.checked {
                     checked.setParts(before.findings.filter { $0.fault.isFoundAcrossParts }, key: before.partsKey)

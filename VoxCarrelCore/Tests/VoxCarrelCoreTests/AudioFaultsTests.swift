@@ -26,8 +26,8 @@ import Testing
     }
 
     @Test func AM2c_aFaultWithNoTimesHasNoSpansOrVerdict() {
-        let out = AudioFaults.fileFindings([Finding(fault: .indexAtEnd, detail: "at the end", spans: [])])
-        #expect(out == [FileFinding(fault: .indexAtEnd, detail: "at the end", spans: nil, worthReplacing: nil)])
+        let out = AudioFaults.fileFindings([Finding(fault: .indexAtEnd, detail: nil, spans: [])])
+        #expect(out == [FileFinding(fault: .indexAtEnd, detail: nil, spans: nil, worthReplacing: nil)])
     }
 
     @Test func AM3_notHandledIsDropped() {

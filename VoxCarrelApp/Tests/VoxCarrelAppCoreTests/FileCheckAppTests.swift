@@ -59,17 +59,48 @@ import ZIPFoundation
     }
 
     @Test func AM10_eachNewFaultHasASentence() {
-        let new: [FileFault] = [
-            .soundDamaged, .mixedFormats, .indexAtEnd, .wrongLength, .chaptersDisagree, .chaptersBroken,
-            .partMissing, .partDuplicated, .partsOrder,
+        // Every detail the engine gives, as it gives them.
+        let details: [FileFault: [String]] = [
+            .soundDamaged: [], .indexAtEnd: [],
+            .wrongLength: ["says 1:00:00, sound is 0:59:00", "says ?:??:??, sound is 0:59:00"],
+            .chaptersDisagree: [
+                "QuickTime list has 3 chapters, Nero list 4",
+                "chapter 2 starts at 0:10:00 in the QuickTime list, 0:11:00 in the Nero list",
+            ],
+            .chaptersBroken: [
+                "QuickTime list cannot be read", "Nero list cannot be read", "QuickTime list: chapter 12 starts after the end",
+                "Nero list: chapter 3 starts before chapter 2", "Nero list: chapter 3 has no length",
+                "QuickTime list: chapter 40 has wrapped past 24 hours",
+            ],
+            .partMissing: ["Track number 3 missing.", "The tags say 5 parts on disc 1 but only 1 file is there."],
+            .partDuplicated: ["2 copy.m4a has the same sound as 2.m4a."],
+            .partsOrder: ["By track number \"1.m4a\" comes where \"2.m4a\" does by name."],
+            .mixedFormats: [
+                "2 sample descriptions",
+                "Most of the book is mp4a.40.2, 44100 Hz, mono; 3.m4a (mp4a.40.2, 22050 Hz, mono) differ.",
+                "Most of the book is mp4a, 0 Hz, 0 channels; 3.m4a (mp4a.40.2, 22050 Hz, mono) differ.",
+            ],
         ]
-        for fault in new {
-            let said = FileCheckText.sentence(FileFinding(fault)).lowercased()
-            #expect(!said.isEmpty)
-            for word in ["moov", "packet", "sample"] { #expect(!said.contains(word), "\(fault): \(said)") }
+        for (fault, given) in details {
+            for raw in given.map(Optional.some) + [nil, "moov packet sample mp4a Nero QuickTime"] {
+                for two in [false, true] {
+                    let detail = raw.flatMap { AudioFaults.plainDetail($0, of: fault, hasTwoLists: two) }
+                    let said = FileCheckText.sentence(FileFinding(fault, detail))
+                    #expect(said.count > 20 && said.hasSuffix(".") && !said.contains("..") && !said.contains(":."), "\(said)")
+                    for word in ["mp4a", "nero", "quicktime", "moov", "packet", "sample"] {
+                        #expect(!said.lowercased().contains(word), "\(fault): \(said)")
+                    }
+                }
+            }
         }
-        #expect(FileCheckText.sentence(FileFinding(.partMissing, "Track number 3 missing."))
+        func said(_ fault: FileFault, _ raw: String) -> String {
+            FileCheckText.sentence(FileFinding(fault, AudioFaults.plainDetail(raw, of: fault)))
+        }
+        #expect(said(.partMissing, "Track number 3 missing.")
             == "A part of this book seems to be missing: Track number 3 missing.")
+        #expect(said(.chaptersBroken, "Nero list cannot be read") == "Its chapter list is broken: it cannot be read.")
+        #expect(said(.mixedFormats, "Most of the book is mp4a.40.2, 44100 Hz, mono; 3.m4a (mp4a.40.2, 22050 Hz, mono) differ.")
+            == "The sound of this book is not all one format, so some players go silent at the change: most of the book is AAC, 44.1 kHz; 3.m4a is AAC, 22.05 kHz.")
     }
 
     // FA3
