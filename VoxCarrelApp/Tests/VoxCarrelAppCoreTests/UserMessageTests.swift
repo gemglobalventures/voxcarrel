@@ -39,6 +39,16 @@ import VoxCarrelFixtures
             + "Once that is sorted out, you can try Undo again.")
     }
 
+    /// Where some files may be back, it is not said that nothing was changed.
+    @Test func undoCutShort() {
+        #expect(UserMessage.text(for: LibraryError.undoCutShort("the drive went away", canTryAgain: true))
+            == "Undo could not put all the files back, and some of them may be back already. "
+            + "The drive went away. Once that is sorted out, you can try Undo again.")
+        #expect(UserMessage.text(for: LibraryError.undoCutShort("it cannot tell which is which.", canTryAgain: false))
+            == "Undo could not put all the files back, and some of them may be back already. "
+            + "It cannot tell which is which.")
+    }
+
     /// The book whose folder could not be moved is named, and that nothing changed is said.
     @Test func layoutChangeFailed() {
         let error = LibraryError.layoutChangeFailed(
@@ -150,6 +160,7 @@ import VoxCarrelFixtures
         let errors: [Error] = [
             LibraryError.bookNotFound(1), LibraryError.fileNotFound(2), LibraryError.invalidRole,
             LibraryError.nothingToUndo, LibraryError.undoBlocked("it is locked"),
+            LibraryError.undoCutShort("it is locked", canTryAgain: true),
             LibraryError.rollbackIncomplete(cause: "the disk is full", stranded: ["/a (from /b)"]),
             LibraryError.cannotLocate("it is not a plain file"),
             LibraryError.layoutChangeFailed(book: "“Dune”", reason: "it is locked"),

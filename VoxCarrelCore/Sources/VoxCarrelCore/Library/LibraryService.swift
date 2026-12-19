@@ -126,6 +126,11 @@ public final class LibraryService {
     /// nothing exists, and never by copying. A test seam.
     var renameFolder: (URL, URL) throws -> Void = FolderMover.renameWithoutReplacing
 
+    /// How a note in an operation's undo folder is given its name. A test seam.
+    var renameNote: (URL, URL) throws -> Void = {
+        guard rename($0.path, $1.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
     /// Which disk a folder is on (`FolderMover.volume`). A test seam.
     var volumeOfFolder: (URL) -> UInt64? = FolderMover.volumeOf
 
@@ -823,70 +828,180 @@ public final class LibraryService {
         var stamp: FileStamp
     }
 
-    private struct MovesUnclear: LocalizedError {
-        var errorDescription: String? {
-            "An earlier attempt was cut short, and it cannot be told whether the files were put back by it. "
-                + "None was moved now."
-        }
-    }
-
-    /// Moves files back (`moveBack`) that took each other's names, unless an earlier attempt at
-    /// the undo did: what is at each name does not show that.
+    /// Moves files back that took each other's names. What is at each name does not show
+    /// whether an earlier attempt at the undo did that, so it is noted in the operation's undo
+    /// folder: `moved-back.begun`, there before anything moves, has the size and date of each
+    /// file, and `moved-back` says that all of them are back (`noteMovedBack`).
     ///
-    /// Two files in the operation's undo folder do. `moved-back.begun` is there before anything
-    /// moves, with each file's size and date; it becomes `moved-back` once they are back. Where
-    /// it cannot, the files are taken forward again and the error is thrown. If that fails too,
-    /// or the app stopped in between, the next attempt goes by where the files of those sizes
-    /// and dates are: no tag is written before `moved-back` is there.
-    /// - Throws: When the files were not moved back, or it cannot be noted or told that they were.
-    private func moveBackOnce(_ records: [MoveRecord], token: String, _ moveBack: () throws -> Void) throws {
+    /// With `moved-back` there nothing is moved. With `moved-back.begun` alone, each file that
+    /// is not back yet is moved from where it is (`placesNow`).
+    /// - Returns: What each file was before it was moved, by the path the operation gave it;
+    ///   nothing where `moved-back` was there.
+    /// - Throws: `LibraryError.undoCutShort` when files may be back that the catalogue does not
+    ///   know of. With any other error every file is where it was.
+    private func moveBackNoting(_ records: [MoveRecord], token: String) throws -> [String: FileStamp] {
         let fm = FileManager.default
         let done = undoFolder(token).appendingPathComponent("moved-back")
         let begun = undoFolder(token).appendingPathComponent("moved-back.begun")
-        func noteDone() throws {
-            guard rename(begun.path, done.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let moves = records.filter { !$0.wasCopy }
+        func cutShort(_ error: Error) -> LibraryError {
+            error as? LibraryError ?? .undoCutShort(Self.describe(error), canTryAgain: true)
         }
-        guard !fm.fileExists(atPath: done.path) else { return }
-        if fm.fileExists(atPath: begun.path) {
-            let files = try JSONDecoder().decode([FileToMoveBack].self, from: Data(contentsOf: begun))
-            func areAt(_ place: (MoveRecord) -> String) -> Bool {
-                files.allSatisfy { FileStamp(fileAt: URL(fileURLWithPath: place($0.record))) == $0.stamp }
-            }
-            let (areBack, areStillToMove) = (areAt(\.from), areAt(\.to))
-            guard areBack != areStillToMove else {
-                throw MovesUnclear()
-            }
-            if areBack { return try noteDone() }
+        func stampsBefore(_ files: [FileToMoveBack]) -> [String: FileStamp] {
+            Dictionary(files.map { ($0.record.to, $0.stamp) }, uniquingKeysWith: { first, _ in first })
         }
 
-        let moves = records.filter { !$0.wasCopy }
-        let files = moves.compactMap { record in
-            FileStamp(fileAt: URL(fileURLWithPath: record.to)).map { FileToMoveBack(record: record, stamp: $0) }
-        }
-        try fm.createDirectory(at: undoFolder(token), withIntermediateDirectories: true)
-        try JSONEncoder().encode(files).write(to: begun, options: .atomic)
+        let isBegun: Bool
         do {
-            try moveBack()
-        } catch {
-            // All or nothing: every file is where it was. (Unless one was left on its way.)
-            if case OrganiserError.rollbackIncomplete = error { throw error }
-            try? fm.removeItem(at: begun)
-            throw error
+            if try Self.stampNow(done) != nil { return [:] }
+            isBegun = try Self.stampNow(begun) != nil
+        } catch { throw cutShort(error) }
+
+        guard isBegun else {
+            let files = try moves.compactMap { record in
+                try Self.stampNow(URL(fileURLWithPath: record.to)).map { FileToMoveBack(record: record, stamp: $0) }
+            }
+            do {
+                try fm.createDirectory(at: undoFolder(token), withIntermediateDirectories: true)
+                try JSONEncoder().encode(files).write(to: begun, options: .atomic)
+                try organiser.undo(records, pruneRoot: layout.root)
+            } catch {
+                // All or nothing: the note goes, so that it cannot hinder the next attempt. But
+                // not where a file is elsewhere: one could not be taken forward again, or was
+                // moved though its drive said it was not.
+                let isAsItWas = files.allSatisfy {
+                    (try? Self.stampNow(URL(fileURLWithPath: $0.record.to)))?.isMoved(from: $0.stamp) ?? false
+                }
+                if case OrganiserError.rollbackIncomplete = error { throw cutShort(error) }
+                guard isAsItWas else { throw cutShort(error) }
+                try? fm.removeItem(at: begun)
+                throw error
+            }
+            noteMovedBack(token)
+            return stampsBefore(files)
         }
+
         do {
-            try noteDone()
+            let data = try Data(contentsOf: begun)
+            guard let files = try? JSONDecoder().decode([FileToMoveBack].self, from: data) else {
+                throw Self.cannotTell(moves, temporary: [])
+            }
+            let places = try placesNow(of: files)
+            let left = zip(files, places).filter { $0.record.from != $1 }.map {
+                MoveRecord(from: $0.record.from, to: $1, wasCopy: false)
+            }
+            try organiser.undo(records.filter(\.wasCopy) + left, pruneRoot: layout.root)
+            // All are back, so this moves nothing: it clears away the folders they were in.
+            let emptied = moves.filter { !fm.fileExists(atPath: $0.to) }
+            try? organiser.undo(emptied, pruneRoot: layout.root)
+            noteMovedBack(token)
+            return stampsBefore(files)
+        } catch { throw cutShort(error) }
+    }
+
+    /// Notes that the files are back, unless that is noted. Where it cannot be, the undo goes
+    /// on: it matters only if the catalogue cannot be written either, and then the files
+    /// themselves are looked at.
+    private func noteMovedBack(_ token: String) {
+        let done = undoFolder(token).appendingPathComponent("moved-back")
+        guard !FileManager.default.fileExists(atPath: done.path) else { return }
+        do {
+            try renameNote(undoFolder(token).appendingPathComponent("moved-back.begun"), done)
         } catch {
-            try organiser.undo(moves.map { MoveRecord(from: $0.to, to: $0.from, wasCopy: false) }, pruneRoot: layout.root)
-            try? fm.removeItem(at: begun)
-            throw error
+            // Worth another way: putting tags back gives a file another size and date.
+            try? Data().write(to: done)
         }
+    }
+
+    /// Where each of these files is now, after an undo that was cut short: where the operation
+    /// put it, back where it was, or beside that under the temporary name it has on the way.
+    /// A file is known by its size and date, and each is at a place of its own: where one can
+    /// only be at one place, the others are not there.
+    /// - Throws: When that does not settle it for every file, or a file cannot be looked at now.
+    private func placesNow(of files: [FileToMoveBack]) throws -> [String] {
+        // What has a temporary name, by folder and size.
+        var onTheWay: [String: [Int64: [(path: String, stamp: FileStamp)]]] = [:]
+        func temporary(in folder: URL) throws -> [Int64: [(path: String, stamp: FileStamp)]] {
+            if let known = onTheWay[folder.path] { return known }
+            var found: [Int64: [(path: String, stamp: FileStamp)]] = [:]
+            if try Self.stampNow(folder) != nil {
+                for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where Self.isStrandedMove(name) {
+                    let url = folder.appendingPathComponent(name)
+                    if let stamp = try Self.stampNow(url) { found[stamp.size, default: []].append((url.path, stamp)) }
+                }
+            }
+            onTheWay[folder.path] = found
+            return found
+        }
+
+        let possible: [Set<String>] = try files.map { file in
+            var places = Set<String>()
+            for path in [file.record.from, file.record.to] {
+                if let stamp = try Self.stampNow(URL(fileURLWithPath: path)), stamp.isMoved(from: file.stamp) { places.insert(path) }
+            }
+            let folder = URL(fileURLWithPath: file.record.from).deletingLastPathComponent()
+            for item in try temporary(in: folder)[file.stamp.size] ?? [] where item.stamp.isMoved(from: file.stamp) {
+                places.insert(item.path)
+            }
+            return places
+        }
+        var mayBeAt: [String: [Int]] = [:]
+        for (index, places) in possible.enumerated() { for place in places { mayBeAt[place, default: []].append(index) } }
+
+        var left = possible
+        var places = [String?](repeating: nil, count: files.count)
+        var sure = left.indices.filter { left[$0].count == 1 }
+        while let index = sure.popLast() {
+            guard let place = left[index].first else { continue }
+            places[index] = place
+            for other in mayBeAt[place] ?? [] where other != index && left[other].remove(place) != nil {
+                if left[other].count == 1 { sure.append(other) }
+            }
+        }
+        let settled = places.compactMap { $0 }
+        guard settled.count < files.count else { return settled }
+        // Those that are not settled, and those that took a place one of them may be at.
+        let open = places.indices.filter { places[$0] == nil }
+        let doubtful = open.reduce(into: Set<String>()) { $0.formUnion(possible[$1]) }
+        let unclear = places.indices.filter { places[$0].map(doubtful.contains) ?? true }
+        // Nothing is moved then, so every file on its way stays under its temporary name.
+        let temporaryNames = onTheWay.values.flatMap { $0.values.joined().map(\.path) }
+        throw Self.cannotTell(unclear.map { files[$0].record }, temporary: temporaryNames.sorted())
+    }
+
+    /// The size and date of what is at `url`, and nil where there is nothing.
+    /// - Throws: When that cannot be told now.
+    private static func stampNow(_ url: URL) throws -> FileStamp? {
+        if let stamp = FileStamp(fileAt: url) { return stamp }
+        guard errno == ENOENT || errno == ENOTDIR else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return nil
+    }
+
+    /// The refusal to undo moves where it cannot be told which file is which.
+    private static func cannotTell(_ records: [MoveRecord], temporary: [String]) -> LibraryError {
+        func list(_ items: [String]) -> String {
+            let shown = items.prefix(6).joined(separator: ", ")
+            return items.count > 6 ? "\(shown) and \(items.count - 6) more" : shown
+        }
+        let names = records.map { record in
+            let url = URL(fileURLWithPath: record.to)
+            return "\"\(url.lastPathComponent)\" in \"\(url.deletingLastPathComponent().lastPathComponent)\""
+        }
+        return .undoCutShort(
+            "An earlier attempt was cut short, and this Undo cannot tell which is which among these files: \(list(names)). "
+                + "They have the same size and date, or were changed since. No file was moved this time. "
+                + (temporary.isEmpty ? "" : "Files that still have a temporary name: \(list(temporary)). ")
+                + "Trying again will come to the same as long as they are so. Play the files, and in the Finder "
+                + "give any that is in the wrong place the name it should have",
+            canTryAgain: false)
     }
 
     /// Reverses one set of transfers and then puts the earlier tags back into the files,
     /// each where it then is.
     ///
     /// The transfers are reversed first, all or nothing (`Organiser.undo`): if that
-    /// throws, nothing has been changed and no tag is touched. Restoring tags afterwards
+    /// throws, nothing has been changed (unless it throws `OrganiserError.rollbackIncomplete`
+    /// or `LibraryError.undoCutShort`) and no tag is touched. Restoring tags afterwards
     /// is best effort: a failure there is ignored. A file the operation kept whole is put
     /// back whole (`restoreFile`). A copy that is deleted is skipped; a
     /// copy that takes the place of an original that has gone gets the original's tags back.
@@ -920,18 +1035,17 @@ public final class LibraryService {
                 found[state.pathAfter] = FileStamp(fileAt: URL(fileURLWithPath: place(state.pathAfter)))
             }
         }
-        var before: [String: FileStamp] = [:], after: [String: FileStamp] = [:]
-        func moveBack() throws {
-            before = stamps { $0 }
-            try organiser.undo(records, pruneRoot: layout.root)
-            after = stamps { movedBack[$0] ?? $0 }
-        }
+        var before = stamps { $0 }
         let left = Set(records.map(\.from))
-        if notingMoves, !token.isEmpty, records.contains(where: { left.contains($0.to) }) {
-            try moveBackOnce(records, token: token, moveBack)
+        let isNoted = notingMoves && !token.isEmpty && records.contains { left.contains($0.to) }
+        if isNoted {
+            // What is at a name now can be another of the files, put back by an earlier attempt.
+            let moved = try moveBackNoting(records, token: token)
+            for record in records where !record.wasCopy { before[record.to] = moved[record.to] }
         } else {
-            try moveBack()
+            try organiser.undo(records, pruneRoot: layout.root)
         }
+        let after = stamps { movedBack[$0] ?? $0 }
         var rewritten: [String: FileRewrite] = [:]
         for state in states where !deleted.contains(state.pathAfter) {
             let path = movedBack[state.pathAfter] ?? state.pathAfter
@@ -942,6 +1056,7 @@ public final class LibraryService {
                 try restoreFile(state, at: path, token: token, moved: moved)
             }.rewrite
         }
+        if isNoted { noteMovedBack(token) }
         return rewritten
     }
 
@@ -1153,6 +1268,7 @@ public final class LibraryService {
             case .nothingToUndo: return "There is nothing to undo"
             case .undoBlocked(let reason): return "Undo could not put the files back: \(reason)"
             case .undoUnfinished(let reason): return "Undo could not put all the files back yet: \(reason)"
+            case .undoCutShort(let reason, _): return "Undo could not put all the files back: \(reason)"
             case .rollbackIncomplete(let cause, let stranded):
                 return "The change could not be saved (\(cause)), and some files could not be put back: "
                     + stranded.joined(separator: "; ")
