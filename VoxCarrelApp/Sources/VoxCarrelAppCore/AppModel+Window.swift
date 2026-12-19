@@ -351,7 +351,7 @@ extension PendingPrompt {
     /// FL13: what the button that gives up on an interrupted change of folder layout
     /// says; nil for any other question.
     public var stopLayoutRecoveryTitle: String? {
-        self == .stopLayoutRecovery || self == .stopMergeRecovery ? "Stop Trying" : nil
+        self == .stopLayoutRecovery || self == .stopMergeRecovery || self == .stopMendRecovery ? "Stop Trying" : nil
     }
 
     /// What the button that deletes a smart shelf says; nil for any other question.
@@ -382,7 +382,7 @@ extension PendingPrompt {
             return "Use \"\(folder.lastPathComponent)\" as your library?"
         case .stopLayoutRecovery:
             return "Stop trying to put the folders back?"
-        case .stopMergeRecovery:
+        case .stopMergeRecovery, .stopMendRecovery:
             return "Stop trying to put the files back?"
         case .deleteShelf(_, let name):
             return "Delete the shelf \"\(name)\"?"
@@ -441,6 +441,9 @@ extension PendingPrompt {
             return "VoxCarrel will stop trying to put the files of the interrupted merge back. Books whose files "
                 + "moved will show as missing until you move the files back or locate them yourself. Nothing "
                 + "is deleted."
+        case .stopMendRecovery:
+            return "VoxCarrel will stop trying to put the files of the interrupted mend back. Files that were "
+                + "mended stay mended, and Undo cannot put them back. Nothing is deleted."
         case .deleteShelf:
             return "The books on it stay in the library."
         case .unlinkAudible(let deviceName):

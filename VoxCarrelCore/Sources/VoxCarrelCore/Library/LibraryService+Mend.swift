@@ -53,6 +53,12 @@ public enum MendReason {
     public static let keptOutside = "This book is kept where its files are, so it is reported and not changed."
     public static let soundNow = "It was listened to again, and no damage was found."
     public static let notHandled = "It is not a kind of audio file that can be mended."
+    /// Said by an edit of a file that was mended before.
+    public static let mendNotUndoable = "Its details were saved, but it could not be kept as it was before, "
+        + "so its earlier mend can no longer be undone."
+    /// The same, where it is not known whether it was mended.
+    public static let mendMaybeNotUndoable = "Its details were saved, but it could not be kept as it was before. "
+        + "If it was mended earlier, that can no longer be undone."
     public static let keepsChanging = "It was changed while it was being mended."
 }
 
@@ -73,17 +79,39 @@ private struct MendingBook {
     var lengthWasSet = false
 
     /// Notes that a file was mended, and that nothing is known of it yet: it is still to be
-    /// checked, and where its sound was changed its print to be worked out
-    /// (`fillInContentPrints`). The print it had is kept among its earlier ones.
-    mutating func noteChanged(_ index: Int, at url: URL, undoFile: String, silenced: Bool) {
+    /// checked, and its print to be worked out (`fillInContentPrints`). The print it had is
+    /// kept among its earlier ones.
+    mutating func noteChanged(_ index: Int, at url: URL, undoFile: String) {
         let print = rows[index].contentPrint
         states.append((index, AudioMendState(path: url.path, undoFile: undoFile, printBefore: print)))
         newRows[index].checked = nil
-        if silenced, let print, !print.isEmpty {
+        if let print, !print.isEmpty {
             newRows[index].replacePrint(with: "")
             newRows[index].contentPrint = nil
         }
     }
+}
+
+/// What undoing one mend came to.
+enum MendUndone: Equatable {
+    /// The file is as it was before the mend: `now`, or it was already.
+    case undone(now: Bool)
+    /// The mend cannot be undone, and the file was not touched.
+    case left(Reason)
+
+    enum Reason: Equatable {
+        /// The file is not as the mend left it.
+        case changed
+        /// No file is there, and its library can be read.
+        case notThere
+        /// What would undo it is gone, makes no sense, or does not give the file back.
+        case unusable
+    }
+}
+
+/// Carries an error thrown at a checkpoint past everything that would put files back.
+private struct CutShort: Error {
+    let error: Error
 }
 
 /// What is known of the damage in a file that is to be mended with silence.
@@ -118,6 +146,10 @@ extension LibraryService {
     /// it is recorded as mended, so that Undo can put it back later, and
     /// `LibraryError.rollbackIncomplete` names it.
     ///
+    /// What is being mended is recorded on the disk before the first file is touched
+    /// (`MendIntent`): when the app stops dead, the files already mended are put back
+    /// when the library is next opened (`recoverInterruptedMend`).
+    ///
     /// Blocks while it works.
     ///
     /// - Parameters:
@@ -133,6 +165,8 @@ extension LibraryService {
         var report = MendReport()
         // The files of each book together, in the order asked for.
         var chosen: [(bookId: Int64, files: [(id: Int64, size: Int64)])] = []
+        let token = PendingOperation().token
+        var intent = MendIntent(token: token, files: [])
         var places: [Int64: Int] = [:]
         var seen = Set<Int64>()
         for id in fileIds where seen.insert(id).inserted {
@@ -142,14 +176,18 @@ extension LibraryService {
                 places[bookId] = place
                 chosen.append((bookId, []))
             }
-            chosen[place].files.append((id, QuickFileStamp(of: store.url(for: file))?.size ?? 0))
+            let url = store.url(for: file)
+            chosen[place].files.append((id, QuickFileStamp(of: url)?.size ?? 0))
+            intent.files.append(.init(path: recordPath(url), undoFile: Self.mendUndoName(id)))
         }
+        guard !intent.files.isEmpty else { return report }
         let total = Double(max(1, chosen.reduce(0) { $0 + $1.files.reduce(0) { $0 + $1.size } }))
         var before = 0.0
 
-        let token = PendingOperation().token
         var works: [MendingBook] = []
         do {
+            try writeMendIntent(intent)
+            try reachedInMend(.recorded)
             books: for (bookId, files) in chosen {
                 guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
                 guard !book.keptOutside else {
@@ -174,10 +212,13 @@ extension LibraryService {
                         index, of: &works[works.count - 1], kinds: kinds, token: token, report: &report,
                         progress: { progress(min(1, before + $0 * share)) }, isCancelled: isCancelled)
                     guard !report.stopped else { break books }
+                    try reachedInMend(.mended(works.reduce(0) { $0 + $1.states.count }))
                     before += share
                     progress(min(1, before))
                 }
             }
+        } catch let stop as CutShort {
+            throw stop.error
         } catch {
             try takeBack(works, token: token, after: Self.plainMendError(error))
         }
@@ -191,6 +232,13 @@ extension LibraryService {
         try commitMends(works, token: token)
         nameByNewRows(&report, of: works)
         return report
+    }
+
+    /// What undoes the mend of a file is called, in the operation's undo folder.
+    private static func mendUndoName(_ id: Int64) -> String { "\(id).bookmend-undo.json" }
+
+    private func reachedInMend(_ stage: MendCheckpoint) throws {
+        do { try mendCheckpoint?(stage) } catch { throw CutShort(error: error) }
     }
 
     /// Mends one file of a book, and notes in `work` what its row is then and what undoes it.
@@ -209,8 +257,7 @@ extension LibraryService {
             report.refused.append((id, ListenText.away))
             return
         }
-        try FileManager.default.createDirectory(at: undoFolder(token), withIntermediateDirectories: true)
-        let undoName = "\(id).bookmend-undo.json"
+        let undoName = Self.mendUndoName(id)
         let undoFile = undoFolder(token).appendingPathComponent(undoName)
 
         var wanted = kinds
@@ -241,7 +288,7 @@ extension LibraryService {
                 made = noted.value.map { ($0, noted.rewrite) }
             } catch SafeUpdateError.swapUncertain(let place, let reason) {
                 // The mended file is whole, but under another name, and nothing is at its own.
-                work.noteChanged(index, at: url, undoFile: undoName, silenced: heard != nil)
+                work.noteChanged(index, at: url, undoFile: undoName)
                 throw SafeUpdateError.swapUncertain(place, reason: reason)
             }
             attempts += 1
@@ -259,7 +306,7 @@ extension LibraryService {
         let mended = Set(made.outcome.mended.compactMap { AudioMendKind($0) })
         // Noted before anything else is asked of the file: whatever fails from here on,
         // it is known to be mended.
-        work.noteChanged(index, at: url, undoFile: undoName, silenced: mended.contains(.silence))
+        work.noteChanged(index, at: url, undoFile: undoName)
         report.mended.append((id, AudioMendKind.allCases.filter(mended.contains)))
         if mended.contains(.length) { work.lengthWasSet = true }
         guard let rewrite = made.rewrite else { throw CocoaError(.fileReadUnknown) }
@@ -274,7 +321,8 @@ extension LibraryService {
         let row = work.rows[index]
         let url = store.url(for: row)
         guard let kept = row.checked?.listen else { return .refused(MendReason.listenFirst) }
-        guard kept.hasDamage else { return .none }
+        // Heard as sound, and the same file still.
+        guard kept.hasDamage || !kept.describes(fileAt: url) else { return .none }
         if let why = kept.silenceRefused, kept.describes(fileAt: url) { return .refused(why) }
         if let result = kept.result(for: url) { return .found(kept, result) }
 
@@ -299,19 +347,21 @@ extension LibraryService {
         return .found(listen, result)
     }
 
-    /// Brings a mended file's row up to date: its print, where its sound changed, and what
-    /// is still wrong with it, by asking the quick check again.
+    /// Brings a mended file's row up to date: its print, and what is still wrong with it, by
+    /// asking the quick check again. Any mend can give a file another print: that of the
+    /// chapters adds their titles as it adds sound.
     private func noteMended(_ index: Int, of work: inout MendingBook, silenced: Bool, rewrite: FileRewrite) throws {
         var row = work.rows[index]
         let url = store.url(for: row)
         let known = row.checked
-        if silenced, let old = row.contentPrint, !old.isEmpty, let print = try ContentPrint.ofAudio(url), print != old {
+        if let old = row.contentPrint, !old.isEmpty, let print = try ContentPrint.ofAudio(url), print != old {
             row.replacePrint(with: print)
         }
         let alone = work.rows.filter { $0.role == .audio }.count == 1
         var checked = FileChecked(
             size: rewrite.after.size, modified: rewrite.after.modified,
-            findings: try checkAudio(url, alone, row.contentPrint, metadataIO), audioChecks: FileChecked.currentAudioChecks)
+            // Its print is of the file as it is, so there is none to compare it with.
+            findings: try checkAudio(url, alone, nil, metadataIO), audioChecks: FileChecked.currentAudioChecks)
         // What comparing the book's files found stays until they are compared again.
         checked.setParts(known?.findings.filter { $0.fault.isFoundAcrossParts } ?? [], key: known?.partsKey)
         checked.listen = known?.listen.map { $0.afterMend(silenced: silenced, rewrite) }
@@ -337,7 +387,8 @@ extension LibraryService {
         }
     }
 
-    /// Records the mends as one operation.
+    /// Records the mends as one operation. Where that fails and a file cannot be put back
+    /// either, the record of the mend stays, and it is put back when the library is next opened.
     private func commitMends(_ works: [MendingBook], token: String) throws {
         var operation = PendingOperation()
         operation.token = token
@@ -354,21 +405,35 @@ extension LibraryService {
         }
         let count = works.reduce(0) { $0 + $1.states.count }
         _ = try commit(operation, label: count == 1 ? "Mend 1 file" : "Mend \(count) files")
+        do { try reachedInMend(.committed) } catch let stop as CutShort { throw stop.error }
+        removeMendIntent(token: token)
     }
 
     /// Puts back the files mended before `error` ended the call, the last first, and throws
-    /// it. Those that cannot be put back now are recorded as the mended files they are.
+    /// it. Those that cannot be put back are recorded as the mended files they are.
     private func takeBack(_ works: [MendingBook], token: String, after error: Error) throws -> Never {
         var left: [MendingBook] = []
         var stranded: [String] = []
         for var work in works.reversed() {
             work.states.removeAll { index, state in
-                guard undoMend(state, token: token) else { return false }
-                work.newRows[index] = work.rows[index]
-                return true
+                do {
+                    switch try undoMend(state, token: token) {
+                    case .undone:
+                        work.newRows[index] = work.rows[index]
+                        return true
+                    case .left(.changed):
+                        stranded.append("\(state.path) (mended, and changed since, so it was left as it is)")
+                    case .left(.notThere):
+                        stranded.append("\(state.path) (mended, and not there now: Undo can put it back once it is)")
+                    case .left(.unusable):
+                        stranded.append("\(state.path) (mended, and what would undo that cannot be used)")
+                    }
+                } catch {
+                    stranded.append("\(state.path) (mended, and Undo can put it back later)")
+                }
+                return false
             }
             guard !work.states.isEmpty else { continue }
-            stranded += work.states.map { "\($0.state.path) (mended, and Undo can put it back)" }
             left.append(work)
         }
         guard !left.isEmpty else {
@@ -397,33 +462,76 @@ extension LibraryService {
 
     // MARK: Undoing a mend
 
+    /// As below, for a mend that Undo is to take back.
+    func undoMend(_ state: AudioMendState, token: String) throws -> MendUndone {
+        try undoMend(URL(fileURLWithPath: state.path), undoFile: state.undoFile, token: token)
+    }
+
     /// Puts one mended file back as it was, byte for byte, or leaves it exactly as it is.
-    /// - Returns: True when the file is as it was before the mend. False when it has changed
-    ///   since, is not there, or cannot be shown to come back as it was.
-    func undoMend(_ state: AudioMendState, token: String) -> Bool {
-        guard let record = mendRecord(state, token: token) else { return false }
+    /// - Throws: When that failed for a reason that may pass: the file, or what undoes its
+    ///   mend, could not be read or written now, or is locked. It can be tried again.
+    func undoMend(_ url: URL, undoFile: String, token: String) throws -> MendUndone {
+        guard let record = try mendRecord(undoFile, token: token) else { return .left(.unusable) }
         do {
-            try Undo.revert(URL(fileURLWithPath: state.path), with: record)
-            return true
+            try Undo.revert(url, with: record)
+            return .undone(now: true)
         } catch UndoError.mendNeverFinished {
             // Already as it was: an undo that was cut short, or a mend that was.
-            return true
+            return .undone(now: false)
+        } catch UndoError.fileChangedSince, SafeUpdateError.notARegularFile {
+            return .left(.changed)
+        } catch is UndoError {
+            return .left(.unusable)
+        } catch let error where error is MP4Error || error is MP3Error || error is DecodeError {
+            return .left(.unusable)
         } catch {
-            return false
+            if isTrulyMissing(url) { return .left(.notThere) }
+            throw error
         }
     }
 
-    /// What undoes a mend, as BookMend wrote it. Only a file in the operation's own undo
-    /// folder is read, whatever the snapshot says.
-    private func mendRecord(_ state: AudioMendState, token: String) -> UndoRecord? {
-        let name = state.undoFile
+    /// What undoes a mend, as BookMend wrote it; nil when it is gone or makes no sense. Only
+    /// a file in the operation's own undo folder is read, whatever the snapshot says.
+    /// - Throws: When it could not be read now.
+    private func mendRecord(_ name: String, token: String) throws -> UndoRecord? {
         guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { return nil }
         let url = undoFolder(token).appendingPathComponent(name)
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            let code = errno
+            if isTrulyMissing(url) { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
         // Not one a link leads to.
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
-              values.isRegularFile == true, values.isSymbolicLink != true, let data = try? Data(contentsOf: url)
-        else { return nil }
+        guard info.st_mode & S_IFMT == S_IFREG else { return nil }
+        let data = try Data(contentsOf: url)
         return try? JSONDecoder().decode(UndoRecord.self, from: data)
+    }
+
+    /// Whether nothing is at a path though its place can be read: the library's folder is
+    /// there, and no folder on the way is a link, or a drive, that leads nowhere now.
+    private func isTrulyMissing(_ url: URL) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) != 0, errno == ENOENT || errno == ENOTDIR else { return false }
+        guard store.booksAreReachable, DriveProbe.shared.answers(url) else { return false }
+        var above = url.deletingLastPathComponent()
+        while above.pathComponents.count > 1 {
+            if lstat(above.path, &info) == 0 {
+                if info.st_mode & S_IFMT == S_IFLNK { return false }
+                return above.path != "/Volumes"
+            }
+            guard errno == ENOENT || errno == ENOTDIR else { return false }
+            above = above.deletingLastPathComponent()
+        }
+        return true
+    }
+
+    /// An error of putting a mended file back, as a sentence.
+    static func describeMend(_ error: Error) -> String {
+        if case SafeUpdateError.swapUncertain(let place, _) = error {
+            return "The file that was put back could not be given its name, and is at \(place)"
+        }
+        return describe(plainMendError(error))
     }
 
     // MARK: Edits after a mend
@@ -431,12 +539,17 @@ extension LibraryService {
     /// The books the journal still holds a mend of, worked out once for each operation
     /// (`token` is its own): what is written into their files must be undone to the last
     /// byte, or the mend cannot be undone after it. A book that a mended one was merged
-    /// into has its files, and counts too.
-    func booksWithMends(for token: String) -> Set<Int64> {
+    /// into has its files, and counts too. Nil when the journal could not be read: any book
+    /// may then have one.
+    func booksWithMends(for token: String) -> Set<Int64>? {
         if let known = mendedBooks, known.token == token { return known.books }
         mendLookups += 1
+        guard let snapshots = try? readMends?() ?? store.snapshotsSinceFirstMend() else {
+            mendedBooks = (token, nil)
+            return nil
+        }
         var books = Set<Int64>()
-        for data in (try? store.snapshotsSinceFirstMend()) ?? [] {
+        for data in snapshots {
             guard let snapshot = OperationSnapshot.usable(from: data) else { continue }
             for book in snapshot.books where !book.audioMends.isEmpty { books.insert(book.bookId) }
             if let removed = snapshot.merge?.removed, let kept = snapshot.books.first?.bookId,

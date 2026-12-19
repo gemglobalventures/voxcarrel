@@ -118,11 +118,11 @@ extension LibraryService {
 
     /// A file's place as the record has it: relative to the library, or whole for a
     /// file outside it.
-    private func recordPath(_ url: URL) -> String {
+    func recordPath(_ url: URL) -> String {
         layout.relativeComponents(of: url)?.joined(separator: "/") ?? url.path
     }
 
-    private func recordURL(_ path: String) -> URL {
+    func recordURL(_ path: String) -> URL {
         path.hasPrefix("/")
             ? URL(fileURLWithPath: path)
             : (path as NSString).pathComponents.reduce(layout.root) { $0.appendingPathComponent($1) }

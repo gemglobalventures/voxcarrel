@@ -144,6 +144,41 @@ public enum ContentPrint {
         return data
     }
 
+    /// Whether nothing would be lost with an audio file while `other` is there: all of it
+    /// is how `other` begins, or the sound of both is the same. Every byte is compared, and
+    /// not only the ends of a long stretch, until one differs. The format is that of `other`.
+    static func holdsAll(of copy: URL, in other: URL) throws -> Bool {
+        func same(_ first: [Stretch], _ second: [Stretch]) throws -> Bool {
+            guard first.map(\.length) == second.map(\.length) else { return false }
+            let one = try FileHandle(forReadingFrom: copy), two = try FileHandle(forReadingFrom: other)
+            defer {
+                try? one.close()
+                try? two.close()
+            }
+            for (a, b) in zip(first, second) {
+                var done: UInt64 = 0
+                while done < a.length {
+                    let count = Int(min(a.length - done, 1024 * 1024))
+                    let equal = try autoreleasepool {
+                        guard let left = try read(one, at: a.start + done, count: count) else { return false }
+                        return try read(two, at: b.start + done, count: count) == left
+                    }
+                    guard equal else { return false }
+                    done += UInt64(count)
+                }
+            }
+            return true
+        }
+        guard let size = QuickFileStamp(of: copy)?.size, let whole = QuickFileStamp(of: other)?.size else { return false }
+        let all = [Stretch(start: 0, length: UInt64(size))]
+        if size <= whole, try same(all, all) { return true }
+        func sound(_ url: URL) throws -> [Stretch]? {
+            FileFormat(url: other) == .mp3 ? try readingMP3Sound(url).map { [$0] } : try readingMP4Sound(url)
+        }
+        guard let first = try sound(copy), let second = try sound(other) else { return false }
+        return try same(first, second)
+    }
+
     // MARK: MP3
 
     /// The sound of an MP3: what lies between the tags at its start (ID3v2, however

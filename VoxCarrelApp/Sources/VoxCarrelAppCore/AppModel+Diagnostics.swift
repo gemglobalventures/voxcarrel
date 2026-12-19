@@ -174,10 +174,13 @@ public enum DiagnosticsText {
             "A merge was put back: \(report.recoveredMerge ? "yes" : "no")",
             "A change of folder layout could not be put right: \(report.layoutChangeProblem == nil ? "no" : "yes")",
             "A merge could not be put right: \(report.mergeProblem == nil ? "no" : "yes")",
+            "A mend was put back: \(report.recoveredMend ? "yes" : "no")",
+            "A mend could not be put right: \(report.mendProblem == nil ? "no" : "yes")",
         ]
         if includingTitles {
             if let reason = report.layoutChangeProblem { lines.append("  Layout: \(reason)") }
             if let reason = report.mergeProblem { lines.append("  Merge: \(reason)") }
+            if let reason = report.mendProblem { lines.append("  Mend: \(reason)") }
         }
         return lines.joined(separator: "\n") + "\n"
     }

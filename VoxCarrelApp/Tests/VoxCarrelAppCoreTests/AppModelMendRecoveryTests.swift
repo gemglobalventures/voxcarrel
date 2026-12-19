@@ -1,0 +1,96 @@
+import Foundation
+import Testing
+import VoxCarrelFixtures
+
+@testable import VoxCarrelAppCore
+@testable import VoxCarrelCore
+
+/// What the app does about a mend of audio files that was interrupted: as for a merge
+/// (`AppModelMergeRecoveryTests`).
+@MainActor
+@Suite struct AppModelMendRecoveryTests {
+    struct Stopped: Error {}
+
+    /// The merge tests' library, the index of whose audiobook was at the end, and whose mend
+    /// stopped dead once the file was mended.
+    private func interrupted() throws -> (h: Harness, file: URL, before: Data) {
+        let library = try MergeLibrary()
+        let books = try library.ownersCase()
+        let store = try LibraryStore(libraryRoot: library.root)
+        let service = LibraryService(store: store)
+        let row = try #require(try store.files(bookId: books.audio).first { $0.role == .audio })
+        let file = store.url(for: row)
+        try MediaFixtures.makeAAC(at: file.appendingPathExtension("new.m4b"), seconds: 3)
+        _ = try FileManager.default.replaceItemAt(file, withItemAt: file.appendingPathExtension("new.m4b"))
+        try MediaFixtures.moveIndexToEnd(file)
+        let before = try Data(contentsOf: file)
+        service.mendCheckpoint = { if $0 == .mended(1) { throw Stopped() } }
+        #expect(throws: Stopped.self) {
+            try service.mendAudio(fileIds: [try #require(row.id)], kinds: [.index])
+        }
+        #expect(try service.hasInterruptedMend && Data(contentsOf: file) != before)
+        return (try Harness(root: library.root), file, before)
+    }
+
+    @Test func aMendThatWasInterruptedIsPutBackAndToldInTheLaunchCheck() async throws {
+        let (h, file, before) = try interrupted()
+        await h.model.start()
+        #expect(try Data(contentsOf: file) == before)
+        let summary = try #require(h.model.libraryCheckSummary)
+        #expect(summary.recoveredLayout == "Mending audio files was interrupted. The files have been put back as they were.")
+        #expect(summary.intro == "VoxCarrel looked over the library folder as it opened.")
+        #expect(summary.layoutProblem == nil && !h.model.layoutChangeIsUnresolved && h.model.canImport)
+    }
+
+    @Test func aFileOfTheMendThatChangedSinceIsNamed() async throws {
+        let (h, file, _) = try interrupted()
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(repeating: 0, count: 8))
+        try handle.close()
+        await h.model.start()
+        let text = try #require(h.model.libraryCheckSummary?.recoveredLayout)
+        #expect(text.hasPrefix("These files were being mended when VoxCarrel stopped") && text.contains(file.lastPathComponent))
+        #expect(h.model.canImport)
+    }
+
+    @Test func aMendThatCannotBePutBackIsSaidAndCanBeTriedAgainOrGivenUp() async throws {
+        let (h, file, before) = try interrupted()
+        func set(_ mode: Int) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path) }
+        try set(0o444)
+        await h.model.start()
+        #expect(h.model.layoutChangeIsUnresolved && h.model.mendRecoveryIsUnresolved && !h.model.canImport)
+        let problem = try #require(h.model.libraryCheckSummary?.layoutProblem)
+        #expect(problem.section.heading == "Mending audio files was interrupted")
+        #expect(problem.section.detail.hasSuffix(
+            " Nothing was deleted. Importing, saving and other changes are off until this is resolved."))
+        #expect(problem.section.lines.count == 1)
+        h.model.requestStopLayoutRecovery()
+        #expect(h.model.prompt == .stopMendRecovery && h.model.prompt?.stopLayoutRecoveryTitle == "Stop Trying")
+        h.model.prompt = nil
+
+        try set(0o644)
+        await h.model.retryLibraryCheck()
+        #expect(try Data(contentsOf: file) == before)
+        #expect(!h.model.layoutChangeIsUnresolved && !h.model.mendRecoveryIsUnresolved && h.model.canImport)
+    }
+
+    @Test func givingUpUnlocksTheLibraryAndLeavesTheFileMended() async throws {
+        let (h, file, before) = try interrupted()
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+        await h.model.start()
+        h.model.requestStopLayoutRecovery()
+        await h.model.confirmStopLayoutRecovery()
+        #expect(h.model.alert == nil && !h.model.layoutChangeIsUnresolved && h.model.canImport)
+        #expect(try Data(contentsOf: file) != before)
+    }
+
+    @Test func theNewRefusalsAreSaidInPlainWords() {
+        #expect(UserMessage.text(for: LibraryError.mendInterrupted)
+            == "Mending audio files was interrupted and has not been put right yet, so nothing else can be changed "
+            + "for now. Close the library and open it again: VoxCarrel will try once more to put every file back.")
+        #expect(UserMessage.text(for: LibraryError.undoUnfinished("the file \"a.m4b\" is locked"))
+            == "Undo put some of the files back, but not all of them yet. The file \"a.m4b\" is locked. "
+            + "Once that is sorted out, you can try Undo again.")
+    }
+}

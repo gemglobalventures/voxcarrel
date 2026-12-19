@@ -275,8 +275,15 @@ extension LibraryService {
     public func undoLast() throws -> String { try undoLastReporting().label }
 
     /// As `undoLast`, and says which mended files were left as they are: one that has changed
-    /// since it was mended, is not there, or cannot be shown to come back byte for byte is
-    /// not touched, and its row says what it is. The rest of the operation is undone.
+    /// since it was mended, is not there though its library can be read, or cannot be shown
+    /// to come back byte for byte is not touched, and its row says what it is. The rest of
+    /// the operation is undone.
+    ///
+    /// A mended file that cannot be put back now, but may be later (it or its drive cannot
+    /// be read, or it is locked), stops the undo: the operation is kept, and so is what
+    /// undoes it. `LibraryError.undoBlocked` when nothing was put back, or
+    /// `LibraryError.undoUnfinished` when some files were; those count as undone when it
+    /// is called again.
     @discardableResult
     public func undoLastReporting() throws -> UndoReport {
         try refuseWhileLayoutChangeIsInterrupted()
@@ -309,7 +316,26 @@ extension LibraryService {
         let (keptByBook, keptOfRemoved) = try knownToKeep(
             books: snapshot?.books ?? [], merge: snapshot?.merge, paths: UndoPaths(batch.moves))
 
-        // U3, U4: files back first, all or nothing, then their tags (best effort).
+        // Mended audio files first, each byte for byte or not at all. Where one cannot be
+        // put back now but may be later, the operation is kept, and what would undo it.
+        var report = UndoReport(label: batch.label)
+        var mends: [String: (state: AudioMendState, undone: Bool)] = [:]
+        for mend in snapshot?.books.flatMap(\.audioMends) ?? [] {
+            do {
+                if case .undone = try undoMend(mend, token: snapshot?.token ?? "") {
+                    mends[mend.path] = (mend, true)
+                } else {
+                    mends[mend.path] = (mend, false)
+                }
+            } catch {
+                let why = "\"\((mend.path as NSString).lastPathComponent)\" could not be put back as it was: "
+                    + Self.describeMend(error)
+                throw mends.values.contains(where: \.undone)
+                    ? LibraryError.undoUnfinished(why) : LibraryError.undoBlocked(why)
+            }
+        }
+
+        // U3, U4: files back, all or nothing, then their tags (best effort).
         let rewritten: [String: FileRewrite]
         do {
             rewritten = try undoFiles(
@@ -328,13 +354,6 @@ extension LibraryService {
             } catch {
                 stillRepaired.insert(repair.pathAfter)
             }
-        }
-
-        // Mended audio files are put back the same way: byte for byte, or not at all.
-        var report = UndoReport(label: batch.label)
-        var mends: [String: (state: AudioMendState, undone: Bool)] = [:]
-        for mend in snapshot?.books.flatMap(\.audioMends) ?? [] {
-            mends[mend.path] = (mend, undoMend(mend, token: snapshot?.token ?? ""))
         }
 
         // U5: this batch leaves the journal; the one before it is then the newest.

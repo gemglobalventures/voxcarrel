@@ -70,7 +70,7 @@ public final class LibraryService {
     var audioMender: AudioMender = LibraryService.mendWithBookMend
 
     /// The books the journal holds a mend of, for the operation with this token: `booksWithMends`.
-    var mendedBooks: (token: String, books: Set<Int64>)?
+    var mendedBooks: (token: String, books: Set<Int64>?)?
 
     /// How often the journal has been read for which books it holds a mend of. A test seam.
     var mendLookups = 0
@@ -131,6 +131,15 @@ public final class LibraryService {
     /// app stopping dead there: the merge ends at once, with nothing put back and
     /// nothing tidied up.
     var mergeCheckpoint: ((MergeCheckpoint) throws -> Void)?
+
+    /// Test seam: called at each stage of a mend, as `mergeCheckpoint` is of a merge.
+    var mendCheckpoint: ((MendCheckpoint) throws -> Void)?
+
+    /// How a file is kept whole before an edit (`saveOriginal`). A test seam.
+    var keepWhole: ((URL, String) throws -> SavedOriginal)?
+
+    /// How the journal is read for the mends it holds, in place of the store. A test seam.
+    var readMends: (() throws -> [Data])?
 
     /// How the squared cover is put into a copy made for sending, in place of
     /// `AudioTagIO.setCover`. A test seam.
@@ -292,6 +301,8 @@ public final class LibraryService {
     ///   that can be done now.
     @discardableResult
     public func fillInContentPrints(limit: Int = 25) throws -> Int {
+        // A file may be mended now that is put back later: its print would be another's.
+        guard !hasInterruptedMend else { return 0 }
         var done = 0
         // More are fetched than asked for, so that files that must wait do not stall the rest.
         for file in try store.filesLackingContentPrint(limit: limit * 4) {
@@ -367,6 +378,9 @@ public final class LibraryService {
         /// The file's size and date just before its tags were written and just after; nil
         /// when they were not. What a listen found goes over with them (`FileListen.carried`).
         var rewritten: FileRewrite?
+        /// Said of a file that was written, and can no longer be put back as an earlier mend
+        /// left it (`MendReason.mendNotUndoable`).
+        var mendNote: String?
     }
 
     /// A working file for something on disk, read once unless it is an extra.
@@ -437,12 +451,20 @@ public final class LibraryService {
     ) {
         guard file.role != .extra else { return }
         file.wasWritten = true
-        // Where no copy can be made the edit goes on without one.
+        // Where no copy can be made the edit goes on without one, and says so. Where it is
+        // not known whether the book has a mend, it is taken to have one.
         var original: SavedOriginal?
-        if let token, file.role == .audio, let bookId = file.existing?.bookId, booksWithMends(for: token).contains(bookId) {
-            original = try? saveOriginal(of: file.url, token: token)
+        file.mendNote = nil
+        if let token, file.role == .audio, let bookId = file.existing?.bookId {
+            let mended = booksWithMends(for: token)
+            if mended?.contains(bookId) ?? true {
+                original = try? (keepWhole ?? saveOriginal)(file.url, token)
+                file.mendNote = mended == nil ? MendReason.mendMaybeNotUndoable : MendReason.mendNotUndoable
+            }
         }
         defer {
+            // A file that could not be written is as it was.
+            if file.writeProblem != nil { file.mendNote = nil }
             if let token, let original {
                 // Only where it was the file written over, and the file is as the write left
                 // it: one changed from outside in between, or just after, keeps that change.
@@ -451,6 +473,7 @@ public final class LibraryService {
                    rewritten.before == QuickFileStamp(original.before), rewritten.after == QuickFileStamp(written) {
                     file.state?.original = original
                     file.state?.original?.written = written
+                    file.mendNote = nil
                 } else {
                     try? FileManager.default.removeItem(at: undoFolder(token).appendingPathComponent(original.fileName))
                 }
@@ -590,7 +613,7 @@ public final class LibraryService {
     /// The problems to report for the files this operation tried to write.
     static func fileProblems(_ files: [WorkingFile]) -> [FileProblem] {
         files.filter(\.wasWritten).compactMap { file in
-            file.writeProblem.map { FileProblem(file: file.url.lastPathComponent, reason: $0) }
+            (file.writeProblem ?? file.mendNote).map { FileProblem(file: file.url.lastPathComponent, reason: $0) }
         }
     }
 
@@ -651,7 +674,8 @@ public final class LibraryService {
             guard let snapshot = OperationSnapshot.usable(from: data) else { return }
             kept.insert(snapshot.token)
         }
-        for name in names where !kept.contains(name) {
+        // Nor what would put right a mend that was cut short.
+        for name in names where !kept.contains(name) && !holdsMendIntent(name) {
             try? fm.removeItem(at: layout.undoFolder.appendingPathComponent(name))
         }
         trimUndoData(batches)
@@ -956,7 +980,7 @@ public final class LibraryService {
     func rollBack(_ operation: PendingOperation) -> [String] {
         let fm = FileManager.default
         var stranded: [String] = []
-        var leftMended = false
+        var mayBePutBack = false
         for index in operation.writes.indices.reversed() {
             let records = operation.itemRecords[index]
             let states = operation.snapshots[index].fileStates
@@ -965,9 +989,16 @@ public final class LibraryService {
                 try? headerRepair.restore(repair, at: URL(fileURLWithPath: repair.pathAfter))
             }
             // So do mended audio files.
-            for mend in operation.snapshots[index].audioMends where !undoMend(mend, token: operation.token) {
-                leftMended = true
-                stranded.append("\(mend.path) (still mended)")
+            for mend in operation.snapshots[index].audioMends {
+                switch try? undoMend(mend, token: operation.token) {
+                case .undone:
+                    break
+                case .left(.changed), .left(.unusable):
+                    stranded.append("\(mend.path) (still mended, and it cannot be put back as it was)")
+                case .left(.notThere), nil:
+                    mayBePutBack = true
+                    stranded.append("\(mend.path) (still mended: it is put back when the library is next opened, if it can be)")
+                }
             }
             do {
                 try undoFiles(records, states: states, token: operation.token)
@@ -983,7 +1014,7 @@ public final class LibraryService {
             }
         }
         // What would still put a mended file back is not thrown away here.
-        if !leftMended { removeUndoData(token: operation.token) }
+        if !mayBePutBack { removeUndoData(token: operation.token) }
         return stranded
     }
 
@@ -1030,6 +1061,7 @@ public final class LibraryService {
             case .invalidName: return "It needs a name"
             case .nothingToUndo: return "There is nothing to undo"
             case .undoBlocked(let reason): return "Undo could not put the files back: \(reason)"
+            case .undoUnfinished(let reason): return "Undo could not put all the files back yet: \(reason)"
             case .rollbackIncomplete(let cause, let stranded):
                 return "The change could not be saved (\(cause)), and some files could not be put back: "
                     + stranded.joined(separator: "; ")
@@ -1047,6 +1079,9 @@ public final class LibraryService {
             case .mergeRefused(let blocker): return describe(blocker)
             case .mergeInterrupted:
                 return "A merge of books was interrupted and has not been put right yet, so nothing else can be "
+                    + "changed"
+            case .mendInterrupted:
+                return "Mending audio files was interrupted and has not been put right yet, so nothing else can be "
                     + "changed"
             }
         default:
@@ -1069,6 +1104,8 @@ public final class LibraryService {
             return describe(LibraryError.layoutChangeInterrupted)
         case .mergeInterrupted:
             return describe(LibraryError.mergeInterrupted)
+        case .mendInterrupted:
+            return describe(LibraryError.mendInterrupted)
         }
     }
 }

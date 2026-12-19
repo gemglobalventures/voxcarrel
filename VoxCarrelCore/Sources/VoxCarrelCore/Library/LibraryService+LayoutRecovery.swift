@@ -74,7 +74,8 @@ extension LibraryService {
 
     /// Throws `LibraryError.layoutChangeInterrupted` while a change of folder layout
     /// that was cut short has not been put right, and `LibraryError.mergeInterrupted`
-    /// while a merge of entries that was cut short has not been.
+    /// while a merge of entries that was cut short has not been, and
+    /// `LibraryError.mendInterrupted` while a mend of audio files has not been.
     ///
     /// And `LibraryError.booksNotReachable` while the books' folder cannot be reached:
     /// everything that begins here moves or writes files.
@@ -82,6 +83,7 @@ extension LibraryService {
         if !store.booksAreReachable { throw LibraryError.booksNotReachable }
         if hasInterruptedLayoutChange { throw LibraryError.layoutChangeInterrupted }
         if hasInterruptedMerge { throw LibraryError.mergeInterrupted }
+        if hasInterruptedMend { throw LibraryError.mendInterrupted }
     }
 
     // MARK: The record
@@ -93,11 +95,11 @@ extension LibraryService {
         try writeIntent(try JSONEncoder().encode(intent), named: LayoutIntent.fileName)
     }
 
-    /// Writes a record of work in progress into the hidden folder under `fileName`, as
-    /// `writeLayoutIntent` describes.
-    func writeIntent(_ data: Data, named fileName: String) throws {
+    /// Writes a record of work in progress into a folder (the hidden folder, unless another
+    /// is given) under `fileName`, as `writeLayoutIntent` describes.
+    func writeIntent(_ data: Data, named fileName: String, in folder: URL? = nil) throws {
         let fm = FileManager.default
-        let folder = layout.hiddenFolder
+        let folder = folder ?? layout.hiddenFolder
         let url = folder.appendingPathComponent(fileName)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let temporary = folder.appendingPathComponent("\(fileName).\(UUID().uuidString)")
@@ -133,8 +135,8 @@ extension LibraryService {
     }
 
     /// Removes the record kept under `fileName`, as `removeLayoutIntent` describes.
-    func removeIntent(named fileName: String) {
-        let folder = layout.hiddenFolder
+    func removeIntent(named fileName: String, in folder: URL? = nil) {
+        let folder = folder ?? layout.hiddenFolder
         unlink(folder.appendingPathComponent(fileName).path)
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         where name.hasPrefix(fileName + ".") {

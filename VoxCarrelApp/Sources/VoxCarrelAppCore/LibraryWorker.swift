@@ -907,6 +907,15 @@ public actor LibraryWorker {
         try service.discardInterruptedMerge()
     }
 
+    /// The same two for a mend of audio files that was interrupted.
+    public func hasInterruptedMend() -> Bool {
+        service.hasInterruptedMend
+    }
+
+    public func discardInterruptedMend() throws {
+        try service.discardInterruptedMend()
+    }
+
     private func books(for item: SidebarItem) throws -> [Book] {
         switch item {
         case .allBooks: try store.books()

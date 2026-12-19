@@ -224,6 +224,18 @@ public struct ReconcileReport: Equatable, Sendable {
     public var mergeProblem: String?
     /// The files that stopped an interrupted merge being put right. Never deleted.
     public var mergeFilesOutOfPlace: [URL] = []
+    /// True when a mend of audio files had been cut short and this check put the files
+    /// back as they were. Said once.
+    public var recoveredMend = false
+    /// The files of such a mend that can never be put back as they were (one has changed
+    /// since, or what would undo its mend is unusable). Each was left as it is.
+    public var mendFilesLeft: [URL] = []
+    /// Set when a mend of audio files had been cut short and a file of it could not be put
+    /// back yet: why, as a sentence. The files are `mendFilesOutOfReach`. Every operation
+    /// that changes the library is refused until a later check succeeds.
+    public var mendProblem: String?
+    /// The files that stopped an interrupted mend being put right.
+    public var mendFilesOutOfReach: [URL] = []
     /// Books whose recorded length was wrong because an MP3 of theirs states the wrong
     /// length, now corrected to the measured one.
     public var correctedLengths: Int
@@ -274,6 +286,10 @@ public enum LibraryError: Error, Equatable {
     /// Undo could not put files back. Nothing was changed: not the files, not the tags
     /// inside them, not the database. Safe to retry once the obstacle is gone.
     case undoBlocked(String)
+    /// Undo put some of the files a mend changed back as they were, and could not put the
+    /// rest back yet: why. The operation is kept, and the call can simply be made again
+    /// once the obstacle is gone.
+    case undoUnfinished(String)
     /// An operation could not be committed (`cause`), and when its file moves were
     /// reversed some files could not be put back. `stranded` names each file still in the
     /// library and where it came from, as "<where it is> (from <where it was>)". Nothing
@@ -307,4 +323,9 @@ public enum LibraryError: Error, Equatable {
     /// was changed. `recoverInterruptedMerge`, which the launch check calls, puts it
     /// right or says why it cannot.
     case mergeInterrupted
+    /// A mend of audio files was cut short (by a crash or a loss of power) and the library
+    /// has not been put right yet: files may be mended that the catalogue does not know
+    /// of. Nothing was changed. `recoverInterruptedMend`, which the launch check calls,
+    /// puts it right or says why it cannot.
+    case mendInterrupted
 }

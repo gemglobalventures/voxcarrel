@@ -377,7 +377,8 @@ extension LibraryService {
     /// (`recoverInterruptedLayoutChange`): `recoveredLayoutChange` and
     /// `layoutChangeProblem` say what came of that. Then a merge of entries that was
     /// cut short is put right (`recoverInterruptedMerge`): `recoveredMerge` and
-    /// `mergeProblem`.
+    /// `mergeProblem`. Then the same for a mend of audio files (`recoverInterruptedMend`):
+    /// `recoveredMend`, `mendFilesLeft` and `mendProblem`.
     ///
     /// Looks only at names, sizes and whether files exist. No file is opened, except for
     /// what `checkLengths` does: the audio files of a book whose recorded length cannot
@@ -385,7 +386,8 @@ extension LibraryService {
     /// length, are read; and once in the life of a library, a few small reads are made
     /// of every MP3 to look at its length header. Records nothing in the journal, and
     /// changes no file other than deleting working copies left by an interrupted tag
-    /// write, and the empty remains of the place where a change of folder layout sets
+    /// write or mend (one of BookMend's is read through first, with the files beside it),
+    /// and the empty remains of the place where a change of folder layout sets
     /// folders aside. Symbolic links are not followed, and packages and hidden folders
     /// are not looked inside; but a book folder left set aside by an interrupted change
     /// of folder layout, or left under a half-moved name, is reported
@@ -415,6 +417,13 @@ extension LibraryService {
         report.mergeProblem = merge.problem
         report.mergeFilesOutOfPlace = merge.unresolved
         if merge.problem != nil { return report }
+        // And for a mend of audio files.
+        let mend = try recoverInterruptedMend()
+        report.recoveredMend = mend.filesPutBack
+        report.mendFilesLeft = mend.filesLeft
+        report.mendProblem = mend.problem
+        report.mendFilesOutOfReach = mend.unresolved
+        if mend.problem != nil { return report }
 
         // R1, R2
         let pattern = try folderPattern()
@@ -494,11 +503,6 @@ extension LibraryService {
             return report
         }
         let keptRoot = layout.root.standardizedFileURL.path
-        // Folders where a book's file is missing: BookMend's working copy there may be the
-        // mended file itself, which could not be given its name.
-        let foldersShort = Set(
-            report.booksWithMissingFiles.flatMap { rowsByBook[$0] ?? [] }.map { store.url(for: $0) }
-                .filter { !fm.fileExists(atPath: $0.path) }.map { $0.deletingLastPathComponent().standardizedFileURL.path })
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -526,10 +530,15 @@ extension LibraryService {
             if hidden {
                 if Self.isStrandedMove(name) {
                     report.strandedFiles.append(url)
-                } else if Self.isWorkingCopy(name),
-                          !Self.isBookMendCopy(name) || (isLeftBehind(url)
-                              && !foldersShort.contains(url.deletingLastPathComponent().standardizedFileURL.path)),
-                          (try? fm.removeItem(at: url)) != nil {
+                } else if Self.isBookMendCopy(name) {
+                    // It can be the only copy of a file, which could not be given its name.
+                    guard isLeftBehind(url) else { continue }
+                    if isHeldBeside(url), (try? fm.removeItem(at: url)) != nil {
+                        report.removedWorkingCopies += 1
+                    } else {
+                        report.strandedFiles.append(url)
+                    }
+                } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
                     report.removedWorkingCopies += 1
                 }
             } else if FileFormat(url: url) != nil, !tracked.contains(comparable(url)) {
@@ -768,9 +777,28 @@ extension LibraryService {
 
     /// `.bookmend-<UUID>.<ext>`: the working copy of a mend, with `.rebuild` after it for the
     /// one an undo writes beside that. The bookmend command and BookMend for Mac make them
-    /// too, and may be at work on the same files: one is cleared only once `isLeftBehind`.
+    /// too, and may be at work on the same files: one is cleared only once `isLeftBehind`,
+    /// and only where nothing is lost with it (`isHeldBeside`).
     static func isBookMendCopy(_ name: String) -> Bool {
         name.range(of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+(\\.rebuild)?$", options: .regularExpression) != nil
+    }
+
+    /// Whether a working copy of BookMend's holds nothing that a file beside it does not:
+    /// it is empty, all of it is how that file begins (a copy cut off while it was made), or
+    /// its sound is that file's, to the last byte. Nothing is said of one that cannot be read.
+    private func isHeldBeside(_ copy: URL) -> Bool {
+        guard let size = QuickFileStamp(of: copy)?.size else { return false }
+        if size == 0 { return true }
+        let named = copy.pathExtension == "rebuild" ? copy.deletingPathExtension() : copy
+        let folder = copy.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.contains { name in
+            let file = folder.appendingPathComponent(name)
+            guard !name.hasPrefix("."), file.pathExtension.lowercased() == named.pathExtension.lowercased(),
+                  (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            else { return false }
+            return (try? ContentPrint.holdsAll(of: copy, in: file)) ?? false
+        }
     }
 
     /// Whether nothing has been done to a working copy for over a day. A copy can have the

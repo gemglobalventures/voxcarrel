@@ -185,6 +185,11 @@ public enum UserMessage {
                 "Undo could not put the files back, so nothing was changed.", sentence(reason),
                 "Once that is sorted out, you can try Undo again.",
             ])
+        case .undoUnfinished(let reason):
+            joined([
+                "Undo put some of the files back, but not all of them yet.", sentence(reason),
+                "Once that is sorted out, you can try Undo again.",
+            ])
         case .rollbackIncomplete(let cause, let stranded):
             listed(
                 [
@@ -209,6 +214,10 @@ public enum UserMessage {
                 + "every folder back."
         case .mergeInterrupted:
             "A merge of books was interrupted and has not been put right yet, so nothing else can be changed "
+                + "for now. Close the library and open it again: VoxCarrel will try once more to put every "
+                + "file back."
+        case .mendInterrupted:
+            "Mending audio files was interrupted and has not been put right yet, so nothing else can be changed "
                 + "for now. Close the library and open it again: VoxCarrel will try once more to put every "
                 + "file back."
         case .layoutChangeFailed(let book, let reason):
