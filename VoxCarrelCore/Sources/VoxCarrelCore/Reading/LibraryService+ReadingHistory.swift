@@ -75,15 +75,12 @@ extension LibraryService {
         if apply { try refuseWhileLayoutChangeIsInterrupted() }
         let patronId = try store.checkedPatronId(patronId)
         var report = ReadingHistoryReport()
-        var plans: [HistoryPlan] = []
-        var planOfBook: [Int64: Int] = [:]
         var notInLibrary: Set<String> = []
         // The library is read once, and every row is matched against that reading.
         let index = LibraryMatchIndex(books: try store.books(needsAttention: false))
-        let readings = try store.allReadings().filter { $0.patronId == patronId }
-        let readingsOfBook = Dictionary(grouping: readings, by: \.bookId)
-        let crowded = Set(CrowdedDays.find(in: readings).flatMap(\.readingIds))
-        let inUpNext = Set(try store.upNextIds())
+        var planner = HistoryPlanner(
+            readings: try store.allReadings().filter { $0.patronId == patronId }, upNext: Set(try store.upNextIds()),
+            patronId: patronId)
 
         for item in items {
             let line = ReadingHistoryReport.Line(title: item.title, authors: item.authors, note: "")
@@ -115,36 +112,34 @@ extension LibraryService {
                 continue
             case .book(let book):
                 guard let id = book.id else { continue }
-                if let known = planOfBook[id] {
-                    planIndex = known
-                } else {
-                    let own = readingsOfBook[id] ?? []
-                    plans.append(HistoryPlan(
-                        existing: book, readings: own,
-                        replaceable: own.filter { $0.finished == nil || crowded.contains($0.id) }.map(\.id),
-                        inUpNext: inUpNext.contains(id), for: patronId))
-                    planIndex = plans.count - 1
-                    planOfBook[id] = planIndex
-                }
+                planIndex = planner.plan(for: book, id: id)
             case .none:
                 // Rows for one book the library does not have are listed once.
                 if notInLibrary.insert(Self.notInLibraryKey(metadata)).inserted { report.notInLibrary.append(line) }
                 continue
             }
-            if !plans[planIndex].take(item, list: source.rawValue) { report.nothingNew += 1 }
+            if !planner.plans[planIndex].take(item, list: source.rawValue) { report.nothingNew += 1 }
         }
         for row in unreadable {
             report.skipped.append(.init(title: "Row \(row)", authors: [], note: "Could not be read"))
         }
 
-        for plan in plans where plan.changed {
+        for plan in planner.plans where plan.changed {
             report.matched.append(with(plan.line) { $0.note = plan.note })
         }
         guard apply, !report.changesNothing else { return report }
 
-        var operation = PendingOperation()
+        var operation = try historyOperation(planner.plans, from: source.rawValue)
         // The status and dates are the owner's: an import for someone else never set them.
         operation.restoresReading = patronId == nil
+        _ = try commit(operation, label: "Bring in reading history")
+        return report
+    }
+
+    /// The one operation that carries out the plans, of a history or of Readwise Books
+    /// (`source`, which each line written names).
+    func historyOperation(_ plans: [HistoryPlan], from source: String) throws -> PendingOperation {
+        var operation = PendingOperation()
         // In the order of the export.
         operation.upNextAdded = plans.filter(\.queued).compactMap(\.book.id)
         operation.upNextRemoved = plans.filter(\.leavesUpNext).compactMap(\.book.id)
@@ -157,7 +152,7 @@ extension LibraryService {
             write.restoresFileIds = true
             // A started line is written as `apply` writes it, only when there is a date for it.
             write.readings = plan.readings.isEmpty && plan.startedOn != nil ? nil : plan.readings
-            if plan.stopped { write.stopLine = .init(at: plan.stoppedOn, list: source.rawValue) }
+            if plan.stopped { write.stopLine = .init(at: plan.stoppedOn, list: source) }
             for reading in plan.readings {
                 guard let id = reading.replacing, let line = try store.finishedLine(id) else { continue }
                 operation.readingLinesBefore.append(ReadingLineBefore(line))
@@ -169,8 +164,7 @@ extension LibraryService {
                     storedCoverBefore: storedCover),
                 storedCover: .keep, records: [])
         }
-        _ = try commit(operation, label: "Bring in reading history")
-        return report
+        return operation
     }
 
     private enum HistoryMatch {
@@ -200,8 +194,42 @@ extension LibraryService {
     }
 }
 
+/// The plans of an import, one for each book its rows are about, made as rows come.
+struct HistoryPlanner {
+    private(set) var readingsOfBook: [Int64: [Reading]]
+    private let crowded: Set<Int64>
+    private let upNext: Set<Int64>
+    private let patronId: Int64?
+    private let withinDays: Int
+    private var planOfBook: [Int64: Int] = [:]
+    /// In the order their first rows came.
+    var plans: [HistoryPlan] = []
+
+    /// - Parameters:
+    ///   - readings: Those of the person the import is for.
+    ///   - withinDays: How far from a reading here a finish may be and still be that reading.
+    init(readings: [Reading], upNext: Set<Int64>, patronId: Int64?, withinDays: Int = 0) {
+        readingsOfBook = Dictionary(grouping: readings, by: \.bookId)
+        crowded = Set(CrowdedDays.find(in: readings).flatMap(\.readingIds))
+        self.upNext = upNext
+        self.patronId = patronId
+        self.withinDays = withinDays
+    }
+
+    /// Where in `plans` the plan of a book is, made when it has none.
+    mutating func plan(for book: Book, id: Int64) -> Int {
+        if let known = planOfBook[id] { return known }
+        let own = readingsOfBook[id] ?? []
+        plans.append(HistoryPlan(
+            existing: book, readings: own, replaceable: own.filter { $0.finished == nil || crowded.contains($0.id) }.map(\.id),
+            inUpNext: upNext.contains(id), for: patronId, withinDays: withinDays))
+        planOfBook[id] = plans.count - 1
+        return plans.count - 1
+    }
+}
+
 /// What one book is to gain from the rows that are about it.
-private struct HistoryPlan {
+struct HistoryPlan {
     /// One reading of the book, one it has or one to be added.
     struct Day {
         /// The id of a reading the book has; nil for one to be added.
@@ -236,8 +264,20 @@ private struct HistoryPlan {
     /// Whether a row made it a book given up on, and the day it says, if any.
     private(set) var stopped = false
     private(set) var stoppedOn: Date?
+    /// How far from a reading here a finish may be and still be that reading; 0 for the
+    /// same day. With more, the note says the days, since they decide it.
+    private let withinDays: Int
+    /// A finish taken as a reading of another day: the day here, and the import's.
+    private var keptAsOne: (here: Date, there: Date)?
+    /// Sessions of Readwise Books that come, change and go with it.
+    var sessionsAdded = 0
+    var sessionsUpdated = 0
+    var sessionsRemoved = 0
 
-    init(existing book: Book, readings: [Reading], replaceable: [Int64], inUpNext: Bool, for patronId: Int64?) {
+    init(
+        existing book: Book, readings: [Reading], replaceable: [Int64], inUpNext: Bool, for patronId: Int64?,
+        withinDays: Int = 0
+    ) {
         self.book = book
         before = book
         line = .init(title: book.title, authors: book.authors, note: "")
@@ -245,6 +285,7 @@ private struct HistoryPlan {
         self.replaceable = replaceable
         self.patronId = patronId
         self.inUpNext = inUpNext
+        self.withinDays = withinDays
     }
 
     /// Whether the book is to be put in Up Next: it is wanted, not there yet, and has not
@@ -255,7 +296,8 @@ private struct HistoryPlan {
     var leavesUpNext: Bool { stopped && inUpNext }
 
     var changesBook: Bool { !readings.isEmpty || gainedRating || gainedPages || startedReading || book != before }
-    var changed: Bool { changesBook || queued }
+    var changed: Bool { changesBook || queued || changesSessions }
+    private var changesSessions: Bool { sessionsAdded + sessionsUpdated + sessionsRemoved > 0 }
 
     /// The readings added, not counting those that give a reading the book has its date.
     private var added: Int { readings.filter { $0.replacing == nil }.count }
@@ -274,15 +316,32 @@ private struct HistoryPlan {
             } else {
                 parts.append(added == 1 ? "a reading" : "\(added) readings")
             }
+            if withinDays > 0, added == 1, let day = readings.first(where: { $0.replacing == nil })?.finished {
+                parts[parts.count - 1] += " finished \(ReadwiseBooksReport.dayText(day))"
+            }
         }
         if redated > 0 { parts.append(redated == 1 ? "the date of a reading" : "the dates of \(redated) readings") }
         if startedReading { parts.append("being read") }
         if gainedRating { parts.append("a rating") }
         if gainedPages { parts.append("a page count") }
+        if sessionsAdded > 0 { parts.append(sessionsAdded == 1 ? "1 session" : "\(sessionsAdded) sessions") }
         if queued { parts.append("to Up Next") }
-        guard let last = parts.popLast() else { return stopped ? "Did not finish" : "" }
-        let adds = "Adds " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
-        return stopped ? "Did not finish; " + adds.prefix(1).lowercased() + adds.dropFirst() : adds
+        var said: [String] = stopped ? ["did not finish"] : []
+        if let last = parts.popLast() {
+            said.append("adds " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last))
+        }
+        var sessions: [String] = []
+        if sessionsUpdated > 0 { sessions.append(sessionsUpdated == 1 ? "updates 1 session" : "updates \(sessionsUpdated) sessions") }
+        if sessionsRemoved > 0 {
+            let what = sessionsUpdated > 0 ? "" : sessionsRemoved == 1 ? " session" : " sessions"
+            sessions.append("removes \(sessionsRemoved)\(what) deleted in Readwise")
+        }
+        if !sessions.isEmpty { said.append(sessions.joined(separator: " and ")) }
+        let text = said.joined(separator: "; ")
+        let note = text.prefix(1).uppercased() + text.dropFirst()
+        guard let keptAsOne else { return note }
+        let (here, there) = (ReadwiseBooksReport.dayText(keptAsOne.here), ReadwiseBooksReport.dayText(keptAsOne.there))
+        return "\(note). Finished \(here) here, \(there) there: kept as one reading, with your date"
     }
 
     /// Takes what a row says into the plan, filling only what is empty. False when the
@@ -294,9 +353,12 @@ private struct HistoryPlan {
             let calendar = Calendar.current
             let hadReadings = !days.isEmpty
             for day in item.readOn {
-                if let same = days.firstIndex(where: { $0.day.map { calendar.isDate($0, inSameDayAs: day) } ?? false }) {
-                    // A reading on that day is there already, and that is its day.
-                    if let id = days[same].readingId { replaceable.removeAll { $0 == id } }
+                if let same = nearest(to: day, in: calendar) {
+                    // That reading is there already, and its day stays.
+                    if let id = days[same].readingId {
+                        replaceable.removeAll { $0 == id }
+                        if let here = days[same].day, !calendar.isDate(here, inSameDayAs: day) { keptAsOne = (here, day) }
+                    }
                     continue
                 }
                 if !replaceable.isEmpty {
@@ -353,6 +415,16 @@ private struct HistoryPlan {
             gainedPages = true
         }
         return readings.count > was.0 || book != was.1
+    }
+
+    /// The reading nearest to a day, among those no more than `withinDays` from it.
+    private func nearest(to day: Date, in calendar: Calendar) -> Int? {
+        func distance(_ other: Date) -> Int {
+            let parts = calendar.dateComponents([.day], from: calendar.startOfDay(for: other), to: calendar.startOfDay(for: day))
+            return abs(parts.day ?? .max)
+        }
+        return days.indices.compactMap { index in days[index].day.map { (index, distance($0)) } }
+            .filter { $0.1 <= withinDays }.min { $0.1 < $1.1 }?.0
     }
 
     /// Makes an unread book finished; its date is the latest known reading.

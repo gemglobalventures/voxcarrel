@@ -774,6 +774,8 @@ public final class LibraryService {
         var upNextAdded: [Int64] = []
         /// Books the operation takes out of Up Next, which undo puts back at the end.
         var upNextRemoved: [Int64] = []
+        /// Sessions and answers of Readwise Books, with those they replace as they were.
+        var readwise = ReadwiseWrites()
 
         mutating func add(
             _ write: LibraryChange.BookWrite, snapshot: BookSnapshot, storedCover: CoverChange,
@@ -802,6 +804,7 @@ public final class LibraryService {
         change.membershipsAdded = operation.membershipsAdded
         change.upNextAdded = operation.upNextAdded
         change.upNextRemoved = operation.upNextRemoved
+        change.readwise = operation.readwise
         if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
@@ -815,6 +818,8 @@ public final class LibraryService {
                 snapshot.readingLinesBefore = operation.readingLinesBefore
                 snapshot.upNextAdded = operation.upNextAdded
                 snapshot.upNextRemoved = operation.upNextRemoved
+                snapshot.sessionsBefore = operation.readwise.sessionsBefore
+                snapshot.answersBefore = operation.readwise.answersBefore
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }

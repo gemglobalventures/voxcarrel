@@ -1,0 +1,316 @@
+import Foundation
+import Testing
+import VoxCarrelFixtures
+
+@testable import VoxCarrelCore
+
+/// Bringing in what was read in Readwise Books: matched, filled where empty, its sessions
+/// beside it, and taken back whole by one undo.
+@Suite struct ReadwiseBooksImportTests {
+    typealias F = LibraryFixture
+
+    /// A moment in the evening of a day, in the calendar in use.
+    private func evening(_ m: Int, _ d: Int, year: Int = 2026) -> Date {
+        Calendar.current.date(from: DateComponents(year: year, month: m, day: d, hour: 20))!
+    }
+
+    @discardableResult
+    private func add(_ f: F, _ title: String, _ author: String, change: (inout Book) -> Void = { _ in }) throws -> Int64 {
+        var book = Book(metadata: F.meta(title, author), folderPath: nil, needsAttention: false)
+        book.externalCopies = [ExternalCopy(kind: .kindle, form: .ebook, holding: .purchased)]
+        change(&book)
+        return try #require(try f.store.insert(book, files: []).id)
+    }
+
+    private func walden(
+        _ id: String = "1", shelf: String = "finished", finished: Date? = nil, rating: Double? = nil
+    ) -> ReadwiseBook {
+        ReadwiseBook(id: id, title: "Walden", authors: ["Henry David Thoreau"], shelf: shelf, finished: finished, rating: rating)
+    }
+
+    private func sessions(_ count: Int, of book: String, from: Int = 1, minutes: Int = 30) -> [ReadwiseBookSession] {
+        (0..<count).map { index in
+            let start = evening(11, 1).addingTimeInterval(Double(index) * 3600)
+            return ReadwiseBookSession(
+                id: "\(book)-\(from + index)", bookId: book, start: start, end: start.addingTimeInterval(Double(minutes) * 60))
+        }
+    }
+
+    @discardableResult
+    private func bringIn(
+        _ f: F, _ books: [ReadwiseBook], _ sessions: [ReadwiseBookSession] = [], answers: [String: Int64?] = [:], apply: Bool = true
+    ) throws -> ReadwiseBooksReport {
+        try f.service.bringInReadwiseBooks(ReadwiseBooksRead(books: books, sessions: sessions), answers: answers, apply: apply)
+    }
+
+    // MARK: As drawn
+
+    @Test func theReviewSaysWhatTheDrawingSays() throws {
+        let f = try F()
+        try add(f, "Walden", "Henry David Thoreau")
+        try add(f, "The Moonstone", "Wilkie Collins") { $0.setReadStatus(.finished, on: evening(12, 2)); $0.rating = 4 }
+        try add(f, "The Riddle of the Sands", "Erskine Childers")
+        try add(f, "Lord Jim", "Joseph Conrad")
+        try add(f, "Kim", "Rudyard Kipling")
+        try add(f, "The Thirty-Nine Steps", "John Buchan")
+        try add(f, "The Thirty-Nine Steps", "John Buchan")
+        let report = try bringIn(
+            f,
+            [
+                walden("1", finished: evening(12, 14), rating: 4),
+                ReadwiseBook(id: "2", title: "The Moonstone", authors: ["Wilkie Collins"], shelf: "finished", finished: evening(12, 3)),
+                ReadwiseBook(id: "3", title: "The Riddle of the Sands", authors: ["Erskine Childers"], shelf: "currently_reading"),
+                ReadwiseBook(id: "4", title: "Lord Jim", authors: ["Joseph Conrad"], shelf: "did_not_finish"),
+                ReadwiseBook(id: "5", title: "Kim", authors: ["Rudyard Kipling"], shelf: "want_to_read"),
+                ReadwiseBook(id: "6", title: "The Thirty-Nine Steps", authors: ["John Buchan"], shelf: "finished"),
+                ReadwiseBook(id: "7", title: "Emma", authors: ["Jane Austen"], shelf: "finished"),
+            ],
+            sessions(6, of: "1") + sessions(11, of: "2") + sessions(9, of: "3") + sessions(2, of: "4") + sessions(4, of: "6"),
+            apply: false)
+        let day = { (date: Date) in ReadwiseBooksReport.dayText(date) }
+        #expect(report.matched.map(\.note) == [
+            "Adds a reading finished \(day(evening(12, 14))), a rating and 6 sessions",
+            "Adds 11 sessions. Finished \(day(evening(12, 2))) here, \(day(evening(12, 3))) there: kept as one reading, with your date",
+            "Adds being read and 9 sessions",
+            "Did not finish; adds 2 sessions",
+            "Adds to Up Next",
+        ])
+        #expect(report.toChoose.map(\.note) == ["Fits two books you have. 4 sessions waiting"])
+        #expect(report.toChoose.first?.candidates.count == 2 && report.toChoose.first?.readwiseId == "6")
+        #expect(report.notInLibrary.map(\.title) == ["Emma"])
+        #expect(report.books == 7 && report.sessions == 32)
+        // Only looked at: nothing is changed.
+        #expect(try f.store.readingSessions().isEmpty && f.store.lastBatch() == nil)
+    }
+
+    // MARK: One reading, not two
+
+    @Test func aFinishThreeDaysAwayIsTheSameReadingAndFourIsAnother() throws {
+        for (day, readings) in [(5, 1), (6, 2)] {
+            let f = try F()
+            let id = try add(f, "Walden", "Henry David Thoreau") { $0.setReadStatus(.finished, on: evening(12, 2)) }
+            try bringIn(f, [walden(finished: evening(12, day))])
+            #expect(try f.store.readings(forBook: id).count == readings)
+            #expect(try f.store.readings(forBook: id).first?.finished == evening(12, 2))
+        }
+    }
+
+    @Test func aFileOfGoodreadsStillNeedsTheSameDay() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau") { $0.setReadStatus(.finished, on: evening(12, 2)) }
+        let item = ReadingHistoryItem(title: "Walden", authors: ["Henry David Thoreau"], shelf: .read, readOn: [evening(12, 3)])
+        try f.service.bringInReadingHistory([item], from: .goodreads, apply: true)
+        #expect(try f.store.readings(forBook: id).count == 2)
+    }
+
+    @Test func twoEntriesOfOneBookFinishedTogetherAreOneReading() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        let report = try bringIn(
+            f, [walden("1", finished: evening(12, 2)), walden("2", finished: evening(12, 3))],
+            sessions(2, of: "1") + sessions(3, of: "2"))
+        #expect(report.matched.count == 1)
+        #expect(try f.store.readings(forBook: id).count == 1)
+        #expect(try f.store.readingSessions(forBook: id).count == 5)
+    }
+
+    @Test func aDateUnknownHereTakesTheDateFromReadwise() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        try f.store.addReading(toBook: id, on: nil, basis: .byHand)
+        try bringIn(f, [walden(finished: evening(12, 2))])
+        let days = try f.store.readings(forBook: id).map { $0.finished.map { Calendar.current.isDate($0, inSameDayAs: evening(12, 2)) } }
+        #expect(days == [true])
+    }
+
+    @Test func aDateWithNoTimeIsThatDateEverywhere() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        // Midnight in London, the evening before in New York.
+        let midnight = try #require(ISO8601DateFormatter().date(from: "2026-12-02T00:00:00Z"))
+        try bringIn(f, [walden(finished: midnight)])
+        let finished = try #require(try f.store.readings(forBook: id).first?.finished)
+        #expect(Calendar.current.dateComponents([.month, .day], from: finished) == DateComponents(month: 12, day: 2))
+    }
+
+    // MARK: What is there stays
+
+    @Test func ratingsAreRoundedAndNeverReplaced() throws {
+        for (theirs, here, after) in [(3.5, 0, 4), (4.25, 0, 4), (0.25, 0, 1), (5.0, 2, 2)] {
+            let f = try F()
+            let id = try add(f, "Walden", "Henry David Thoreau") { $0.rating = here }
+            try bringIn(f, [walden(finished: evening(12, 2), rating: theirs)])
+            #expect(try f.store.book(id: id)?.rating == after)
+        }
+    }
+
+    @Test func pausedBringsItsSessionsAndOtherShelvesNothing() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        try bringIn(f, [walden(shelf: "paused")], sessions(2, of: "1"))
+        #expect(try f.store.book(id: id)?.readStatus == .unread)
+        #expect(try f.store.readingSessions(forBook: id).count == 2)
+        for shelf in ["interested", "unsorted", "deleted", "something_new"] {
+            let g = try F()
+            try add(g, "Walden", "Henry David Thoreau")
+            let report = try bringIn(g, [walden(shelf: shelf, rating: 5)], sessions(2, of: "1"))
+            #expect(report.changesNothing && report.leftOut.count == (shelf == "deleted" ? 0 : 1))
+        }
+    }
+
+    // MARK: Sessions
+
+    @Test func bringingInTwiceAddsNothing() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        // A start with more of a fraction than the catalogue keeps.
+        let odd = ReadwiseBookSession(
+            id: "x", bookId: "1", start: evening(12, 1).addingTimeInterval(0.123456), end: evening(12, 1).addingTimeInterval(60.654321))
+        let books = [walden(finished: evening(12, 2), rating: 4)], all = sessions(3, of: "1") + [odd]
+        try bringIn(f, books, all)
+        let again = try bringIn(f, books, all)
+        #expect(again.changesNothing && again.nothingNew == 1)
+        #expect(try f.store.readingSessions(forBook: id).count == 4 && f.store.readings(forBook: id).count == 1)
+    }
+
+    @Test func aSessionStillGoingOnWaits() throws {
+        let f = try F()
+        try add(f, "Walden", "Henry David Thoreau")
+        let running = ReadwiseBookSession(id: "9", bookId: "1", start: evening(12, 1), end: nil)
+        #expect(try bringIn(f, [walden(shelf: "paused")], [running]).changesNothing)
+    }
+
+    @Test func aSessionChangedThereIsChangedAndOneDeletedGoes() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        let book = walden(shelf: "paused")
+        try bringIn(f, [book], sessions(3, of: "1"))
+        let before = try f.store.readingSessions()
+        var theirs = sessions(3, of: "1")
+        theirs[0].paused = 600
+        theirs[1].isDeleted = true
+        let report = try bringIn(f, [book], theirs)
+        #expect(report.matched.map(\.note) == ["Updates 1 session and removes 1 deleted in Readwise"])
+        #expect(try f.store.readingSessions(forBook: id).map(\.seconds) == [1200, 1800])
+        _ = try f.service.undoLast()
+        #expect(try f.store.readingSessions() == before)
+    }
+
+    @Test func aSessionDeletedThereThatWasNeverHereSaysNothing() throws {
+        let f = try F()
+        try add(f, "Walden", "Henry David Thoreau")
+        var gone = sessions(1, of: "1")
+        gone[0].isDeleted = true
+        #expect(try bringIn(f, [walden(shelf: "paused")], gone).changesNothing)
+    }
+
+    @Test func afterAMergeNothingIsAddedAgain() throws {
+        let f = try F()
+        let one = try add(f, "Walden", "Henry David Thoreau")
+        let other = try add(f, "Something Else", "Henry David Thoreau")
+        let books = [walden(finished: evening(12, 2))]
+        try bringIn(f, books, sessions(3, of: "1"))
+        _ = try f.service.mergeBooks([other, one], keep: other, roles: [:])
+        // The kept book has another title: what was brought in before still says which it is.
+        let again = try bringIn(f, books, sessions(3, of: "1"))
+        #expect(again.changesNothing && again.notInLibrary.isEmpty)
+        #expect(try f.store.readingSessions(forBook: other).count == 3)
+    }
+
+    @Test func undoTakesBackAllOfIt() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        let kim = try add(f, "Kim", "Rudyard Kipling")
+        try bringIn(
+            f,
+            [walden(finished: evening(12, 2), rating: 4), ReadwiseBook(id: "5", title: "Kim", authors: ["Rudyard Kipling"], shelf: "want_to_read")],
+            sessions(3, of: "1"))
+        #expect(try f.store.upNextIds() == [kim])
+        _ = try f.service.undoLast()
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.readStatus == .unread && book.rating == 0 && book.dateFinished == nil)
+        #expect(try f.store.readings(forBook: id).isEmpty && f.store.readingSessions().isEmpty && f.store.upNextIds().isEmpty)
+    }
+
+    // MARK: Which book is it
+
+    private func twoSteps(_ f: F) throws -> (Int64, Int64) {
+        (try add(f, "The Thirty-Nine Steps", "John Buchan"), try add(f, "The Thirty-Nine Steps", "John Buchan"))
+    }
+
+    private var steps: ReadwiseBook {
+        ReadwiseBook(id: "6", title: "The Thirty-Nine Steps", authors: ["John Buchan"], shelf: "finished", finished: evening(12, 2))
+    }
+
+    @Test func anAnswerIsUsedAndRemembered() throws {
+        let f = try F()
+        let (_, second) = try twoSteps(f)
+        #expect(try bringIn(f, [steps], apply: false).toChoose.count == 1)
+        let report = try bringIn(f, [steps], sessions(1, of: "6"), answers: ["6": second])
+        #expect(report.matched.count == 1 && report.toChoose.isEmpty)
+        #expect(try f.store.readings(forBook: second).count == 1)
+        let again = try bringIn(f, [steps], sessions(2, of: "6"))
+        #expect(again.toChoose.isEmpty && again.matched.count == 1)
+    }
+
+    @Test func leavingItOutIsRememberedAndCanBeChanged() throws {
+        let f = try F()
+        let (first, _) = try twoSteps(f)
+        let out = try bringIn(f, [steps], answers: ["6": nil])
+        #expect(!out.changesNothing && out.toChoose.isEmpty && out.matched.isEmpty)
+        let again = try bringIn(f, [steps])
+        #expect(again.changesNothing && again.answeredOut.map(\.readwiseId) == ["6"] && again.answeredOut.first?.candidates.count == 2)
+        try bringIn(f, [steps], answers: ["6": first])
+        #expect(try f.store.readings(forBook: first).count == 1)
+    }
+
+    @Test func anAnswerGoesWithUndoAndOneForABookThatHasGoneIsAskedAgain() throws {
+        let f = try F()
+        let (first, second) = try twoSteps(f)
+        try bringIn(f, [steps], answers: ["6": second])
+        _ = try f.service.undoLast()
+        #expect(try bringIn(f, [steps], apply: false).toChoose.count == 1)
+        try bringIn(f, [steps], answers: ["6": second])
+        try f.store.dbQueue.write { db in _ = try Book.deleteOne(db, key: second) }
+        // One book is left that fits, so it is that one.
+        #expect(try bringIn(f, [steps], apply: false).matched.count == 1)
+        #expect(try f.store.book(id: first) != nil)
+    }
+
+    @Test func aBookThatFitsOnlyLooselyIsAskedAbout() throws {
+        let f = try F()
+        try add(f, "Walden: Or, Life in the Woods", "Henry David Thoreau")
+        let report = try bringIn(f, [walden(finished: evening(12, 2))], apply: false)
+        #expect(report.toChoose.map(\.note) == ["Close to a book you have"] && report.toChoose.first?.candidates.count == 1)
+    }
+
+    @Test func theEditionTellsTwoAlikeApart() throws {
+        let f = try F()
+        try add(f, "Walden", "Henry David Thoreau") { $0.asin = "B00AAAAAAA" }
+        let audio = try add(f, "Walden", "Henry David Thoreau") { $0.asin = "B00BBBBBBB" }
+        var book = walden(finished: evening(12, 2))
+        book.asin = "B00BBBBBBB"
+        try bringIn(f, [book])
+        #expect(try f.store.readings(forBook: audio).count == 1)
+    }
+
+    // MARK: At the size of a library
+
+    @Test func aLargeLibraryIsReadNoMoreOftenThanASmallOne() throws {
+        func reads(_ count: Int) throws -> (Int, TimeInterval) {
+            let f = try F()
+            for index in 0..<count { try add(f, "Book \(index)", "Author \(index % 50)") }
+            let books = (0..<count).map {
+                ReadwiseBook(id: "\($0)", title: "Book \($0)", authors: ["Author \($0 % 50)"], shelf: "finished", finished: evening(1 + $0 % 12, 3))
+            }
+            let all = books.flatMap { sessions(5, of: $0.id) }
+            let began = Date()
+            let made = try WholeLibraryReads.counted { try bringIn(f, books, all) }
+            #expect(try f.store.readingSessions().count == count * 5)
+            return (made, Date().timeIntervalSince(began))
+        }
+        let small = try reads(10), large = try reads(1000)
+        #expect(large.0 == small.0)
+        #expect(large.1 < 10)
+    }
+}

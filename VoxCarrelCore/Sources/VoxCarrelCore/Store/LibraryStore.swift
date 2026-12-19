@@ -669,6 +669,10 @@ public final class LibraryStore: Sendable {
                 BEGIN UPDATE book SET gaveUp = 0 WHERE id = NEW.id; END
                 """)
         }
+        migrator.registerMigration("v34") { db in
+            // The time spent with each book, and which book here a book of Readwise Books is.
+            try addReadingSessions(db)
+        }
         return migrator
     }
 

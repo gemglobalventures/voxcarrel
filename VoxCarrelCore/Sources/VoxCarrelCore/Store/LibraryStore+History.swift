@@ -198,6 +198,17 @@ extension LibraryStore {
 
     /// A book's history inside an open transaction: see `events(forBook:)`.
     static func events(forBook bookId: Int64, in db: Database) throws -> [BookEvent] {
+        let ids = try bookIdsHeld(by: bookId, in: db)
+        let marks = ids.map { _ in "?" }.joined(separator: ", ")
+        return try Row.fetchAll(
+            db, sql: "SELECT * FROM bookEvent WHERE bookId IN (\(marks)) ORDER BY at, id",
+            arguments: StatementArguments(ids.sorted())
+        ).map(Self.event(from:))
+    }
+
+    /// The ids a book's lines may be written under: its own, and those of the entries
+    /// that were merged into it.
+    static func bookIdsHeld(by bookId: Int64, in db: Database) throws -> Set<Int64> {
         var ids: Set<Int64> = [bookId]
         var frontier = [bookId]
         while let id = frontier.popLast() {
@@ -209,11 +220,7 @@ extension LibraryStore {
                 if let from = detail["from"].flatMap(Int64.init), ids.insert(from).inserted { frontier.append(from) }
             }
         }
-        let marks = ids.map { _ in "?" }.joined(separator: ", ")
-        return try Row.fetchAll(
-            db, sql: "SELECT * FROM bookEvent WHERE bookId IN (\(marks)) ORDER BY at, id",
-            arguments: StatementArguments(ids.sorted())
-        ).map(Self.event(from:))
+        return ids
     }
 
     /// Every event from a moment on, oldest first; all of them when no moment is given.

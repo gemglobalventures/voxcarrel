@@ -61,6 +61,11 @@ struct OperationSnapshot: Codable, Equatable {
     /// ignores it, and leaves them out.
     var upNextRemoved: [Int64] = []
 
+    /// Sessions and answers of Readwise Books the operation changed or removed, as they
+    /// were. Older code ignores them, and leaves what the operation wrote.
+    var sessionsBefore: [ReadingSession] = []
+    var answersBefore: [ReadwiseAnswer] = []
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -79,6 +84,8 @@ struct OperationSnapshot: Codable, Equatable {
         readingLinesBefore = try c.decodeIfPresent([ReadingLineBefore].self, forKey: .readingLinesBefore) ?? []
         upNextAdded = try c.decodeIfPresent([Int64].self, forKey: .upNextAdded) ?? []
         upNextRemoved = try c.decodeIfPresent([Int64].self, forKey: .upNextRemoved) ?? []
+        sessionsBefore = try c.decodeIfPresent([ReadingSession].self, forKey: .sessionsBefore) ?? []
+        answersBefore = try c.decodeIfPresent([ReadwiseAnswer].self, forKey: .answersBefore) ?? []
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.
