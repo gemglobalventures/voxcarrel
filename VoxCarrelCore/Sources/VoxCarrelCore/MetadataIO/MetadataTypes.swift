@@ -93,20 +93,22 @@ struct QuickFileStamp: Equatable {
         var info = stat()
         guard stat(url.path, &info) == 0 else { return nil }
         size = Int64(info.st_size)
-        modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
-            - Date.timeIntervalBetween1970AndReferenceDate
+        modified = Self.sinceReferenceDate(Int64(info.st_mtimespec.tv_sec), Int64(info.st_mtimespec.tv_nsec))
+    }
+
+    /// The same moment as a stamp undo keeps: of one file on one disk, the two are equal.
+    init(_ stamp: FileStamp) {
+        size = stamp.size
+        modified = Self.sinceReferenceDate(stamp.seconds, stamp.nanoseconds)
+    }
+
+    private static func sinceReferenceDate(_ seconds: Int64, _ nanoseconds: Int64) -> Double {
+        Double(seconds) + Double(nanoseconds) / 1_000_000_000 - Date.timeIntervalBetween1970AndReferenceDate
     }
 
     /// Whether a size and date kept earlier are these.
     func isSame(size: Int64, modified: Double) -> Bool {
         self.size == size && abs(self.modified - modified) < 0.001
-    }
-
-    /// The same, for a stamp undo keeps.
-    func isSame(_ stamp: FileStamp) -> Bool {
-        isSame(
-            size: stamp.size,
-            modified: Double(stamp.seconds) + Double(stamp.nanoseconds) / 1_000_000_000 - Date.timeIntervalBetween1970AndReferenceDate)
     }
 }
 

@@ -510,6 +510,52 @@ final class MeddlingFileManager: FileManager, @unchecked Sendable {
         #expect(try result(f, audio) == engine)
     }
 
+    /// Where a date is rounded when a file is moved from one disk to another: the library's
+    /// disk keeps dates more coarsely than the one the file came from, or the other way about.
+    enum CoarseDisk: CaseIterable { case library, source }
+
+    @Test(arguments: CoarseDisk.allCases, [false, true])
+    func AM60m_aMergeIsTakenBackByteForByteAcrossDisksWithCoarseDates(coarse: CoarseDisk, rollsBack: Bool) throws {
+        struct Boom: Error {}
+        let files = MeddlingFileManager()
+        let f = try F(organiser: Organiser(fileManager: files))
+        // As another program made it: one VoxCarrel wrote comes out the same when its tags are put back.
+        try FileManager.default.createDirectory(at: f.lib("Ann Author/Dune Text"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: try f.makeEPUB("dune.epub"), to: f.lib("Ann Author/Dune Text/Dune Text.epub"))
+        let ebook = try #require(try f.store.insert([(
+            VoxCarrelCore.Book(metadata: F.meta("Dune Text", "Ann Author")),
+            [BookFile(path: "Ann Author/Dune Text/Dune Text.epub", format: .epub, role: .ebook, position: 0)])]).first?.id)
+        let audio = try f.importNew([try f.makeM4B("Dune.m4b", tags: F.meta("x", "y"))], F.meta("Dune", "Ann Author"))
+        let url = f.store.url(for: try row(f, ebook))
+        let before = try Data(contentsOf: url)
+        var rounded = 0
+        func round(_ url: URL) throws {
+            guard var stamp = FileStamp(fileAt: url) else { return }
+            stamp.seconds -= stamp.seconds % 2
+            stamp.nanoseconds = 0
+            stamp.setTime(ofFileAt: url)
+            rounded += 1
+        }
+        if coarse == .library { files.afterMove = round }
+        var written: Data?
+        f.service.beforeCommit = {
+            written = try f.store.files(bookId: ebook).isEmpty ? nil : FileManager.default.subpathsOfDirectory(atPath: f.root.path)
+                .first { $0.hasSuffix(".epub") && !$0.hasPrefix(".") }.map { try Data(contentsOf: f.lib($0)) }
+            // From here files go back to where they came from.
+            files.afterMove = coarse == .source ? round : nil
+            if rollsBack { throw Boom() }
+        }
+        if rollsBack {
+            #expect(throws: (any Error).self) { try f.service.mergeBooks([audio, ebook], keep: audio, roles: [:]) }
+        } else {
+            _ = try f.service.mergeBooks([audio, ebook], keep: audio, roles: [:])
+            f.service.beforeCommit = nil
+            _ = try f.service.undoLast()
+        }
+        #expect(rounded > 0 && written != nil && written != before)
+        #expect(try Data(contentsOf: url) == before)
+    }
+
     // MARK: Several files
 
     @Test func AM49_aFileThatCannotBeReadDoesNotStopTheOthers() throws {

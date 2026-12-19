@@ -698,8 +698,13 @@ public final class LibraryService {
     /// back so is left alone. Otherwise (nothing was kept, the kept file has gone, or
     /// something else has changed the file since) its earlier tags are written back
     /// into it (`restoreTags`).
-    /// - Parameter path: Where the file is now.
-    func restoreFile(_ state: FileState, at path: String, token: String) throws {
+    /// - Parameters:
+    ///   - path: Where the file is now.
+    ///   - moved: For a file that was just moved there, its stamp right before and right
+    ///     after: another disk may keep its date more coarsely.
+    func restoreFile(
+        _ state: FileState, at path: String, token: String, moved: (before: FileStamp, after: FileStamp)? = nil
+    ) throws {
         if let original = state.original {
             let url = URL(fileURLWithPath: path)
             let now = FileStamp(fileAt: url)
@@ -709,7 +714,9 @@ public final class LibraryService {
                FileStamp.fileNumber(at: url) == number, !FileManager.default.fileExists(atPath: kept.path) {
                 return
             }
-            if let written = original.written, now == written, FileManager.default.fileExists(atPath: kept.path),
+            let isAsWritten = now == original.written
+                || moved.map { $0.before == original.written && $0.after.isMoved(from: $0.before) && now == $0.after } ?? false
+            if original.written != nil, isAsWritten, FileManager.default.fileExists(atPath: kept.path),
                putKeptFile(kept, inPlaceOf: url, before: original.before) {
                 return
             }
@@ -764,13 +771,24 @@ public final class LibraryService {
                 deleted.insert(record.to)
             }
         }
+        // Only a file that was kept whole is compared with what it was.
+        func stamps(_ place: (String) -> String) -> [String: FileStamp] {
+            states.reduce(into: [:]) { found, state in
+                guard state.original != nil, movedBack[state.pathAfter] != nil else { return }
+                found[state.pathAfter] = FileStamp(fileAt: URL(fileURLWithPath: place(state.pathAfter)))
+            }
+        }
+        let before = stamps { $0 }
         try organiser.undo(records, pruneRoot: layout.root)
+        let after = stamps { movedBack[$0] ?? $0 }
         var rewritten: [String: FileRewrite] = [:]
         for state in states where !deleted.contains(state.pathAfter) {
             let path = movedBack[state.pathAfter] ?? state.pathAfter
+            var moved: (before: FileStamp, after: FileStamp)?
+            if let before = before[state.pathAfter], let after = after[state.pathAfter] { moved = (before, after) }
             guard fm.fileExists(atPath: path) else { continue }
             rewritten[path] = try? FileRewrite.noting(URL(fileURLWithPath: path)) {
-                try restoreFile(state, at: path, token: token)
+                try restoreFile(state, at: path, token: token, moved: moved)
             }.rewrite
         }
         return rewritten

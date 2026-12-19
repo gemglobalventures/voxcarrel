@@ -283,6 +283,17 @@ struct FileStamp: Codable, Equatable {
         return UInt64(info.st_ino)
     }
 
+    /// Whether a file with this stamp, taken right after a move, is the one that had
+    /// `earlier` right before it. A move to another disk gives the file its date as that
+    /// disk keeps it: to 10 milliseconds, to the second, or to two. So another date is
+    /// only taken for the same when it is near enough and such a round one.
+    func isMoved(from earlier: FileStamp) -> Bool {
+        guard size == earlier.size else { return false }
+        if self == earlier { return true }
+        let apart = abs(Double(seconds - earlier.seconds) + Double(nanoseconds - earlier.nanoseconds) / 1_000_000_000)
+        return apart < 0.001 || (apart <= 2 && nanoseconds % 10_000_000 == 0)
+    }
+
     /// Gives the file at `url` this stamp's modification time.
     func setTime(ofFileAt url: URL) {
         var times = [

@@ -588,6 +588,8 @@ extension LibraryService {
             throw error
         }
         for index in files.indices { files[index].url = work.locations[index] }
+        // What the files that were kept are on the disk they are on now.
+        let moved = originals.keys.reduce(into: [Int: FileStamp]()) { $0[$1] = FileStamp(fileAt: files[$1].url) }
         try mergeCheckpoint?(.moved)
         // From here to the commit nothing fails the merge.
 
@@ -612,8 +614,9 @@ extension LibraryService {
                 // written: one that something else changed in between, or just after, gets
                 // its tags back instead, and keeps that change.
                 let written = FileStamp(fileAt: files[index].url)
-                if let rewritten = files[index].rewritten, rewritten.before.isSame(original.before),
-                   let written, rewritten.after.isSame(written) {
+                if let rewritten = files[index].rewritten, let moved = moved[index], let written,
+                   moved.isMoved(from: original.before),
+                   rewritten.before == QuickFileStamp(moved), rewritten.after == QuickFileStamp(written) {
                     original.written = written
                 }
                 files[index].state?.original = original
