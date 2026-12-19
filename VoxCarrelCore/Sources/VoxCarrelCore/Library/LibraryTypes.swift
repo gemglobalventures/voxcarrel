@@ -109,6 +109,9 @@ public struct BookEdit: Sendable {
     /// The book's values for the owner's own fields, each under its field's number.
     /// Saved in the catalogue only: none is ever written into a file.
     public var customValues: [String: JSONValue]
+    /// The book's audio files by their rows' ids, each once, in the order they are to have
+    /// as its parts. The files are numbered and named in it. Nil leaves the order as it is.
+    public var audioOrder: [Int64]?
 
     /// Starts from the book's current values, so a caller changes only what it means to.
     public init(book: Book, cover: CoverChange = .keep) {

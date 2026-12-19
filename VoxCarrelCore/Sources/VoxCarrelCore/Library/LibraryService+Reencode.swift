@@ -347,11 +347,7 @@ extension LibraryService {
         guard !recorded.isEmpty else { return ([], unknown) }
         // The formats are not what they were when the files were compared: nothing is said
         // of them until the next Check Files compares them again.
-        for index in rows.indices {
-            guard var checked = rows[index].checked, checked.partsKey != nil else { continue }
-            checked.setParts(checked.findings.filter { $0.fault.isFoundAcrossParts && $0.fault != .mixedFormats }, key: nil)
-            rows[index].checked = checked
-        }
+        Self.forgetComparison(of: &rows, dropping: .mixedFormats)
         var change = LibraryChange()
         change.writes = [.init(book: book, files: rows)]
         change.cutsJournalThrough = try newestBatchInvolving(bookId: bookId, files: rows.map { store.url(for: $0) })

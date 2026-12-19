@@ -74,6 +74,13 @@ extension LibraryService {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Has the next Check Files compare a book's files again: they are not what they were in
+    /// what `fault` is about, so nothing more is said of that. The rest of what comparing them
+    /// found stays until then.
+    static func forgetComparison(of rows: inout [BookFile], dropping fault: FileFault) {
+        for index in rows.indices { rows[index].checked?.forgetParts(dropping: fault) }
+    }
+
     /// Compares a book's files as its parts where they are not what they were when last
     /// compared, and keeps what is found on the first of them.
     ///
@@ -91,7 +98,7 @@ extension LibraryService {
         var changed: [Int64: FileChecked] = [:]
         // One that was first before and is not now.
         for id in ids.dropFirst() {
-            guard var other = known[id], other.partsKey != nil else { continue }
+            guard var other = known[id], other.holdsParts else { continue }
             other.setParts([], key: nil)
             changed[id] = other
         }

@@ -60,7 +60,19 @@ public enum MendReason {
     public static let mendMaybeNotUndoable = "Its details were saved, but it could not be kept as it was before. "
         + "If it was mended earlier, that can no longer be undone."
     public static let keepsChanging = "It was changed while it was being mended."
+    /// Said when a book's parts are to be put in order.
+    public static let partsKeptOutside = "This book is kept where its files are, so its parts are left as they are."
+    public static let partsChanged = "The audio files of this book are not the ones the order was chosen for, "
+        + "so nothing was changed."
+    public static let noTrackOrder = "The track numbers of this book's parts give no order: "
+        + "a part has none, or two have the same."
 }
+
+/// How the track and disc numbers in a file's tags are read.
+typealias TrackNumberReader = (_ url: URL) -> TrackNumber
+
+/// The numbers in the tags of a book's parts, by the files' rows.
+typealias PartNumbers = [Int64: TrackNumber]
 
 /// How BookMend is asked to mend a file: which mends, the listen that silence rests on,
 /// and where what undoes the mend is written.
@@ -595,6 +607,155 @@ extension LibraryService {
         }
         mendedBooks = (token, books)
         return books
+    }
+
+    // MARK: Putting parts in order
+
+    static let trackNumberWithBookMend: TrackNumberReader = { TrackNumbers.read($0) }
+
+    /// The two orders a book's audio files can be put in as its parts, each as the ids of
+    /// their rows as they are now: a save gives a book's files new ones.
+    ///
+    /// By track number the disc comes first: the one in the tags, or else the one the name of
+    /// the file's folder gives ("CD 2"). It is nil when a part has no track number, or two have
+    /// the same place, as the order would be a guess then. By name, numbers count as numbers.
+    ///
+    /// Each file's tags are read once, and no other book's.
+    /// - Throws: When a file could not be read now.
+    public func partsOrder(ofBook bookId: Int64) throws -> (byTracks: [Int64]?, byNames: [Int64]) {
+        guard try store.book(id: bookId) != nil else { throw LibraryError.bookNotFound(bookId) }
+        guard let layout = partsLayout(of: try store.files(bookId: bookId)) else { return (nil, []) }
+        return (Self.trackOrder(of: layout, try partNumbers(of: layout)), layout.files.compactMap(\.id))
+    }
+
+    /// Puts a book's audio files in order as its parts, by the order the person chose
+    /// (`partsOrder`): a save with `BookEdit.audioOrder`, so the files are named and numbered
+    /// in it as one operation, which Undo takes back. What was found of the order is dropped,
+    /// and the next Check Files compares the files again.
+    ///
+    /// Nothing is renamed or written where the names and the numbers are in that order already.
+    /// A part that is missing or there twice is left as it is.
+    ///
+    /// - Returns: The outcome for the book, as `save` gives it.
+    /// - Throws: As `save`, and when a file could not be read now. Nothing is changed then.
+    @discardableResult
+    public func putPartsInOrder(bookId: Int64, order: PartOrder) throws -> [SaveOutcome] {
+        guard store.booksAreReachable else { throw LibraryError.booksNotReachable }
+        try refuseWhileLayoutChangeIsInterrupted()
+        guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
+        guard !book.keptOutside else { return [.failed(bookId: bookId, reason: MendReason.partsKeptOutside)] }
+        var rows = try store.files(bookId: bookId)
+        let unchanged = SaveOutcome.saved(
+            bookId: bookId, refiled: false, appOnlyFields: Set(book.appOnlyFields), fileProblems: [])
+        guard let layout = partsLayout(of: rows) else { return [unchanged] }
+        let numbers = try partNumbers(of: layout)
+        let wanted: [Int64]
+        switch order {
+        case .names:
+            wanted = layout.files.compactMap(\.id)
+        case .tracks:
+            guard let byTracks = Self.trackOrder(of: layout, numbers) else {
+                return [.failed(bookId: bookId, reason: MendReason.noTrackOrder)]
+            }
+            wanted = byTracks
+        }
+
+        if rows.filter({ $0.role == .audio }).compactMap(\.id) == wanted, Self.isInOrder(wanted, layout, numbers) {
+            let known = rows
+            Self.forgetComparison(of: &rows, dropping: .partsOrder)
+            let changed = zip(known, rows).filter { $0.checked != $1.checked }.compactMap(\.1.id)
+            try store.changeChecked(ofFiles: changed) { _, checked in checked?.forgetParts(dropping: .partsOrder) }
+            return [unchanged]
+        }
+        var edit = BookEdit(book: book)
+        edit.audioOrder = wanted
+        partNumbersRead = numbers
+        defer { partNumbersRead = [:] }
+        return try save([edit]) { _, title in
+            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "Put the parts of \(name.isEmpty ? "a book" : name) in order"
+        }
+    }
+
+    /// A book's rows with its audio files in this order, and its others where they were. Nil
+    /// when the order does not name each of its audio files exactly once.
+    static func rows(_ rows: [BookFile], audioOrder: [Int64]) -> [BookFile]? {
+        var audio: [Int64: BookFile] = [:]
+        for row in rows where row.role == .audio { if let id = row.id { audio[id] = row } }
+        guard audioOrder.count == audio.count, Set(audioOrder) == Set(audio.keys) else { return nil }
+        var parts = audioOrder.compactMap { audio[$0] }.makeIterator()
+        return rows.map { $0.role == .audio ? parts.next() ?? $0 : $0 }
+    }
+
+    /// Which of a book's files, as they are to be, need their part number written: none where
+    /// the names and the numbers are in this order already, and otherwise those that do not
+    /// have the number of their place.
+    /// - Throws: When a file could not be read now.
+    func partsToNumber(in rows: [BookFile]) throws -> Set<Int> {
+        guard let layout = partsLayout(of: rows) else { return [] }
+        let order = rows.filter { $0.role == .audio }.compactMap(\.id)
+        let numbers = Set(partNumbersRead.keys) == Set(order) ? partNumbersRead : try partNumbers(of: layout)
+        guard !Self.isInOrder(order, layout, numbers) else { return [] }
+        let parts = Self.partPositions(for: rows.map(\.role))
+        return Set(rows.indices.filter { index in
+            guard let part = parts[index], let number = rows[index].id.flatMap({ numbers[$0] }) else { return false }
+            return number.track != part.index || number.total != part.count
+        })
+    }
+
+    /// The numbers in the tags of a book's parts.
+    /// - Throws: When a file could not be read now, which is not the same as having none.
+    private func partNumbers(of layout: PartsLayout) throws -> PartNumbers {
+        var numbers: PartNumbers = [:]
+        for (file, url) in zip(layout.files, layout.urls) {
+            guard let id = file.id else { continue }
+            let number = readTrackNumber(url)
+            if number.track == nil {
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                _ = try handle.read(upToCount: 1)
+            }
+            numbers[id] = number
+        }
+        return numbers
+    }
+
+    /// The disc and the track of each part that has a track number, by its row.
+    private static func partPlaces(in layout: PartsLayout, _ numbers: PartNumbers) -> [Int64: [Int]] {
+        var places: [Int64: [Int]] = [:]
+        for (file, path) in zip(layout.files, layout.paths) {
+            guard let id = file.id, let number = numbers[id], let track = number.track else { continue }
+            let folder = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+            places[id] = [number.disc ?? discNumber(ofFolder: folder) ?? 0, track]
+        }
+        return places
+    }
+
+    /// The disc a folder's name gives ("CD1", "Disc 2"), read as the check of the parts reads it.
+    private static func discNumber(ofFolder name: String) -> Int? {
+        name.range(of: #"^(cd|disc|disk|part)[ _-]*\d+\b"#, options: [.regularExpression, .caseInsensitive])
+            .flatMap { Int(name[$0].drop { !$0.isNumber }.prefix(9)) }
+    }
+
+    private static func trackOrder(of layout: PartsLayout, _ numbers: PartNumbers) -> [Int64]? {
+        let places = partPlaces(in: layout, numbers)
+        guard places.count == layout.files.count, Set(places.values).count == places.count else { return nil }
+        return places.sorted { $0.value.lexicographicallyPrecedes($1.value) }.map(\.key)
+    }
+
+    /// Whether a book's parts are in this order by everything a player goes by: their names,
+    /// sorted with numbers as numbers and plainly, and the track numbers there are.
+    private static func isInOrder(_ order: [Int64], _ layout: PartsLayout, _ numbers: PartNumbers) -> Bool {
+        guard layout.files.compactMap(\.id) == order else { return false }
+        let names = layout.paths.map { $0 as NSString }
+        for (a, b) in zip(names, names.dropFirst()) where a.deletingLastPathComponent == b.deletingLastPathComponent {
+            let plain = a.lastPathComponent.compare(
+                b.lastPathComponent, options: [.caseInsensitive, .widthInsensitive, .forcedOrdering], locale: .current)
+            if plain == .orderedDescending { return false }
+        }
+        let places = partPlaces(in: layout, numbers)
+        let known = order.compactMap { places[$0] }
+        return zip(known, known.dropFirst()).allSatisfy { $0.lexicographicallyPrecedes($1) }
     }
 
     // MARK: Errors

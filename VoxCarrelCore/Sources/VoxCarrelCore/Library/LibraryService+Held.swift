@@ -68,6 +68,11 @@ extension LibraryService {
                 outcomes.append(.failed(bookId: edit.bookId, reason: "That book is no longer in the library"))
                 continue
             }
+            // An order is in the files' names and numbers, and the catalogue cannot hold it alone.
+            guard edit.audioOrder == nil else {
+                outcomes.append(.failed(bookId: edit.bookId, reason: Self.describe(LibraryError.booksNotReachable)))
+                continue
+            }
             var metadata = edit.metadata
             metadata.durationSeconds = book.durationSeconds
             metadata.pageCount = book.pageCount

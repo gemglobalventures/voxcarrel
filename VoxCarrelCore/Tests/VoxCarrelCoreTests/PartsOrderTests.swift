@@ -1,0 +1,339 @@
+import BookMend
+import CTagBridge
+import Foundation
+import Testing
+@testable import VoxCarrelCore
+import VoxCarrelFixtures
+
+/// A file manager one of whose next moves fails.
+private final class OneMoveFails: FileManager, @unchecked Sendable {
+    /// Which move from now, the next being 1; nil once it has failed.
+    var movesUntilOneFails: Int?
+
+    override func moveItem(at srcURL: URL, to dstURL: URL) throws {
+        if let left = movesUntilOneFails {
+            movesUntilOneFails = left > 1 ? left - 1 : nil
+            if left == 1 { throw CocoaError(.fileWriteUnknown) }
+        }
+        try super.moveItem(at: srcURL, to: dstURL)
+    }
+}
+
+/// Putting the audio parts of a book in order, and taking that back.
+@Suite struct PartsOrderTests {
+    typealias F = LibraryFixture
+    typealias M = MediaFixtures
+
+    let made = AudioFileCheckBookMendTests()
+
+    /// A book of M4A parts of different lengths in the library, filed as the library files
+    /// them, with these track numbers then put in by another program.
+    func filed(_ f: F, _ title: String = "Parts", tracks: [String]) throws -> Int64 {
+        let parts = try tracks.indices.map {
+            try f.makeM4B("\(title)/\($0 + 1).m4a", tags: F.meta("x", "y"), seconds: 1 + Double($0) / 2)
+        }
+        let id = try f.importNew(parts, F.meta(title, "An Author"))
+        for (index, file) in try f.store.files(bookId: id).enumerated() {
+            try made.setTrack(tracks[index], in: f.store.url(for: file))
+        }
+        return id
+    }
+
+    func rows(_ f: F, _ id: Int64) throws -> [BookFile] { try f.store.files(bookId: id) }
+    func ids(_ f: F, _ id: Int64) throws -> [Int64] { try rows(f, id).compactMap(\.id) }
+    func names(_ f: F, _ id: Int64) throws -> [String] { try rows(f, id).map { f.store.url(for: $0).lastPathComponent } }
+    func tracks(_ f: F, _ id: Int64) throws -> [String?] { try rows(f, id).map { try f.track(f.store.url(for: $0)) } }
+    /// The sound of each part where the catalogue says it is: which part it really is.
+    func sounds(_ f: F, _ id: Int64) throws -> [String?] { try rows(f, id).map { ContentPrint.of(f.store.url(for: $0)) } }
+    func faults(_ f: F, _ id: Int64) throws -> [FileFault] { try f.service.fileFindings(ofBook: id).flatMap(\.findings).map(\.fault) }
+    func stamps(_ f: F, _ id: Int64) throws -> [QuickFileStamp?] { try rows(f, id).map { QuickFileStamp(of: f.store.url(for: $0)) } }
+
+    func reason(_ outcomes: [SaveOutcome]) -> String? {
+        if case .failed(_, let reason)? = outcomes.first { return reason }
+        return nil
+    }
+
+    func isSaved(_ outcomes: [SaveOutcome]) -> Bool {
+        if case .saved(_, _, _, let problems)? = outcomes.first { return problems.isEmpty && outcomes.count == 1 }
+        return false
+    }
+
+    // MARK: By track number
+
+    @Test func AM31_partsAreRenumberedByTrackNumberAndUndoPutsThemBack() throws {
+        let f = try F()
+        let id = try filed(f, tracks: ["3", "1", "2"])
+        let (before, was, tree, numbers) = (try ids(f, id), try sounds(f, id), f.libraryTree(), try tracks(f, id))
+        #expect(Set(was).count == 3 && !was.contains(nil))
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.partsOrder])
+        let order = try f.service.partsOrder(ofBook: id)
+        #expect(order.byTracks == [before[1], before[2], before[0]] && order.byNames == before)
+
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
+        #expect(try names(f, id) == ["01 - Parts.m4a", "02 - Parts.m4a", "03 - Parts.m4a"])
+        #expect(try sounds(f, id) == [was[1], was[2], was[0]])
+        #expect(try rows(f, id).map(\.contentPrint) == [was[1], was[2], was[0]])
+        #expect(try tracks(f, id) == ["1/3", "2/3", "3/3"])
+        #expect(f.libraryTree() == tree)
+        #expect(try f.service.undoLabel() == "Put the parts of Parts in order")
+        #expect(try faults(f, id) == [] && rows(f, id).allSatisfy { $0.checked?.partsKey == nil })
+        #expect(try f.service.checkFiles().booksWithFaults == [])
+
+        try f.service.undoLast()
+        #expect(try ids(f, id) == before && sounds(f, id) == was && f.libraryTree() == tree)
+        #expect(try tracks(f, id) == numbers)
+        #expect(try f.service.checkFiles().booksWithFaults == [id])
+        #expect(try faults(f, id) == [.partsOrder])
+    }
+
+    @Test func AM31b_aSwapCutShortAnywhereLeavesEveryFileWithItsName() throws {
+        let files = OneMoveFails()
+        let f = try F(organiser: Organiser(fileManager: files))
+        let id = try filed(f, tracks: ["2", "1"])
+        let (before, was, tree, numbers) = (try ids(f, id), try sounds(f, id), f.libraryTree(), try tracks(f, id))
+        func isAsItWas() throws -> Bool {
+            try ids(f, id) == before && sounds(f, id) == was && f.libraryTree() == tree && tracks(f, id) == numbers
+                && names(f, id) == ["01 - Parts.m4a", "02 - Parts.m4a"]
+        }
+        // Each of the two names is the other's, so both are set aside first: four moves.
+        for move in 1...4 {
+            files.movesUntilOneFails = move
+            #expect(reason(try f.service.putPartsInOrder(bookId: id, order: .tracks)) != nil)
+            #expect(try files.movesUntilOneFails == nil && isAsItWas(), "move \(move)")
+        }
+        // Every file has moved and been written, and the catalogue cannot be.
+        f.service.beforeCommit = { throw Boom() }
+        #expect(throws: Boom.self) { try f.service.putPartsInOrder(bookId: id, order: .tracks) }
+        f.service.beforeCommit = nil
+        #expect(try isAsItWas())
+
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
+        #expect(try sounds(f, id) == [was[1], was[0]] && tracks(f, id) == ["1/2", "2/2"])
+        // So does the undo: all of it or nothing, and it can be asked for again.
+        let mended = try stamps(f, id)
+        for move in 1...4 {
+            files.movesUntilOneFails = move
+            #expect(throws: LibraryError.self) { try f.service.undoLast() }
+            #expect(try sounds(f, id) == [was[1], was[0]] && stamps(f, id) == mended && f.libraryTree() == tree, "move \(move)")
+        }
+        // With the files back and the catalogue not, the next attempt must not swap them again,
+        // be it after the app was opened anew.
+        f.service.beforeCommit = { throw Boom() }
+        #expect(throws: Boom.self) { try f.service.undoLast() }
+        #expect(try sounds(f, id) == was)
+        try LibraryService(store: f.store, metadataIO: FileMetadataIO(), organiser: Organiser()).undoLast()
+        #expect(try isAsItWas())
+        #expect(f.hiddenTree().filter { $0.contains("moved-back") } == [])
+    }
+
+    @Test func AM31c_eachNumberIsReadOnceAndOnlyWhatIsWrongIsWritten() throws {
+        let f = try F()
+        let id = try filed(f, tracks: ["1/4", "3/4", "2/4", "4/4"])
+        _ = try filed(f, "Another", tracks: ["2", "1"])
+        let before = try stamps(f, id)
+        var read: [String] = []
+        let real = f.service.readTrackNumber
+        f.service.readTrackNumber = { read.append($0.lastPathComponent); return real($0) }
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
+        #expect(read.sorted() == (1...4).map { "0\($0) - Parts.m4a" })
+        // The two in the middle only change places: their numbers were right for it.
+        #expect(try stamps(f, id) == [before[0], before[2], before[1], before[3]])
+        #expect(try tracks(f, id) == ["1/4", "2/4", "3/4", "4/4"])
+
+        // By name, the numbers of the two are what is wrong, and no file moves.
+        let files = try rows(f, id).map { f.store.url(for: $0) }
+        try made.setTrack("3/4", in: files[1])
+        try made.setTrack("2/4", in: files[2])
+        let (swapped, was) = (try stamps(f, id), try sounds(f, id))
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .names)))
+        let after = try stamps(f, id)
+        #expect(after[0] == swapped[0] && after[3] == swapped[3] && after[1] != swapped[1] && after[2] != swapped[2])
+        #expect(try tracks(f, id) == ["1/4", "2/4", "3/4", "4/4"] && sounds(f, id) == was)
+    }
+
+    @Test func AM31d_anOrderThatIsAlreadySoChangesNothing() throws {
+        let f = try F()
+        // One number is missing, which is no matter of their order; nor are names of another pattern.
+        for id in [try filed(f, tracks: ["1", "2", "4"]), try made.book(f, tracks: ["1", "2", "4"])] {
+            try f.service.checkFiles()
+            #expect(try faults(f, id) == [.partMissing])
+            let holder = try #require(try ids(f, id).first)
+            var checked = try #require(try rows(f, id).first?.checked)
+            checked.findings.append(FileFinding(.partsOrder))
+            try f.store.setChecked([holder: checked])
+            let (before, was, tree, label) = (try ids(f, id), try stamps(f, id), f.libraryTree(), try f.service.undoLabel())
+            for order in [PartOrder.tracks, .names] {
+                #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: order)))
+            }
+            #expect(try ids(f, id) == before && stamps(f, id) == was && f.libraryTree() == tree)
+            #expect(try f.service.undoLabel() == label)
+            // What was said of the order goes all the same, to be looked at again.
+            #expect(try faults(f, id) == [.partMissing] && rows(f, id).first?.checked?.partsKey == nil)
+        }
+    }
+
+    @Test func AM31e_anOrderThatIsNotOfTheBooksPartsIsRefused() throws {
+        let f = try F()
+        let audio = try (1...2).map { try f.makeM4B("in/\($0).m4a", tags: F.meta("x", "y"), seconds: Double($0)) }
+        let id = try f.importNew(audio + [try f.makeEPUB("in/b.epub")], F.meta("Parts", "An Author"))
+        let other = try filed(f, "Another", tracks: ["1", "2"])
+        let (all, strange) = (try rows(f, id), try ids(f, other))
+        let parts = all.filter { $0.role == .audio }.compactMap(\.id)
+        let ebook = try #require(all.first { $0.role == .ebook }?.id)
+        let (was, label) = (try stamps(f, id), try f.service.undoLabel())
+        func save(_ order: [Int64]) throws -> [SaveOutcome] {
+            var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+            edit.metadata.title = "Not Saved"
+            edit.audioOrder = order
+            return try f.service.save([edit])
+        }
+        for order in [[], [parts[0]], [parts[0], parts[0]], parts + [parts[0]], [parts[0], strange[0]], [parts[1], ebook], parts + [ebook]] {
+            #expect(reason(try save(order)) == MendReason.partsChanged, "\(order)")
+        }
+        #expect(try rows(f, id) == all && stamps(f, id) == was && f.service.undoLabel() == label)
+
+        // With the rest of an edit: one save, and the ebook keeps its place.
+        #expect(isSaved(try save(parts.reversed())))
+        #expect(try names(f, id) == ["01 - Not Saved.m4a", "02 - Not Saved.m4a", "Not Saved.epub"])
+        #expect(try rows(f, id).prefix(2).map(\.contentPrint) == [all[1].contentPrint, all[0].contentPrint])
+        // The rows were written afresh: those numbers are no one's now.
+        #expect(reason(try save(parts)) == MendReason.partsChanged)
+    }
+
+    @Test func AM31f_whatIsKnownOfAFileGoesWithIt() throws {
+        let f = try F()
+        let id = try filed(f, tracks: ["4", "1", "2"])
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [.partMissing, .partsOrder])
+        try f.service.listenThrough(bookId: id)
+        let before = try rows(f, id)
+        for row in before { try f.store.changeChecked(ofFiles: [try #require(row.id)]) { _, checked in checked?.findings.append(FileFinding(.indexAtEnd)) } }
+
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
+        for row in try rows(f, id) { #expect(row.checked?.listen?.describes(fileAt: f.store.url(for: row)) == true) }
+        #expect(try faults(f, id).filter { $0 == .indexAtEnd }.count == 3)
+        // That a part is missing was found of the book: it is said until they are compared again,
+        // and no longer by the part that was the first.
+        #expect(try faults(f, id).contains(.partMissing) && !faults(f, id).contains(.partsOrder))
+        try f.service.checkFiles()
+        #expect(try faults(f, id) == [])
+
+        try f.service.undoLast()
+        for row in try rows(f, id) { #expect(row.checked?.listen?.describes(fileAt: f.store.url(for: row)) == true) }
+        #expect(try rows(f, id).map(\.contentPrint) == before.map(\.contentPrint))
+    }
+
+    @Test func AM31g_whatStandsBesideTheBookIsLeftAlone() throws {
+        let f = try F()
+        let id = try made.book(f, tracks: ["2", "1"])
+        let folder = f.lib("An Author/Parts")
+        let beside = ["Part 1.before-bookmend.m4a", "01 - Someone Else's.m4a", "note.txt"]
+        for name in beside { try Data(name.utf8).write(to: folder.appendingPathComponent(name)) }
+        // A name the parts need is taken by a file that is none of them.
+        let taken = folder.appendingPathComponent("02 - Parts.m4a")
+        try Data("taken".utf8).write(to: taken)
+        let (was, tree) = (try sounds(f, id), f.libraryTree())
+        #expect(reason(try f.service.putPartsInOrder(bookId: id, order: .tracks))?.contains("02 - Parts.m4a") == true)
+        #expect(try sounds(f, id) == was && f.libraryTree() == tree && read(taken) == "taken")
+
+        try FileManager.default.removeItem(at: taken)
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
+        #expect(try sounds(f, id) == [was[1], was[0]] && names(f, id) == ["01 - Parts.m4a", "02 - Parts.m4a"])
+        for name in beside { #expect(try read(folder.appendingPathComponent(name)) == name) }
+    }
+
+    @Test func AM31h_aDiscComesBeforeATrackAndAFolderCanNameIt() throws {
+        let f = try F()
+        let paths = ["B/CD 10/1.m4a", "B/CD 2/1.m4a", "B/CD 2/2.m4a", "B/Disc_1/5.m4a"]
+        for (index, path) in paths.enumerated() {
+            try made.makeM4A(f, path, track: ["1", "1", "2", "9"][index], seconds: 1 + Double(index) / 2)
+        }
+        let id = try made.shelve(f, "Discs", paths)
+        let now = try ids(f, id)
+        #expect(try f.service.partsOrder(ofBook: id).byTracks == [now[3], now[1], now[2], now[0]])
+        // What the tags say counts before the folder.
+        let changes = CTBChanges()
+        changes.setItems = ["disk": ["11"]]
+        try CTBTagFile.writeMP4(atPath: f.lib(paths[3]).path, changes: changes)
+        #expect(try f.service.partsOrder(ofBook: id).byTracks == [now[1], now[2], now[0], now[3]])
+    }
+
+    // MARK: By name
+
+    @Test func AM32_byNamesUsesNaturalOrder() throws {
+        let f = try F()
+        let folder = f.lib("An Author/Natural")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = ["10 - x.mp3", "1 - x.mp3", "2 - x.mp3"]
+        for (index, name) in files.enumerated() {
+            try M.makeSilentMP3(seconds: Double(index + 1)).write(to: folder.appendingPathComponent(name))
+        }
+        let id = try made.shelve(f, "Natural", files.map { "An Author/Natural/\($0)" })
+        let (now, was) = (try ids(f, id), try sounds(f, id))
+        #expect(try f.service.partsOrder(ofBook: id).byNames == [now[1], now[2], now[0]])
+        #expect(isSaved(try f.service.putPartsInOrder(bookId: id, order: .names)))
+        #expect(try names(f, id) == ["01 - Natural.mp3", "02 - Natural.mp3", "03 - Natural.mp3"])
+        #expect(try sounds(f, id) == [was[1], was[2], was[0]] && tracks(f, id) == ["1/3", "2/3", "3/3"])
+        try f.service.undoLast()
+        #expect(try names(f, id) == files && sounds(f, id) == was && tracks(f, id) == [nil, nil, nil])
+    }
+
+    // MARK: What is refused
+
+    @Test func AM33_aBookKeptOutsideIsRefused() throws {
+        let f = try F()
+        let parts = try f.makeMP3Parts(folder: "Outside", tags: F.meta("Outside", "An Author"))
+        let result = try f.service.importItems(
+            [ImportItem(candidate: f.candidate(parts, F.meta("Outside", "An Author")), cover: .keep)],
+            options: ImportOptions(leavesInPlace: true))
+        guard case .imported(let id, _)? = result.outcomes.first else { Issue.record("not imported"); return }
+        let (was, tree) = (try stamps(f, id), f.inboxTree())
+        let why = "This book is kept where its files are, so its parts are left as they are."
+        for order in [PartOrder.tracks, .names] {
+            #expect(reason(try f.service.putPartsInOrder(bookId: id, order: order)) == why)
+        }
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.audioOrder = try ids(f, id).reversed()
+        #expect(reason(try f.service.save([edit])) == why)
+        #expect(try stamps(f, id) == was && f.inboxTree() == tree)
+    }
+
+    @Test func AM55_aPartWithNoNumberLeavesOnlyTheOrderByName() throws {
+        let f = try F()
+        let paths = ["A/B/1.m4a", "A/B/2.m4a", "A/B/3.m4a"]
+        for (index, path) in paths.enumerated() { try made.makeM4A(f, path, track: ["3", nil, "1"][index]) }
+        let id = try made.shelve(f, "Some", paths)
+        let order = try f.service.partsOrder(ofBook: id)
+        #expect(order.byTracks == nil)
+        #expect(try order.byNames == ids(f, id))
+        let tree = f.libraryTree()
+        #expect(reason(try f.service.putPartsInOrder(bookId: id, order: .tracks)) == MendReason.noTrackOrder)
+        #expect(f.libraryTree() == tree)
+    }
+
+    /// Two parts with one number: which comes first would be a guess.
+    @Test func AM55b_numbersThatRepeatLeaveOnlyTheOrderByName() throws {
+        let f = try F()
+        let id = try made.book(f, tracks: ["1", "2", "1"])
+        #expect(try f.service.partsOrder(ofBook: id).byTracks == nil)
+    }
+
+    /// A file that cannot be read now is not one without a number.
+    @Test func AM55c_aFileOutOfReachIsSaidAndNothingIsChanged() throws {
+        let f = try F()
+        let id = try filed(f, tracks: ["2", "1"])
+        let gone = f.store.url(for: try rows(f, id)[1])
+        let aside = f.base.appendingPathComponent("aside.m4a")
+        try FileManager.default.moveItem(at: gone, to: aside)
+        let tree = f.libraryTree()
+        #expect(throws: CocoaError.self) { try f.service.partsOrder(ofBook: id) }
+        #expect(throws: CocoaError.self) { try f.service.putPartsInOrder(bookId: id, order: .names) }
+        #expect(f.libraryTree() == tree)
+
+        // Nor can an order be held for a drive that is away.
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.audioOrder = try ids(f, id).reversed()
+        #expect(reason(try f.service.saveHeld([edit])) == LibraryService.describe(LibraryError.booksNotReachable))
+    }
+}

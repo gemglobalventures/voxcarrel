@@ -72,6 +72,13 @@ public final class LibraryService {
     /// How BookMend is asked to mend one file. A test seam.
     var audioMender: AudioMender = LibraryService.mendWithBookMend
 
+    /// How a file's track and disc numbers are read. A test seam.
+    var readTrackNumber: TrackNumberReader = LibraryService.trackNumberWithBookMend
+
+    /// The numbers of the parts that `putPartsInOrder` is saving the order of, by file: read
+    /// for choosing the order, and not read again by the save.
+    var partNumbersRead: PartNumbers = [:]
+
     /// The books the journal holds a mend of, for the operation with this token: `booksWithMends`.
     var mendedBooks: (token: String, books: Set<Int64>?)?
 
@@ -810,6 +817,21 @@ public final class LibraryService {
         return false
     }
 
+    /// Does one step of an undo, unless an earlier attempt at the undo did it. What says so is a
+    /// file in the operation's undo folder: there before the step, so that nothing is done where
+    /// it cannot be kept, and given its name once the step is done.
+    private func once(_ name: String, token: String, _ step: () throws -> Void) throws {
+        let fm = FileManager.default
+        let folder = undoFolder(token)
+        let done = folder.appendingPathComponent(name)
+        guard !fm.fileExists(atPath: done.path) else { return }
+        let begun = folder.appendingPathComponent(name + ".begun")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: begun)
+        try step()
+        _ = rename(begun.path, done.path)
+    }
+
     /// Reverses one set of transfers and then puts the earlier tags back into the files,
     /// each where it then is.
     ///
@@ -818,11 +840,15 @@ public final class LibraryService {
     /// is best effort: a failure there is ignored. A file the operation kept whole is put
     /// back whole (`restoreFile`). A copy that is deleted is skipped; a
     /// copy that takes the place of an original that has gone gets the original's tags back.
-    /// Safe to repeat.
+    /// Safe to repeat. Where files took each other's names that cannot be seen from what is at
+    /// each name, so with `notingMoves` it is noted in the operation's undo folder.
+    /// - Parameter notingMoves: For an undo, which can be asked for again after it was cut short.
     /// - Returns: The size and date of each file put back, just before and just after, by
     ///   the path it is at then. A file that could not be put back is not among them.
     @discardableResult
-    func undoFiles(_ records: [MoveRecord], states: [FileState], token: String) throws -> [String: FileRewrite] {
+    func undoFiles(
+        _ records: [MoveRecord], states: [FileState], token: String, notingMoves: Bool = false
+    ) throws -> [String: FileRewrite] {
         let fm = FileManager.default
         // Where a file at a record's destination is once the record is undone.
         var movedBack: [String: String] = [:]
@@ -844,9 +870,18 @@ public final class LibraryService {
                 found[state.pathAfter] = FileStamp(fileAt: URL(fileURLWithPath: place(state.pathAfter)))
             }
         }
-        let before = stamps { $0 }
-        try organiser.undo(records, pruneRoot: layout.root)
-        let after = stamps { movedBack[$0] ?? $0 }
+        var before: [String: FileStamp] = [:], after: [String: FileStamp] = [:]
+        func moveBack() throws {
+            before = stamps { $0 }
+            try organiser.undo(records, pruneRoot: layout.root)
+            after = stamps { movedBack[$0] ?? $0 }
+        }
+        let left = Set(records.map(\.from))
+        if notingMoves, !token.isEmpty, records.contains(where: { left.contains($0.to) }) {
+            try once("moved-back", token: token, moveBack)
+        } else {
+            try moveBack()
+        }
         var rewritten: [String: FileRewrite] = [:]
         for state in states where !deleted.contains(state.pathAfter) {
             let path = movedBack[state.pathAfter] ?? state.pathAfter

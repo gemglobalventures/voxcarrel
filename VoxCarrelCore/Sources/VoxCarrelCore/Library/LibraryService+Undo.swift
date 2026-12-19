@@ -339,7 +339,8 @@ extension LibraryService {
         let rewritten: [String: FileRewrite]
         do {
             rewritten = try undoFiles(
-                batch.moves, states: snapshot?.books.flatMap(\.fileStates) ?? [], token: snapshot?.token ?? "")
+                batch.moves, states: snapshot?.books.flatMap(\.fileStates) ?? [], token: snapshot?.token ?? "",
+                notingMoves: true)
         } catch {
             throw LibraryError.undoBlocked(Self.describe(error))
         }

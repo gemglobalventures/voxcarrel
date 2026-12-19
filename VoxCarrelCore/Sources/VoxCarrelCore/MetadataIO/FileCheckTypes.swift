@@ -368,4 +368,12 @@ public struct FileChecked: Codable, Equatable, Sendable {
         findings += found
         partsKey = key
     }
+
+    /// Whether anything that comparing the book's files found, or what they were then, is kept here.
+    var holdsParts: Bool { partsKey != nil || findings.contains { $0.fault.isFoundAcrossParts } }
+
+    /// Drops one thing that comparing the book's files found, and has them compared again.
+    mutating func forgetParts(dropping fault: FileFault) {
+        setParts(findings.filter { $0.fault.isFoundAcrossParts && $0.fault != fault }, key: nil)
+    }
 }
