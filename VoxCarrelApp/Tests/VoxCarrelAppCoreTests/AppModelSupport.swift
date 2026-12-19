@@ -320,6 +320,7 @@ final class Harness {
             metronTokens: metronTokens, ownerCheck: ownerCheck, ebookConverter: converter, kindleSender: kindleSender)
         model.lookupLanguage = "en"
         sendTemp = try makeTempDir()
+        model.lookAgainAfter = .zero
         model.network = network
         model.sendTempRoot = sendTemp
         // The demo's pack of real books is never fetched: a test that wants one hands it over.

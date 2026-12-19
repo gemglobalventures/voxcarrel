@@ -448,6 +448,9 @@ public final class AppModel {
         status = location.status()
         guard case .available(let folder) = status else { return }
 
+        nextOutsideLook = nil
+        outsideLookWanted = false
+        outsidePlacesSeen = nil
         busyLabel = "Opening library…"
         // Ended once, by hand: by the time the check below is over, the owner may have
         // begun something of their own, and that is not this method's to end.
@@ -457,8 +460,9 @@ public final class AppModel {
             // Opening reads the disk and may create or migrate the catalogue: not on the main thread.
             let trashItem = trashItem
             let lookup = makeLookupService(lookupConfiguration)
+            let askFile = askFile
             worker = try await Task.detached {
-                try LibraryWorker(libraryRoot: folder, trashItem: trashItem, lookup: lookup)
+                try LibraryWorker(libraryRoot: folder, trashItem: trashItem, lookup: lookup, askFile: askFile)
             }.value
             await worker?.setSearchesHighlights(storedSearchFindsHighlights)
         } catch {
@@ -874,6 +878,87 @@ public final class AppModel {
     func outsidePlacesChanged() async {
         await reloadRows()
         await refreshInspector()
+        lookAtFilesBehind(outsideNow: true)
+    }
+
+    /// Asks the disk about the library's files behind everything else, and shows what it
+    /// says: the size of the library, and which books kept outside it cannot be reached.
+    ///
+    /// Not while the library waits: 850 files on a network drive held the first list back
+    /// for eight seconds. A file is asked its size once. Those outside the library are
+    /// looked for again after a change, but not within `outsideLookSpacing` of the last
+    /// time, unless `outsideNow`: their place has gone or come back.
+    func lookAtFilesBehind(outsideNow: Bool = false) {
+        guard let worker else { return }
+        if outsideNow { outsideLookWanted = true }
+        // One at a time: what is asked for meanwhile is done when this one is over. Of one
+        // library: a drive that never answers does not keep the next one waiting.
+        guard lookingWorker !== worker else { return looksAtFilesAgain = true }
+        lookingWorker = worker
+        spawn { [self] in
+            repeat {
+                looksAtFilesAgain = false
+                await lookAtFiles(with: worker)
+            } while lookingWorker === worker && self.worker === worker && looksAtFilesAgain
+            if lookingWorker === worker { lookingWorker = nil }
+        }
+    }
+
+    private func lookAtFiles(with worker: LibraryWorker) async {
+        let began = Date()
+        let outsideAgain = outsideLookWanted || (nextOutsideLook.map { began >= $0 } ?? true)
+        // What the places are like as the files are looked for: `watchOutsidePlaces` has
+        // them looked for again when that changes.
+        if outsideAgain {
+            // Let go of as the look begins: a place that goes during it is looked for again.
+            outsideLookWanted = false
+            let places = try? await worker.outsidePlacesReached()
+            guard self.worker === worker else { return }
+            outsidePlacesSeen = places
+        }
+        guard let files = try? await worker.filesToLookAt(outsideAgain: outsideAgain), !files.isEmpty,
+              let looks = await answers(about: files, with: worker) else { return }
+        await show(looks, with: worker)
+        // A drive slow to wake says nothing at first: those files are asked about once more.
+        let silent = Set(looks.filter { $0.size == nil }.map(\.id))
+        if !silent.isEmpty {
+            try? await Task.sleep(for: lookAgainAfter)
+            if let again = await answers(about: files.filter { silent.contains($0.id) }, with: worker) {
+                await show(again, with: worker)
+            }
+        }
+        // A look that took long is not soon repeated: never more than a tenth of the time.
+        if outsideAgain, self.worker === worker {
+            let took = Date().timeIntervalSince(began)
+            nextOutsideLook = Date().addingTimeInterval(outsideLookSpacing == 0 ? 0 : max(outsideLookSpacing, took * 9))
+        }
+    }
+
+    /// What the disk says of these files; nil when another library was opened meanwhile.
+    private func answers(
+        about files: [LibraryWorker.FileToLookAt], with worker: LibraryWorker
+    ) async -> [LibraryWorker.FileLook]? {
+        var looks: [LibraryWorker.FileLook] = []
+        // A few at a time, so that it stops soon after another library is opened.
+        for start in stride(from: 0, to: files.count, by: 50) {
+            guard self.worker === worker else { return nil }
+            let some = files[start..<min(start + 50, files.count)]
+            looks += await Task.detached(priority: .utility) {
+                some.map { LibraryWorker.FileLook(id: $0.id, path: $0.path, size: worker.askFile($0.url)) }
+            }.value
+        }
+        return looks
+    }
+
+    private func show(_ looks: [LibraryWorker.FileLook], with worker: LibraryWorker) async {
+        guard let found = try? await worker.note(looks), self.worker === worker else { return }
+        if sidebar.diskBytes != found.bytes { sidebar.diskBytes = found.bytes }
+        let marked = rows.map { row in
+            var row = row
+            row.isOutOfReach = row.book.keptOutside && found.outOfReach.contains(row.id)
+            return row
+        }
+        if marked != rows { rows = marked }
     }
 
     /// Reads everything again after the library may have changed: sidebar, undo label,
@@ -952,6 +1037,7 @@ public final class AppModel {
         await checkBadges()
         // Books that have just come in are counted too, once the library has been checked.
         if libraryWasChecked { countWordsBehind() }
+        lookAtFilesBehind()
     }
 
     // MARK: Convert to EPUB
@@ -2016,6 +2102,22 @@ public final class AppModel {
 
     // MARK: Test seams
 
+    /// The library `lookAtFilesBehind` is at work on; and whether it is to look once more.
+    @ObservationIgnored private var lookingWorker: LibraryWorker?
+    @ObservationIgnored private var looksAtFilesAgain = false
+    /// From when a change to the library has the files outside it looked for again.
+    @ObservationIgnored private var nextOutsideLook: Date?
+    /// A place outside the library has gone or come back, and its files are to be looked
+    /// for whenever that was last done.
+    @ObservationIgnored private var outsideLookWanted = false
+    /// Whether each place outside the library could be reached when they were last looked for.
+    @ObservationIgnored var outsidePlacesSeen: [String: Bool]?
+    /// How long after a look that is, at the least.
+    @ObservationIgnored var outsideLookSpacing: TimeInterval = 60
+    /// How long a file that could not be reached is left before it is asked about once more.
+    @ObservationIgnored var lookAgainAfter: Duration = .seconds(3)
+    /// How the disk is asked about one file of the library (`LibraryWorker.askFile`).
+    @ObservationIgnored var askFile: @Sendable (URL) -> Int64? = LibraryWorker.sizeOnDisk
     /// Awaited by every operation just after `busyLabel` is set.
     @ObservationIgnored var beforeOperation: (@Sendable () async -> Void)?
     /// Awaited by a reload of the rows when the library has answered, before the answer

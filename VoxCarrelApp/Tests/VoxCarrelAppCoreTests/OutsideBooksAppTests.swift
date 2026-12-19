@@ -36,6 +36,7 @@ import VoxCarrelFixtures
         #expect(row.outsideText == "Kept outside the library, where its files are" && !row.isOutOfReach)
 
         // Its drive goes: the row says so, and the book is not flagged for it.
+        h.model.outsideLookSpacing = 0
         let parked = inbox.appendingPathComponent("away.epub")
         try FileManager.default.moveItem(at: file, to: parked)
         await h.model.reloadAll()

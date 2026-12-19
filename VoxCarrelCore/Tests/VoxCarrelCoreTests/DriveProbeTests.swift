@@ -84,6 +84,33 @@ import Testing
         #expect(gate.asked == 2)
     }
 
+    /// The launch check and the look at the files' sizes ask at the same time. One that
+    /// finds the other's question out waits for that answer: to be told at once that the
+    /// drive is away would mark every book on it, though it answers in a moment.
+    @Test func DP8_whoAsksWhileAQuestionIsOutWaitsForItsAnswer() async {
+        let gate = Gate()
+        gate.held = true
+        // Far longer than a busy Mac holds up a test: what is measured is who waits, not how long.
+        let probe = DriveProbe(limit: 600, ask: { _ in gate.ask() })
+        let said = Said()
+        for name in ["a", "b", "c", "d"] {
+            Thread.detachNewThread { said.add(probe.answers(path: "/Volumes/Shelf/\(name).m4b")) }
+        }
+        while gate.asked == 0 { try? await Task.sleep(nanoseconds: 5_000_000) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        gate.letGo()
+        while said.all.count < 4 { try? await Task.sleep(nanoseconds: 5_000_000) }
+        #expect(said.all == [true, true, true, true])
+        #expect(gate.asked == 1)
+    }
+
+    private final class Said: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [Bool] = []
+        var all: [Bool] { lock.withLock { list } }
+        func add(_ answer: Bool) { lock.withLock { list.append(answer) } }
+    }
+
     private final class Clock: @unchecked Sendable {
         private let lock = NSLock()
         private var value = Date(timeIntervalSince1970: 1_000_000)
