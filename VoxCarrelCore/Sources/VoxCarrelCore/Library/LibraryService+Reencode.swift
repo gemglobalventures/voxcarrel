@@ -4,12 +4,12 @@ import Foundation
 /// What re-encoding the files of a book that differ in format came to. Each file is named
 /// by its row as it is afterwards.
 public struct ReencodeReport: Sendable {
-    /// The files that were re-encoded.
+    /// The files that were re-encoded, and recorded as such.
     public var reencoded: [Int64] = []
     /// The files that differ and were not, each with why.
     public var refused: [(Int64, String)] = []
-    /// The files as they were before, where they are still beside the new ones: the Trash
-    /// would not take one, or the new file was not at its name.
+    /// The files as they were before that are still in the library folder: the Trash would
+    /// not take one, the new file was not at its name, or one could not be put back.
     public var keptAt: [URL] = []
 
     public init() {}
@@ -28,13 +28,28 @@ private struct ReencodedFile {
     /// The print of the file as it was.
     let printBefore: String?
 
+    /// Reads the sound of the new file, and of the file as it was.
     init(row: BookFile, url: URL, kept: URL) {
+        self.init(row: row, url: url, kept: kept, printBefore: (try? ContentPrint.ofAudio(kept)) ?? nil)
+    }
+
+    /// The same where the print of the file as it was is known.
+    init(row: BookFile, url: URL, kept: URL, printBefore: String?) {
         self.row = row
         self.url = url
         self.kept = kept
+        self.printBefore = printBefore
         stamp = QuickFileStamp(of: url)
         print = (try? ContentPrint.ofAudio(url)) ?? nil
-        printBefore = (try? ContentPrint.ofAudio(kept)) ?? nil
+    }
+
+    /// The same once the new file was moved to `url`. Nil when what is there is not a new
+    /// file: the library knows its sound as `known`.
+    func moved(to url: URL, known: [String]) -> ReencodedFile? {
+        guard !LibraryService.isFile(at: self.url) else { return nil }
+        let file = ReencodedFile(row: row, url: url, kept: kept, printBefore: printBefore)
+        guard let print = file.print, print != printBefore, !known.contains(print) else { return nil }
+        return file
     }
 
     /// Whether the new file is at its name, as it was made.
@@ -58,13 +73,20 @@ extension LibraryService {
     /// app stops dead in between, both files are there: the next launch check records the new
     /// one (`recordInterruptedReencodes`) and tells of the other.
     ///
+    /// An encode takes minutes, and another program, or another copy of VoxCarrel, can change
+    /// the book meanwhile. A file that was changed since the encode began was made from what it
+    /// held then: it is put back and refused. One that was moved is recorded where it is now.
+    ///
     /// Not undoable through VoxCarrel. If the journal holds an operation that involved this
     /// book, that one and those before it can no longer be undone and are forgotten. The way
     /// back is by hand: the file from the Trash is put in the new one's place, and Check Files
     /// knows it again by its print.
     ///
-    /// Blocks for the whole encode, and cannot be stopped: to be called from a plain thread,
-    /// never from an actor or a task.
+    /// Blocks for the whole encode, and cannot be stopped. Two rules hold for the caller. It
+    /// must never run on a thread of Swift's concurrency pool, as the encode waits there for
+    /// work that needs one: enough of them at once would wait for each other for ever. And
+    /// nothing else may use this service meanwhile, as at any other time. `LibraryWorker`
+    /// keeps both: it runs on a queue of its own, and does one thing at a time.
     public func reencodeMixed(bookId: Int64) throws -> ReencodeReport {
         try refuseWhileLayoutChangeIsInterrupted()
         var report = ReencodeReport()
@@ -73,32 +95,69 @@ extension LibraryService {
             report.refused = refused
             return report
         }
+        let stamps = layout.urls.map { QuickFileStamp(of: $0) }
         let outcome = try reencode(layout, dryRun: false)
-        report.refused = outcome.refused.compactMap { index, why in layout.files[index].id.map { ($0, why) } }
-        guard !outcome.made.isEmpty else { return report }
+        try afterReencode?()
+        var notDone = outcome.refused.map { (index: $0.index, row: layout.files[$0.index], why: $0.reason) }
 
-        let made = outcome.made.map { index, kept in
-            ReencodedFile(
+        // BookMend read each file when its turn came and replaced it minutes later, without
+        // another look. What it replaced is judged by its size and date, which its second name
+        // kept; one that is gone can be neither judged nor put back.
+        var made: [ReencodedFile] = [], left: [ReencodedFile] = []
+        for (index, kept) in outcome.made {
+            let file = ReencodedFile(
                 row: layout.files[index], url: layout.urls[index], kept: kept ?? Reencode.keptURL(for: layout.urls[index]))
+            if let now = QuickFileStamp(of: file.kept),
+               stamps[index].map({ now.isSame(size: $0.size, modified: $0.modified) }) != true {
+                notDone.removeAll { $0.index == index }
+                notDone.append((index, file.row, MendReason.keepsChanging))
+                do { try putBack(file, ofBook: bookId) } catch { left.append(file) }
+            } else {
+                made.append(file)
+            }
         }
-        let recorded: Set<String>
-        do { recorded = try record(made, ofBook: bookId) } catch { try putBack(made, after: error) }
+
+        let recorded: [ReencodedFile], unknown: [ReencodedFile]
+        do {
+            (recorded, unknown) = try record(made, ofBook: bookId)
+        } catch {
+            try putBack(made, ofBook: bookId, left: left, after: error)
+        }
 
         // The new files are the book's now, and nothing from here on fails the call.
-        for file in made {
-            guard recorded.contains(file.row.path), file.print != nil, file.isInPlace else {
-                report.keptAt.append(file.kept)
+        for file in recorded {
+            guard file.print != nil, file.isInPlace else {
+                left.append(file)
                 continue
             }
-            do { try trashItem(file.kept) } catch { report.keptAt.append(file.kept) }
+            do {
+                try trashItem(file.kept)
+                // A book that was moved meanwhile left its folder for this file's sake.
+                if !layout.urls.contains(file.url) {
+                    removeEmptyFolders(from: file.kept.deletingLastPathComponent())
+                }
+            } catch { left.append(file) }
         }
+        left += unknown
+        report.keptAt = left.map(\.kept).filter { Self.isFile(at: $0) }
         // The commit wrote the book's rows afresh, under new ids.
-        let now = Dictionary(
-            ((try? store.files(bookId: bookId)) ?? []).map { ($0.path, $0.id) }, uniquingKeysWith: { first, _ in first })
-        func current(_ file: BookFile) -> Int64? { (now[file.path] ?? nil) ?? file.id }
-        report.reencoded = made.compactMap { current($0.row) }
-        report.refused = outcome.refused.compactMap { index, why in current(layout.files[index]).map { ($0, why) } }
+        let now = (try? store.files(bookId: bookId)) ?? []
+        report.reencoded = recorded.compactMap { file in now.first { store.url(for: $0) == file.url }?.id }
+        notDone += unknown.map { (-1, $0.row, MendReason.keepsChanging) }
+        report.refused = notDone.compactMap { _, row, why in Self.place(of: row, in: now).flatMap { now[$0].id }.map { ($0, why) } }
         return report
+    }
+
+    /// Where a file of a book is among its rows as they are now: at its path, or, when the
+    /// book was moved, where its sound is. Nil when it is not the book's any longer.
+    private static func place(of row: BookFile, in rows: [BookFile]) -> Int? {
+        let print = row.contentPrint ?? ""
+        func isSame(_ other: BookFile) -> Bool { other.allPrints.contains(print) }
+        if let index = rows.firstIndex(where: { $0.path == row.path }), print.isEmpty || isSame(rows[index]) { return index }
+        guard !print.isEmpty else { return nil }
+        // Two parts can hold the same sound.
+        let found = rows.indices.filter { rows[$0].role == .audio && isSame(rows[$0]) }
+        return found.first { rows[$0].position == row.position } ?? (found.count == 1 ? found[0] : nil)
     }
 
     /// What `reencodeMixed` would do, with nothing changed: the files it would re-encode, and
@@ -176,17 +235,29 @@ extension LibraryService {
     /// is another, and what was known of its sound is of the file it was. The book is read
     /// afresh, as an encode takes minutes.
     ///
-    /// - Returns: The paths of those recorded. One that is no longer the book's is not.
-    private func record(_ made: [ReencodedFile], ofBook bookId: Int64) throws -> Set<String> {
+    /// - Returns: Those recorded, each where it is now, and those that could not be told among
+    ///   the files of the book.
+    private func record(
+        _ made: [ReencodedFile], ofBook bookId: Int64
+    ) throws -> (recorded: [ReencodedFile], unknown: [ReencodedFile]) {
         guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
         var rows = try store.files(bookId: bookId)
-        var recorded = Set<String>()
+        var recorded: [ReencodedFile] = [], unknown: [ReencodedFile] = []
         for file in made {
-            guard let index = rows.firstIndex(where: { $0.path == file.row.path }) else { continue }
-            rows[index].noteReencoded(from: file.printBefore, to: file.print)
-            recorded.insert(file.row.path)
+            let index = Self.place(of: file.row, in: rows)
+            let found = index.flatMap { index in
+                // One that is not there may be on its way elsewhere.
+                rows[index].path == file.row.path
+                    ? (file.isInPlace ? file : nil) : file.moved(to: store.url(for: rows[index]), known: rows[index].allPrints)
+            }
+            guard let index, let found else {
+                unknown.append(file)
+                continue
+            }
+            rows[index].noteReencoded(from: found.printBefore, to: found.print)
+            recorded.append(found)
         }
-        guard !recorded.isEmpty else { return [] }
+        guard !recorded.isEmpty else { return ([], unknown) }
         // The formats are not what they were when the files were compared: nothing is said
         // of them until the next Check Files compares them again.
         for index in rows.indices {
@@ -200,27 +271,37 @@ extension LibraryService {
         try beforeCommit?()
         try store.apply(change)
         if change.cutsJournalThrough != nil { forgetUndoData() }
-        return recorded
+        return (recorded, unknown)
+    }
+
+    /// Puts a file back as it was.
+    /// - Throws: When it was moved meanwhile, or something other than its new file is at its
+    ///   name. Nothing is changed then.
+    private func putBack(_ file: ReencodedFile, ofBook bookId: Int64) throws {
+        var info = stat()
+        let isFree = lstat(file.url.path, &info) != 0 && errno == ENOENT
+        let rows = (try? store.files(bookId: bookId)) ?? []
+        let hasMoved = Self.place(of: file.row, in: rows).map { rows[$0].path != file.row.path } ?? false
+        guard file.isInPlace || isFree, !hasMoved else { throw CocoaError(.fileWriteFileExists) }
+        try Reencode.revert(file.url)
     }
 
     /// Puts each file back as it was, as the catalogue could not be written, and throws
-    /// `error`. One whose new file is not at its name, but something else, is left, and named
-    /// with where the file as it was is.
-    private func putBack(_ made: [ReencodedFile], after error: Error) throws -> Never {
-        var stranded: [String] = []
+    /// `error`. One that cannot be is left, as are those of `left`, and named with where the
+    /// file as it was is.
+    private func putBack(
+        _ made: [ReencodedFile], ofBook bookId: Int64, left: [ReencodedFile], after error: Error
+    ) throws -> Never {
+        var stranded = left
         for file in made.reversed() {
-            var info = stat()
-            let isFree = lstat(file.url.path, &info) != 0 && errno == ENOENT
-            do {
-                guard file.isInPlace || isFree else { throw CocoaError(.fileWriteFileExists) }
-                try Reencode.revert(file.url)
-            } catch {
-                stranded.append(
-                    "\(file.url.path) (re-encoded; the file as it was is in the same folder, as \"\(file.kept.lastPathComponent)\")")
-            }
+            do { try putBack(file, ofBook: bookId) } catch { stranded.append(file) }
         }
         guard !stranded.isEmpty else { throw error }
-        throw LibraryError.rollbackIncomplete(cause: Self.describe(error), stranded: stranded)
+        throw LibraryError.rollbackIncomplete(
+            cause: Self.describe(error),
+            stranded: stranded.map {
+                "\($0.url.path) (re-encoded; the file as it was is in the same folder, as \"\($0.kept.lastPathComponent)\")"
+            })
     }
 
     /// Records the files whose re-encode was cut short once the new file was in place and
@@ -228,14 +309,19 @@ extension LibraryService {
     /// for good. Only a file is taken for one whose print the catalogue has in the original
     /// left beside it, and not in the file at its name. No file is changed.
     ///
+    /// An original can stay for good, where there is no Trash. Its length tells it from the
+    /// file the catalogue knows, and the sound of neither is read then.
+    ///
     /// - Parameters:
     ///   - originals: The originals found in the library.
     ///   - files: The rows of every book.
     ///   - comparable: A path as one string, however it is spelt.
+    /// - Returns: How many were recorded.
     func recordInterruptedReencodes(
         _ originals: [URL], files: [Int64?: [BookFile]], comparable: (URL) -> String
-    ) throws {
-        guard !originals.isEmpty else { return }
+    ) throws -> Int {
+        guard !originals.isEmpty else { return 0 }
+        var recorded = 0
         var beside: [String: URL] = [:]
         for kept in originals {
             guard let name = Self.nameBeforeKeeping(kept.lastPathComponent) else { continue }
@@ -249,12 +335,15 @@ extension LibraryService {
                       // Reading one that is not on this Mac would fetch it.
                       !isKeptElsewhere(url), !isKeptElsewhere(kept)
                 else { return nil }
-                let file = ReencodedFile(row: row, url: url, kept: kept)
-                guard file.printBefore == print, let now = file.print, !row.allPrints.contains(now) else { return nil }
+                guard let key = ContentPrint.key(of: kept), key.prefix == ContentPrint.prefix(of: print), key.full() == print
+                else { return nil }
+                let file = ReencodedFile(row: row, url: url, kept: kept, printBefore: print)
+                guard let now = file.print, !row.allPrints.contains(now) else { return nil }
                 return file
             }
-            if !made.isEmpty { _ = try record(made, ofBook: bookId) }
+            if !made.isEmpty { recorded += try record(made, ofBook: bookId).recorded.count }
         }
+        return recorded
     }
 
     /// The name of the file an original was kept of; nil for a name that is not an original's.

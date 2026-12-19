@@ -14,7 +14,15 @@ public struct PlannedFirstFiling: Equatable, Sendable {
 /// `LibraryService` blocks while it moves and re-tags files and must never be called by
 /// two threads at once; an actor gives both. Everything that crosses into or out of the
 /// worker is a plain value.
+///
+/// The worker runs on a queue of its own, and not on the threads Swift's concurrency shares:
+/// there is one of those for each core, and a re-encode blocks the one it is on while it waits
+/// for work that needs another. It must not suspend while it uses the library either, as
+/// another call would be let in then.
 public actor LibraryWorker {
+    private nonisolated let queue = DispatchSerialQueue(label: "VoxCarrel.LibraryWorker")
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
     public nonisolated let libraryRoot: URL
 
     private let service: LibraryService
@@ -1526,6 +1534,17 @@ public actor LibraryWorker {
         bookId: Int64, progress: @Sendable (Double) -> Void, isCancelled: @Sendable () -> Bool
     ) throws -> ListenReport {
         try service.listenThrough(bookId: bookId, progress: progress, isCancelled: isCancelled)
+    }
+
+    /// Re-encodes the files of a book that differ in format. It takes minutes, and the worker
+    /// does nothing else meanwhile.
+    public func reencodeMixed(bookId: Int64) throws -> ReencodeReport {
+        try service.reencodeMixed(bookId: bookId)
+    }
+
+    /// What `reencodeMixed` would do. No file is changed.
+    public func reencodePlan(bookId: Int64) throws -> (files: [Int64], refused: [(Int64, String)]) {
+        try service.reencodePlan(bookId: bookId)
     }
 
     // MARK: Series

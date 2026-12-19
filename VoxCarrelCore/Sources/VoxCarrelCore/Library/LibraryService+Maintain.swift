@@ -332,7 +332,7 @@ extension LibraryService {
 
     /// Removes `folder` if it is empty (ignoring .DS_Store and a details file written here), then its parents, stopping at
     /// the first folder that is not empty. Only folders strictly inside the library.
-    private func removeEmptyFolders(from folder: URL) {
+    func removeEmptyFolders(from folder: URL) {
         let fm = FileManager.default
         let rootPrefix = layout.root.standardizedFileURL.path + "/"
         var current = folder.standardizedFileURL
@@ -385,7 +385,8 @@ extension LibraryService {
     /// be right for their size, or one of whose files is recorded as stating the wrong
     /// length, are read; and once in the life of a library, a few small reads are made
     /// of every MP3 to look at its length header; and where a re-encode left a file as it
-    /// was beside the new one, a little of both is read (`recordInterruptedReencodes`).
+    /// was beside the new one, a few bytes of it are read for its length, and the sound of
+    /// both only when it is the file the catalogue knows (`recordInterruptedReencodes`).
     /// Records nothing in the journal, and
     /// changes no file other than deleting working copies left by an interrupted tag
     /// write or mend (one of BookMend's is read through first, with the files beside it),
@@ -558,7 +559,8 @@ extension LibraryService {
             }
         }
         // A re-encode that was cut short left the file as it was beside the new one.
-        try recordInterruptedReencodes(report.reencodeOriginals, files: rowsByBook, comparable: comparable)
+        report.reencodesRecorded = try recordInterruptedReencodes(
+            report.reencodeOriginals, files: rowsByBook, comparable: comparable)
         report.reencodeOriginals.sort { $0.path < $1.path }
         report.untrackedFiles.sort { $0.path < $1.path }
         report.strandedFiles.sort { $0.path < $1.path }

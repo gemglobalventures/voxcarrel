@@ -44,6 +44,9 @@ public final class LibraryService {
     /// in for a failed commit.
     var beforeCommit: (() throws -> Void)?
 
+    /// Test seam: called once a book's files were re-encoded, before anything is looked at again.
+    var afterReencode: (() throws -> Void)?
+
     /// How a length header is rewritten and put back. A test seam: each of its steps
     /// can be replaced.
     var headerRepair = MP3HeaderRepair()

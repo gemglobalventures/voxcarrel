@@ -104,8 +104,8 @@ extension AppModel {
             if reloads,
                report.recoveredMerge || !report.booksWithMissingFiles.isEmpty || !report.booksRecovered.isEmpty
                 || report.correctedLengths > 0 || report.filesWithWrongLength > 0 || report.shopNotesCleared > 0
-                // A re-encode that was cut short may have been recorded, under new rows.
-                || !report.reencodeOriginals.isEmpty {
+                // A re-encode that was cut short was recorded, under new rows.
+                || report.reencodesRecorded > 0 {
                 await reloadAll()
             }
             // A2

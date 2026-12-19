@@ -133,6 +133,33 @@ import VoxCarrelFixtures
         #expect(MendText.reencodeButton == "Re-encode" && MendText.reencodeCancel == "Cancel")
     }
 
+    /// An original can stay for good: the library is read again only when the check recorded
+    /// the re-encode it is of.
+    @Test func AM67g_theLibraryIsReadAgainOnlyWhenAReencodeWasRecorded() async throws {
+        let root = try makeTempDir(), folder = root.appendingPathComponent("Ann Author/Mixed")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("1.m4a"), kept = folder.appendingPathComponent("1.before-bookmend.m4a")
+        try MediaFixtures.makeAAC(at: kept, seconds: 2, sampleRate: 22_050)
+        try MediaFixtures.makeAAC(at: file, seconds: 2)
+        var row = BookFile(path: "Ann Author/Mixed/1.m4a", format: .m4a, role: .audio, position: 0)
+        row.contentPrint = ContentPrint.of(kept)
+        let store = try LibraryStore(libraryRoot: root)
+        try store.insert(Book(metadata: BookMetadata(title: "Mixed", authors: ["Ann Author"])), files: [row])
+        let h = try Harness(root: root)
+        let worker = try LibraryWorker(libraryRoot: root)
+        h.model.worker = worker
+        // Stands until the library is read again.
+        func readsAgain() async -> Bool {
+            h.model.heldEditCount = 99
+            await h.model.runLibraryCheck(with: worker)
+            return h.model.heldEditCount != 99
+        }
+        #expect(await readsAgain())
+        #expect(h.model.libraryCheck?.reencodesRecorded == 1)
+        #expect(await !readsAgain())
+        #expect(h.model.libraryCheck?.reencodesRecorded == 0 && h.model.libraryCheck?.reencodeOriginals.count == 1)
+    }
+
     @Test func copiesMovedToTheTrashAreSaidToBeThere() throws {
         let one = try summary {
             $0.recoveredMend = true

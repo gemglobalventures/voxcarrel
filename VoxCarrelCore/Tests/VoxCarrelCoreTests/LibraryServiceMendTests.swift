@@ -1443,11 +1443,14 @@ extension LibraryServiceMendTests {
 
     /// A book whose files lie in "Ann Author/<folder>", each with its sample rate and as long as its
     /// place: filed as they are, with their prints.
-    func parts(_ f: F, _ rates: [Double], folder: String = "Mixed", from first: Int = 1) throws -> Int64 {
+    /// `seconds`: how long each is, where that matters.
+    func parts(
+        _ f: F, _ rates: [Double], folder: String = "Mixed", from first: Int = 1, seconds: [Double]? = nil
+    ) throws -> Int64 {
         try FileManager.default.createDirectory(at: f.lib("Ann Author/\(folder)"), withIntermediateDirectories: true)
         let files = try rates.enumerated().map { index, rate in
             let path = "Ann Author/\(folder)/\(first + index).m4a"
-            try M.makeAAC(at: f.lib(path), seconds: Double(2 + index), sampleRate: rate)
+            try M.makeAAC(at: f.lib(path), seconds: seconds?[index] ?? Double(2 + index), sampleRate: rate)
             var file = BookFile(path: path, format: .m4a, role: .audio, position: index)
             file.contentPrint = Content.of(f.lib(path))
             return file
@@ -1655,6 +1658,150 @@ extension LibraryServiceMendTests {
         #expect(kept(f, ".bookmend-undo.json").isEmpty)
     }
 
+    // MARK: Changed while it is re-encoded
+
+    struct TooLate: Error {}
+
+    /// Re-encodes a book, and does `change` from another thread as soon as `when` holds. The
+    /// catalogue is not written before that is done.
+    func reencode(_ f: F, _ id: Int64, when: @escaping () -> Bool, _ change: @escaping () throws -> Void) async throws -> ReencodeReport {
+        let done = DispatchSemaphore(value: 0)
+        f.service.afterReencode = { if done.wait(timeout: .now() + 100) == .timedOut { throw TooLate() } }
+        async let report = reencode(f, id)
+        async let changed: Void = onThread {
+            defer { done.signal() }
+            let end = Date(timeIntervalSinceNow: 100)
+            while !when() {
+                guard Date() < end else { throw TooLate() }
+                usleep(500)
+            }
+            try change()
+        }
+        let (made, _) = try await (report, changed)
+        return made
+    }
+
+    /// Whether BookMend is at work on a file of the folder: it has read the sound's index by then.
+    func isEncoding(in folder: URL) -> Bool {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).contains { $0.hasPrefix(".bookmend-") }
+    }
+
+    @Test func AM28j_aFileWhoseTagsAreEditedMeanwhileIsPutBack() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050], seconds: [1200, 1000])
+        // Filed under its title, so that the edit moves nothing.
+        try retitle(f, id, "Settled")
+        let file = try urls(f, id)[1], first = try rows(f, id)[1].contentPrint, sent = trashing(f), other = try reopened(f)
+        var edited: String?
+        let report = try await reencode(f, id, when: { isEncoding(in: file.deletingLastPathComponent()) }) {
+            var edit = BookEdit(book: try #require(try other.store.book(id: id)))
+            edit.metadata.publisher = "Edited"
+            guard case .saved? = try other.save([edit]).first else { throw CocoaError(.fileWriteUnknown) }
+            edited = try sha(file)
+        }
+        let now = try rows(f, id)[1]
+        #expect(report.reencoded.isEmpty && report.keptAt.isEmpty)
+        #expect(report.refused.map(\.0) == [now.id] && report.refused.map(\.1) == [MendReason.keepsChanging])
+        // The file that was edited is the one that is there.
+        #expect(try sha(file) == #require(edited) && rate(file) == 22_050)
+        #expect(sent.urls.isEmpty && originals(f).isEmpty)
+        #expect(now.contentPrint == first && now.earlierPrints.isEmpty)
+        try f.service.checkFiles()
+        let found = try faults(f, id)
+        #expect(found.contains(.mixedFormats) && !found.contains(.changed), "\(found)")
+    }
+
+    /// As after a mend of its sound: the catalogue knows the new file too.
+    @Test func AM28k_aFileReplacedMeanwhileIsPutBackAndTheOthersAreRecorded() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050, 22_050], seconds: [600, 200, 5])
+        let files = try urls(f, id), sent = trashing(f), other = try reopened(f)
+        let new = f.base.appendingPathComponent("new.m4a")
+        try M.makeAAC(at: new, seconds: 201, sampleRate: 22_050)
+        let hash = try sha(new), print = try #require(Content.of(new)), row = try #require(try rows(f, id)[1].id)
+        let report = try await reencode(f, id, when: { isEncoding(in: files[1].deletingLastPathComponent()) }) {
+            _ = try FileManager.default.replaceItemAt(files[1], withItemAt: new)
+            try other.store.replacePrint(ofFile: row, with: print)
+        }
+        let now = try rows(f, id)
+        #expect(report.reencoded == [now[2].id] && report.keptAt.isEmpty)
+        #expect(report.refused.map(\.0) == [now[1].id] && report.refused.map(\.1) == [MendReason.keepsChanging])
+        #expect(try sha(files[1]) == hash && now[1].contentPrint == print)
+        #expect(sent.urls.map(\.lastPathComponent) == ["3.before-bookmend.m4a"] && originals(f).isEmpty)
+        #expect(try rate(files[2]) == 44_100 && now[2].contentPrint == Content.of(files[2]))
+        try f.service.checkFiles()
+        let found = try faults(f, id)
+        #expect(found.contains(.mixedFormats) && !found.contains(.changed), "\(found)")
+    }
+
+    /// The file edited meanwhile cannot take its name again: it stays, and is told of.
+    @Test func AM28l_aFileThatCannotBePutBackStaysAndIsToldOf() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050, 22_050], seconds: [600, 5, 200])
+        let files = try urls(f, id), kept = Reencode.keptURL(for: files[1]), sent = trashing(f)
+        let before = try rows(f, id)[1].contentPrint
+        // Part 2 is done. Its original is written to, and something that is no file of sound
+        // has taken the place of the new one.
+        let report = try await reencode(f, id, when: { swapped(files[1]) }) {
+            let handle = try FileHandle(forWritingTo: kept)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data([0, 0, 0, 8] + Array("free".utf8)))
+            try handle.close()
+            try FileManager.default.removeItem(at: files[1])
+            try FileManager.default.createDirectory(at: files[1], withIntermediateDirectories: true)
+        }
+        let now = try rows(f, id)
+        #expect(report.reencoded == [now[2].id] && report.keptAt.map(\.lastPathComponent) == ["2.before-bookmend.m4a"])
+        #expect(report.refused.map(\.0) == [now[1].id] && report.refused.map(\.1) == [MendReason.keepsChanging])
+        #expect(exists(kept) && sent.urls.map(\.lastPathComponent) == ["3.before-bookmend.m4a"])
+        #expect(now[1].contentPrint == before && now[1].earlierPrints.isEmpty)
+    }
+
+    /// The new file is gone by the time the catalogue is to be written, as when another copy of
+    /// VoxCarrel is in the middle of moving it: nothing is recorded of a file that is not there.
+    @Test func AM28n_aFileThatIsNotThereAfterwardsIsNotRecorded() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let files = try urls(f, id), known = try rows(f, id), before = try sha(files[2]), sent = trashing(f)
+        f.service.afterReencode = { try FileManager.default.moveItem(at: files[2], to: f.base.appendingPathComponent("elsewhere.m4a")) }
+        let report = try await reencode(f, id)
+        #expect(report.reencoded.isEmpty && report.refused.map(\.0) == [known[2].id] && report.refused.map(\.1) == [MendReason.keepsChanging])
+        #expect(try report.keptAt.map(\.lastPathComponent) == ["3.before-bookmend.m4a"] && sha(Reencode.keptURL(for: files[2])) == before)
+        #expect(try rows(f, id) == known && sent.urls.isEmpty)
+    }
+
+    /// Whether the new file has taken the place of the one at `url`.
+    func swapped(_ url: URL) -> Bool {
+        guard let kept = QuickFileStamp(of: Reencode.keptURL(for: url)), let now = QuickFileStamp(of: url) else { return false }
+        return kept != now
+    }
+
+    @Test func AM28m_aBookMovedBetweenTwoPartsIsRecordedWhereItIsNow() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050, 22_050], seconds: [1300, 5, 1200])
+        let files = try urls(f, id), before = try rows(f, id), hash = try sha(files[1]), sent = trashing(f), other = try reopened(f)
+        let report = try await reencode(f, id, when: { swapped(files[1]) }) {
+            var edit = BookEdit(book: try #require(try other.store.book(id: id)))
+            edit.metadata.title = "Moved"
+            guard case .saved? = try other.save([edit]).first else { throw CocoaError(.fileWriteUnknown) }
+        }
+        let now = try rows(f, id), moved = try urls(f, id)
+        #expect(moved[1].path != files[1].path && moved.allSatisfy(exists))
+        // Part 2 was done before the move and part 3 was not: only what was recorded is listed,
+        // under the rows there are now.
+        #expect(report.reencoded == [now[1].id] && report.refused.map(\.0) == [now[2].id])
+        #expect(now[1].contentPrint == Content.of(moved[1]) && now[1].earlierPrints == [before[1].contentPrint])
+        #expect(now[2].contentPrint == before[2].contentPrint && now[2].earlierPrints.isEmpty)
+        #expect(report.keptAt.isEmpty && originals(f).isEmpty && sent.urls.map(\.lastPathComponent) == ["2.before-bookmend.m4a"])
+        #expect(try sha(trash(f).appendingPathComponent("2.before-bookmend.m4a")) == hash)
+        #expect(!exists(files[1].deletingLastPathComponent()))
+        // Nothing is "changed" for good.
+        let check = try f.service.reconcile()
+        #expect(check.booksWithMissingFiles.isEmpty && check.reencodeOriginals.isEmpty)
+        try f.service.checkFiles()
+        #expect(try !faults(f, id).contains(.changed))
+    }
+
     // MARK: The originals
 
     @Test func AM58_anOriginalPutBackByHandIsNotReportedChanged() async throws {
@@ -1787,6 +1934,26 @@ extension LibraryServiceMendTests {
         // Neither file was touched.
         #expect(try sha(files[2]) == new && sha(files[2].deletingLastPathComponent().appendingPathComponent("3.before-bookmend.m4a")) == before)
         #expect(trashed(f).isEmpty)
+    }
+
+    /// Where there is no Trash the originals stay for good: they are not read through at every start.
+    @Test func AM67f_anOriginalOfAReencodeThatIsRecordedIsNotReadThroughAgain() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050])
+        let files = try urls(f, id)
+        try await onThread { _ = try Mender.reencodeParts(of: BookMend.Book(root: files[0].deletingLastPathComponent(), files: files)) }
+        final class Reads { var counts: [Int] = [] }
+        func start() throws -> (recorded: Int, sound: Int) {
+            let reads = Reads()
+            let report = try Content.$willRead.withValue({ _, count in reads.counts.append(count) }) { try reopened(f).reconcile() }
+            #expect(report.reencodeOriginals.count == 1 && !reads.counts.isEmpty)
+            // The heads of boxes are 8 or 16 bytes.
+            return (report.reencodesRecorded, reads.counts.filter { $0 > 16 }.count)
+        }
+        let first = try start(), known = try rows(f, id), second = try start()
+        #expect(first.recorded == 1 && first.sound > 0)
+        #expect(second.recorded == 0 && second.sound == 0)
+        #expect(try rows(f, id) == known && known[2].contentPrint == Content.of(files[2]))
     }
 
     /// Stopped between the original's second name and the swap, or while it was copied: the

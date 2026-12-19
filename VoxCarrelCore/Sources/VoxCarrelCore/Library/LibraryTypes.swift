@@ -216,6 +216,8 @@ public struct ReconcileReport: Equatable, Sendable {
     /// with `.before-bookmend.` in it: the Trash would not take one, or the re-encode was cut
     /// short. They are no part of any book, and never deleted or taken in.
     public var reencodeOriginals: [URL] = []
+    /// How many files whose re-encode was cut short were recorded now, as they are after it.
+    public var reencodesRecorded = 0
     /// Book folders left set aside by a change of folder layout that was interrupted.
     /// Never deleted, and no book in the catalogue points at them.
     public var strandedFolders: [StrandedFolder] = []
