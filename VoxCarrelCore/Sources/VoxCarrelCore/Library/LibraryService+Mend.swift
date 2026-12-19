@@ -175,6 +175,16 @@ extension LibraryService {
         fileIds: [Int64], kinds: Set<AudioMendKind>, progress: (Double) -> Void = { _ in },
         isCancelled: () -> Bool = { false }
     ) throws -> MendReport {
+        try mendAudio(fileIds.map { ($0, kinds) }, progress: progress, isCancelled: isCancelled)
+    }
+
+    /// The same, where each file is mended in its own ways. A file named twice is mended as it
+    /// is named first.
+    @discardableResult
+    public func mendAudio(
+        _ wanted: [(fileId: Int64, kinds: Set<AudioMendKind>)], progress: (Double) -> Void = { _ in },
+        isCancelled: () -> Bool = { false }
+    ) throws -> MendReport {
         try refuseWhileLayoutChangeIsInterrupted()
         var report = MendReport()
         // The files of each book together, in the order asked for.
@@ -185,7 +195,9 @@ extension LibraryService {
         var seen = Set<Int64>()
         // Those no mend touches, wherever their book is said to be kept.
         var outside = Set<Int64>()
-        for id in fileIds where seen.insert(id).inserted {
+        var kinds: [Int64: Set<AudioMendKind>] = [:]
+        for (id, wantedKinds) in wanted where seen.insert(id).inserted {
+            kinds[id] = wantedKinds
             guard let file = try store.file(id: id), let bookId = file.bookId else { throw LibraryError.fileNotFound(id) }
             let place = places[bookId] ?? chosen.count
             if place == chosen.count {
@@ -236,7 +248,7 @@ extension LibraryService {
                         report.refused.append((file.id, MendReason.keptOutside))
                     } else {
                         try mend(
-                            index, of: &works[works.count - 1], kinds: kinds, token: token, report: &report,
+                            index, of: &works[works.count - 1], kinds: kinds[file.id] ?? [], token: token, report: &report,
                             progress: { progress(min(1, before + $0 * share)) }, isCancelled: isCancelled)
                     }
                     guard !report.stopped else { break books }
@@ -337,7 +349,7 @@ extension LibraryService {
         }
         guard let made else { return }
         report.refused += made.outcome.refused.map { fault, why in
-            (id, fault == .soundDamaged ? AudioFaults.plainRefusal(why) : why)
+            (id, fault == .soundDamaged ? AudioFaults.plainRefusal(why) : AudioFaults.plainStructureRefusal(why))
         }
         // With no record of how to undo it, nothing was changed.
         guard made.outcome.undo != nil else { return }

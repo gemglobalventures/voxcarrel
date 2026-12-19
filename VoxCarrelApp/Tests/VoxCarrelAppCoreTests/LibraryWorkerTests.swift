@@ -616,7 +616,7 @@ import VoxCarrelFixtures
         #expect(after.files.first?.url.path.contains("Loud Rivers") == true)
 
         let label = try #require(try await worker.undoLabel())
-        #expect(try await worker.undoLast() == label)
+        #expect(try await worker.undoLast().label == label)
         #expect(try library.store.book(id: bookId)?.title == "Quiet Rivers")
         // What was undone is no longer next; the step before it is.
         #expect(try await worker.undoLabel() != label)

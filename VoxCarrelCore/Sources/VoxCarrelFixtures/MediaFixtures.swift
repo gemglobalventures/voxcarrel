@@ -41,6 +41,35 @@ public enum MediaFixtures {
         try CTBTagFile.setMP4Chapters(list, quickTime: true, atPath: url.path)
     }
 
+    /// Gives an M4B both chapter lists a file can hold: the first is broken, two of its
+    /// chapters starting together, and the second is whole, so the two disagree.
+    public static func setDisagreeingChapters(_ url: URL) throws {
+        func list(_ all: [(Double, String)]) -> [CTBChapter] { all.map { CTBChapter(startSeconds: $0.0, title: $0.1) } }
+        try CTBTagFile.setMP4Chapters(list([(0, "A"), (2, "B"), (2, "C"), (4, "D")]), quickTime: true, atPath: url.path)
+        try CTBTagFile.setMP4Chapters(list([(0, "Alpha"), (2, "Beta"), (4, "Gamma")]), quickTime: false, atPath: url.path)
+    }
+
+    /// Writes the track number of an MPEG-4 file ("2/3"), and the number of its disc when given.
+    public static func setTrack(_ track: String, disc: String? = nil, in url: URL) throws {
+        let changes = CTBChanges()
+        changes.setItems = ["trkn": [track]].merging(disc.map { ["disk": [$0]] } ?? [:]) { first, _ in first }
+        try CTBTagFile.writeMP4(atPath: url.path, changes: changes)
+    }
+
+    /// Adds an hour to the lengths an MPEG-4 file states.
+    public static func overstateLength(_ url: URL) throws {
+        var bytes = try Data(contentsOf: url)
+        for name in ["mvhd", "mdhd"] {
+            guard let at = bytes.range(of: Data(name.utf8))?.lowerBound, bytes[at + 4] == 0 else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            func word(_ offset: Int) -> UInt32 { bytes[(at + offset)..<(at + offset + 4)].reduce(0) { $0 << 8 | UInt32($1) } }
+            let longer = word(20) + 3600 * word(16)
+            bytes.replaceSubrange((at + 20)..<(at + 24), with: withUnsafeBytes(of: longer.bigEndian) { Data($0) })
+        }
+        try bytes.write(to: url)
+    }
+
     /// Moves the index of an MPEG-4 file to its end, as many encoders leave it: the box
     /// where it was is made free space, so the sound stays where the index says it is.
     public static func moveIndexToEnd(_ url: URL) throws {

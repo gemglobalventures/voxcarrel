@@ -12,6 +12,28 @@ struct FileListView: View {
             ForEach(detail.files) { file in
                 FileItem(file: file)
             }
+            if detail.showsMendAll {
+                Button(MendText.mendAll) { Task { await model.mendAll() } }
+                    .controlSize(.small)
+                    .disabled(!model.canMend)
+                    .help(MendText.mendAllHelp)
+                    .accessibilityIdentifier("inspector.mendAll")
+            }
+            if let note = detail.mendNote(unlocked: model.mendsAudio) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(note.text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(note == .locked ? "inspector.mendLocked" : "inspector.mendOutside")
+                    if note == .locked {
+                        Button(MendText.aboutTitle) { model.openAboutBookmend() }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                            .accessibilityIdentifier("inspector.mendLocked.about")
+                    }
+                }
+            }
             if detail.showsRewriteTags {
                 Button("Rewrite Tags") {
                     Task { await model.rewriteTags() }
@@ -28,6 +50,8 @@ struct FileListView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A licence that was put in while the book is shown.
+        .onChange(of: model.mendsAudio) { model.workOutMends() }
     }
 }
 
@@ -105,13 +129,26 @@ private struct FileItem: View {
                     .textSelection(.enabled)
                     .accessibilityIdentifier("inspector.file.\(file.id).lengthProblem")
             }
-            ForEach(Array(file.checkFindingTexts.enumerated()), id: \.offset) { index, finding in
-                Label(finding, systemImage: "stethoscope")
+            ForEach(file.findingLines) { line in
+                Label(line.text, systemImage: "stethoscope")
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                    .accessibilityIdentifier("inspector.file.\(file.id).checkFinding.\(index)")
+                    .accessibilityIdentifier("inspector.file.\(file.id).checkFinding.\(line.id)")
+                if let note = line.note {
+                    mendNote(note, id: "mendNote.\(line.fault.rawValue)")
+                }
+                if let button = line.button {
+                    Button(button.title) { Task { await model.press(button, ofFile: file.id) } }
+                        .controlSize(.small)
+                        .disabled(!model.canMend)
+                        .help(button.help)
+                        .accessibilityIdentifier("inspector.file.\(file.id).mend.\(button.fault.rawValue)")
+                }
+            }
+            if let away = file.mends.away {
+                mendNote(away, id: "mendAway")
             }
             if file.canBeRepaired {
                 Button(FileCheckText.repairTitle) { Task { await model.repairEbook(fileId: file.id) } }
@@ -130,6 +167,15 @@ private struct FileItem: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func mendNote(_ text: String, id: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .accessibilityIdentifier("inspector.file.\(file.id).\(id)")
     }
 
     /// A menu when the file may take more than one role; otherwise the role in words.

@@ -40,6 +40,23 @@ extension AudioFaults {
 
     static let refusedForReasonUnknown = "this damage cannot be mended"
 
+    /// Why a file's index, length or chapters were not mended, in plain words, from BookMend's.
+    static func plainStructureRefusal(_ reason: String) -> String {
+        let words = [
+            "the file is too large to move the index": "the file is too large for its index to be moved",
+            "the length is too long to be stored in this file": "its length is too long to be stored in this file",
+            "the QuickTime list cannot be read": "one of its chapter lists cannot be read",
+            "the Nero list cannot be read": "one of its chapter lists cannot be read",
+            "no chapter would be left": "no chapter would be left",
+            "the chapters cannot be put in order": "the chapters cannot be put in order",
+            "the chapter times are too large for the Nero list": "the chapter times are too large for one of its chapter lists",
+            "there are too many chapters for the Nero list": "there are too many chapters for one of its chapter lists",
+        ]
+        return words[reason] ?? notMendedForReasonUnknown
+    }
+
+    static let notMendedForReasonUnknown = "this file is put together in a way that cannot be mended"
+
     /// Why a file was not re-encoded, in plain words, from BookMend's.
     static func plainReencodeRefusal(_ reason: String) -> String {
         if reason.contains(", and the copy of the original at ") {

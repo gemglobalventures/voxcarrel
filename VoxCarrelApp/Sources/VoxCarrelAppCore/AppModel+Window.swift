@@ -369,6 +369,11 @@ extension PendingPrompt {
         if case .repairOutside = self { "Repair" } else { nil }
     }
 
+    /// What the button that re-encodes a book's files says; nil for any other question.
+    public var reencodeTitle: String? {
+        if case .reencode = self { MendText.reencodeButton } else { nil }
+    }
+
     /// The question, as the dialog's heading.
     public var title: String {
         switch self {
@@ -392,6 +397,8 @@ extension PendingPrompt {
             return files == 1
                 ? "Repair 1 file where it is, outside the library?"
                 : "Repair \(files) files where they are, outside the library?"
+        case .reencode(_, let isOneFile):
+            return isOneFile ? MendText.reencodeFileTitle : MendText.reencodeTitle
         }
     }
 
@@ -456,6 +463,8 @@ extension PendingPrompt {
                 + " when the book was added, and VoxCarrel does not otherwise change "
                 + (files == 1 ? "it" : "them") + ". Repairing rewrites the length header in the file itself. "
                 + "Undo puts the file back exactly as it was."
+        case .reencode:
+            return MendText.reencodeLoss + " " + MendText.reencodeWait
         }
     }
 }

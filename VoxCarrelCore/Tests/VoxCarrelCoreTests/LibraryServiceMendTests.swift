@@ -73,24 +73,9 @@ import VoxCarrelFixtures
     func kept(_ f: F, _ ending: String) -> [String] { f.hiddenTree().filter { $0.hasPrefix("undo/") && $0.hasSuffix(ending) } }
 
     /// Gives an M4B a broken QuickTime chapter list and a whole Nero one.
-    func chapters(_ url: URL) throws {
-        func list(_ all: [(Double, String)]) -> [CTBChapter] { all.map { CTBChapter(startSeconds: $0.0, title: $0.1) } }
-        try CTBTagFile.setMP4Chapters(list([(0, "A"), (2, "B"), (2, "C"), (4, "D")]), quickTime: true, atPath: url.path)
-        try CTBTagFile.setMP4Chapters(list([(0, "Alpha"), (2, "Beta"), (4, "Gamma")]), quickTime: false, atPath: url.path)
-    }
+    func chapters(_ url: URL) throws { try M.setDisagreeingChapters(url) }
 
-    /// Adds an hour to the lengths an M4B states.
-    func overstate(_ url: URL) throws {
-        var bytes = try Data(contentsOf: url)
-        for name in ["mvhd", "mdhd"] {
-            let at = try #require(bytes.range(of: Data(name.utf8))).lowerBound
-            func word(_ offset: Int) -> UInt32 { bytes[(at + offset)..<(at + offset + 4)].reduce(0) { $0 << 8 | UInt32($1) } }
-            try #require(bytes[at + 4] == 0)
-            let longer = word(20) + 3600 * word(16)
-            bytes.replaceSubrange((at + 20)..<(at + 24), with: withUnsafeBytes(of: longer.bigEndian) { Data($0) })
-        }
-        try bytes.write(to: url)
-    }
+    func overstate(_ url: URL) throws { try M.overstateLength(url) }
 
     /// The results the engine was asked to mend by.
     final class Asked { var listens: [ListenResult?] = []; var only: [Set<Mend>] = [] }

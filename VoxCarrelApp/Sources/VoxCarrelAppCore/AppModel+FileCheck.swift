@@ -224,7 +224,7 @@ extension AppModel {
     // MARK: Listening through a book
 
     /// Whether the books can be listened to for damage here.
-    var mendsAudio: Bool { extensions.entitlements.isUnlocked(.mendAudio) }
+    public var mendsAudio: Bool { extensions.entitlements.isUnlocked(.mendAudio) }
 
     /// The menu item's title, marked as Pro's where it is not unlocked.
     public var listenThroughTitle: String { MendText.listenTitle(unlocked: mendsAudio) }

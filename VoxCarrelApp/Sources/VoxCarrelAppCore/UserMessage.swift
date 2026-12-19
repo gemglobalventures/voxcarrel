@@ -385,6 +385,66 @@ public enum UserMessage {
             problems: problems, isClean: problems.isEmpty)
     }
 
+    /// What was left of a mend, and why; clean when nothing was.
+    static func mendSummary(of done: MendDone) -> ResultSummary {
+        let (mended, left) = (done.mended, done.refused.count)
+        var headline = mended == 0 ? "Nothing was mended" : "\(mended) \(mended == 1 ? "file" : "files") mended"
+        if done.stopped {
+            headline = "Stopped. " + headline + (mended == 0 ? "" : "; the rest is as it was")
+        } else if mended > 0, left > 0 {
+            headline += ", but not everything"
+        }
+        var problems = done.refused
+        if mended == 0, left == 0, !done.stopped {
+            problems = [.init(title: "Nothing was left to mend", detail: MendText.noLongerFound)]
+        }
+        return ResultSummary(headline: headline, problems: problems, isClean: problems.isEmpty && !done.stopped)
+    }
+
+    /// Why a file was left as it was. `name` is nil for one that is no longer in the library.
+    static func leftLine(_ name: String?, _ reason: String) -> ResultSummary.Line {
+        .init(title: name ?? "A file that is no longer in the library", detail: sentence(reason))
+    }
+
+    /// What a re-encode left as it was and why, and the files from before it that are still
+    /// in the library folder; clean when there are none of either.
+    static func reencodeSummary(of done: ReencodeDone) -> ResultSummary {
+        let (made, left) = (done.reencoded, Set(done.refused.map(\.title)).count)
+        var headline = made == 0 ? "Nothing was re-encoded" : "\(made) \(made == 1 ? "file was" : "files were") re-encoded"
+        if made > 0, left > 0 { headline += ", \(left) \(left == 1 ? "was left as it was" : "were left as they were")" }
+        var problems = done.refused + done.keptAt.map { url in
+            ResultSummary.Line(
+                title: url.lastPathComponent,
+                detail: "This file from before the re-encode is still in the library folder, and not in the Trash: \(url.path). "
+                    + "Listen to the book before you move it to the Trash yourself.")
+        }
+        if made == 0, problems.isEmpty {
+            problems = [.init(title: "Nothing was left to re-encode", detail: MendText.noLongerFound)]
+        }
+        return ResultSummary(headline: headline, problems: problems, isClean: problems.isEmpty)
+    }
+
+    /// Said when every file that differed was re-encoded.
+    static func reencoded(_ count: Int) -> String {
+        count == 1
+            ? "1 file was re-encoded. The file as it was is in the Trash."
+            : "\(count) files were re-encoded. The files as they were are in the Trash."
+    }
+
+    /// Said when Undo did not put every mended file back.
+    static func leftMended(_ names: [String]) -> String {
+        let end = "Everything else was undone."
+        guard names.count != 1 else {
+            return "\"\(names[0])\" is still mended. It has changed since, is not there, or could not be shown to come back "
+                + "exactly as it was, so Undo left it as it is. " + end
+        }
+        // A long list is cut short: the message has to fit on the screen.
+        let named = names.prefix(6).map { "\"\($0)\"" }.joined(separator: ", ")
+        let more = names.count > 6 ? " and \(names.count - 6) more" : ""
+        return "These files are still mended: \(named)\(more). They have changed since, are not there, or could not be shown "
+            + "to come back exactly as they were, so Undo left them as they are. " + end
+    }
+
     // MARK: Field names
 
     public static func fieldName(_ field: MetadataField) -> String {

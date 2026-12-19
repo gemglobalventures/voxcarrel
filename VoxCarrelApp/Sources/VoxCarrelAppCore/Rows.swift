@@ -177,6 +177,9 @@ public struct FileRow: Identifiable, Equatable, Sendable {
     /// The chapters inside the file, where they have been read: those of a book's first
     /// audio file.
     public var chapters: [Chapter] = []
+    /// What can be mended in the file. Empty until it has been worked out, which is done for
+    /// the inspected book only, after it is shown (`AppModel.workOutMends`).
+    public var mends = FileMends()
 
     /// What is said under a file that cannot be found; nil for one that is there. A
     /// file kept outside the library may only be on a drive that is not connected, so

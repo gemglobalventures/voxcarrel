@@ -58,6 +58,9 @@ public enum PendingPrompt: Equatable {
     /// how many files would be rewritten where they are. Answered with
     /// `AppModel.confirmRepairOutside`, or dismissed by setting `prompt` to nil.
     case repairOutside(ids: [Int64], files: Int)
+    /// Whether to re-encode the files of a book that differ in format, which Undo cannot take
+    /// back. Answered with `AppModel.confirmReencode`, or dismissed by setting `prompt` to nil.
+    case reencode(bookId: Int64, isOneFile: Bool)
 }
 
 public enum UnsavedChoice: Sendable {
@@ -359,6 +362,9 @@ public final class AppModel {
         endSend()
         // MG7: a merge was of books of the library shown before.
         mergeSession = nil
+        // The same for a mend that was being asked about.
+        mendChapters = nil
+        partsToOrder = nil
         // The genres, and anything open about them, were those of the library shown before.
         closeGenreSheets()
         // The Statistics page was of the library shown before.
@@ -1257,7 +1263,8 @@ public final class AppModel {
             undone = last
         }
         await perform("Undoing…") { worker in
-            _ = try await worker.undoLast()
+            let report = try await worker.undoLast()
+            if !report.leftMended.isEmpty { self.alert = UserMessage.leftMended(report.leftMended.map(\.name)) }
             // GH27: what is not saved yet goes back with the list, before it is read again.
             if let undone { self.returnUnsavedGenres(undone) }
         }
@@ -1568,6 +1575,7 @@ public final class AppModel {
                     }
                 }
                 inspecting = .one(detail, draft)
+                workOutMends()
             } else {
                 // In row order; then any book that is selected only because it has unsaved edits.
                 var books = rows.filter { selection.contains($0.id) }.map(\.book)
@@ -1984,6 +1992,13 @@ public final class AppModel {
     /// the merge itself), which the sheet being open does not stop.
     @ObservationIgnored var mergeIsActing = false
 
+    // MARK: Mending audio
+
+    /// The chapters a mend would write, waiting for a yes; not nil shows the sheet.
+    public internal(set) var mendChapters: MendChapters?
+    /// The choice of an order for the inspected book's parts; not nil shows the sheet.
+    public internal(set) var partsToOrder: PartsToOrder?
+
     // MARK: Checking editions
 
     /// K8: true while Check Edition is looking books up: it can be cancelled.
@@ -2029,6 +2044,9 @@ public final class AppModel {
     @ObservationIgnored var beforeApplyingRows: (@Sendable (String) async -> Void)?
     /// Awaited when a cover's file has been read, before the cover is given to the draft.
     @ObservationIgnored var beforeUsingCover: (@Sendable () async -> Void)?
+    /// Awaited when what can be mended in a book has been worked out, before it is shown.
+    /// Given the book.
+    @ObservationIgnored var beforeUsingMends: (@Sendable (Int64) async -> Void)?
     /// Awaited by every check of the inbox before the library is asked. An error it
     /// throws is taken as the check failing.
     @ObservationIgnored var beforeInboxCheck: (@Sendable () async throws -> Void)?

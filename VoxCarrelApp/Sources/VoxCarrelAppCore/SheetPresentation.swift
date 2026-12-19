@@ -86,6 +86,10 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case readwiseBooks(SheetObject<ReadwiseBooksSession>)
     /// Make a Library Card.
     case libraryCard(SheetObject<LibraryCardSession>)
+    /// The chapters a mend would write.
+    case mendChapters(MendChapters)
+    /// Put Parts in Order.
+    case partsOrder(PartsToOrder)
     /// Report a Problem.
     case problemReport(ProblemReportDraft)
     /// EX3: a sheet an extension has put up. Each kind of extension sheet is a kind of
@@ -119,6 +123,8 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .readingHistory: "readingHistory"
         case .readwiseBooks: "readwiseBooks"
         case .libraryCard: "libraryCard"
+        case .mendChapters: "mendChapters"
+        case .partsOrder: "partsOrder"
         case .problemReport: "problemReport"
         case .extension(let shown): "extension.\(shown.id)"
         }
@@ -146,7 +152,7 @@ extension AppModel {
     /// add an Audible book), Send to Phone, Merge Books, Manage Genres, the preview of
     /// "Update files…", Fill in Genres, the editor of a smart shelf, Link Audible
     /// Account, Import Audible Library, Import Kindle Library, the highlights of a book,
-    /// the passport of a book, Import Highlights, Bring In Reading History, Bring In From Readwise Books, Make a Library Card, Report a Problem, and a sheet an extension has put up.
+    /// the passport of a book, Import Highlights, Bring In Reading History, Bring In From Readwise Books, Make a Library Card, the two sheets of a mend, Report a Problem, and a sheet an extension has put up.
     ///
     /// PH28: while Send to Phone is open, what it is doing is shown in its own sheet,
     /// which stays up: the progress sheet does not take its place. MG7: the same for
@@ -188,6 +194,8 @@ extension AppModel {
         if let readingHistory { return .readingHistory(SheetObject(readingHistory)) }
         if let readwiseBooks { return .readwiseBooks(SheetObject(readwiseBooks)) }
         if let libraryCard { return .libraryCard(SheetObject(libraryCard)) }
+        if let mendChapters { return .mendChapters(mendChapters) }
+        if let partsToOrder { return .partsOrder(partsToOrder) }
         if let problemReport { return .problemReport(problemReport) }
         if let storedExtensionSheet { return .extension(ExtensionSheetShown(storedExtensionSheet)) }
         return nil
