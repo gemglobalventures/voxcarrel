@@ -178,6 +178,27 @@ import VoxCarrelFixtures
         #expect(report.read == 0 && report.away == 0 && report.booksWithFaults == [id])
     }
 
+    /// An earlier mend of the parts, by the bookmend command say, did not finish or left a
+    /// record that makes no sense: BookMend says only that, and nothing of the parts.
+    @Test(arguments: [false, true]) func AM45h_partsWithAnUnfinishedMendAreNotCountedAsCompared(again: Bool) throws {
+        let f = try F()
+        let id = try book(f, tracks: ["1", "2", "4"])
+        let journal = f.lib("An Author/Parts/.bookmend-parts-undo.json")
+        // Compared before, and then again with the files as they were.
+        if again { try f.service.checkFiles() }
+        try Data("{".utf8).write(to: journal)
+        for _ in 1...2 {
+            #expect(try f.service.checkFiles(again: again).away == 1)
+            #expect(try f.store.files(bookId: id).allSatisfy { $0.checked != nil && $0.checked?.partsKey == nil })
+        }
+        // What was found before stays until they can be compared.
+        #expect(try f.service.fileFindings(ofBook: id).flatMap(\.findings).map(\.fault) == (again ? [.partMissing] : []))
+        try FileManager.default.removeItem(at: journal)
+        let report = try f.service.checkFiles()
+        #expect(report.away == 0 && report.booksWithFaults == [id])
+        #expect(try f.store.files(bookId: id).first?.checked?.partsKey != nil)
+    }
+
     @Test func AM45d_aPassStoppedBeforeThePartsComparesThemNextTime() throws {
         let f = try F()
         let id = try book(f, tracks: ["1", "2", "4"])

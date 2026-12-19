@@ -136,8 +136,13 @@ extension LibraryService {
                 do {
                     settled = try settleParts(of: audio, known: known, again: again) { progress(done, total, $0) }
                 } catch {
-                    // A part went out of reach: the book's files are compared next time.
+                    // A part went out of reach, or an earlier mend of the parts did not
+                    // finish: what was found stays, and the files are compared next time.
                     report.away += 1
+                    if let holder = audio.first?.id, var first = known[holder], first.partsKey != nil {
+                        first.setParts(first.findings.filter { $0.fault.isFoundAcrossParts }, key: nil)
+                        settled[holder] = first
+                    }
                 }
                 for (fileId, checked) in settled {
                     known[fileId] = checked

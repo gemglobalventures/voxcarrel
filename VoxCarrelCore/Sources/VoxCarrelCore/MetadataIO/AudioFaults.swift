@@ -1,6 +1,10 @@
 import BookMend
 import Foundation
 
+/// The files of a book were not compared as its parts: an earlier mend of them did not
+/// finish, or left a record that makes no sense.
+struct PartsNotCompared: Error {}
+
 /// BookMend's findings as Check Files keeps them.
 public enum AudioFaults {
     /// What is wrong with how an M4B or M4A is put together: its index, the length it
@@ -24,7 +28,8 @@ public enum AudioFaults {
     /// in their order by name, all below `root`. An MP3 among them is not read through,
     /// unless the files are of more than one format and it does not state its length.
     ///
-    /// - Throws: When a file could not be read now.
+    /// - Throws: When a file could not be read now, or the files cannot be compared because an
+    ///   earlier mend of them did not finish (`PartsNotCompared`).
     static func parts(root: URL, files: [URL]) throws -> [FileFinding] {
         let found: [BookMend.Finding]
         do {
@@ -37,7 +42,10 @@ public enum AudioFaults {
             return []
         }
         // A part that makes no sense is passed over, and would be taken for a missing one.
-        let passedOver = found.contains { $0.fault == .notHandled && $0.detail?.contains(Self.notRead) == true }
+        let notHandled = found.filter { $0.fault == .notHandled }
+        let passedOver = notHandled.contains { $0.detail?.contains(Self.notRead) == true }
+        // Said of the book and not of a part, it is all BookMend says: nothing was compared.
+        if !notHandled.isEmpty, !passedOver { throw PartsNotCompared() }
         return fileFindings(passedOver ? found.filter { $0.fault != .partMissing } : found)
     }
 

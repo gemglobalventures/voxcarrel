@@ -632,7 +632,8 @@ extension LibraryService {
         switch error.code {
         case .ENOENT, .ENOTDIR: code = .fileReadNoSuchFile
         case .EACCES, .EPERM: code = .fileReadNoPermission
-        case .EIO, .ENXIO, .ENODEV, .ESTALE, .ETIMEDOUT, .ENOTCONN, .EBADF: code = .fileReadUnknown
+        case .EIO, .ENXIO, .ENODEV, .ESTALE, .ETIMEDOUT, .ENOTCONN, .EBADF, .EHOSTDOWN, .EHOSTUNREACH, .ENETDOWN,
+             .ENETUNREACH, .ECONNRESET: code = .fileReadUnknown
         default: return error
         }
         // The name of a working copy says nothing to anyone.

@@ -534,6 +534,13 @@ import VoxCarrelFixtures
         #expect(LibraryService.plainMendError(POSIXError(.ENOSPC, userInfo: [NSFilePathErrorKey: "/a"])) is POSIXError)
     }
 
+    @Test(arguments: [POSIXErrorCode.EHOSTDOWN, .EHOSTUNREACH, .ENETDOWN, .ENETUNREACH, .ECONNRESET])
+    func AM24k_aNetworkDriveThatWentIsSaidInPlainWords(code: POSIXErrorCode) {
+        let error = LibraryService.plainMendError(POSIXError(code, userInfo: [NSFilePathErrorKey: "/Books/A Book.m4b"]))
+        #expect((error as? CocoaError)?.code == .fileReadUnknown)
+        #expect(error.localizedDescription.contains("A Book.m4b"))
+    }
+
     @Test func AM24b_aMendThatCannotBeRecordedIsTakenBack() throws {
         let f = try F()
         let id = try heardBook(f)

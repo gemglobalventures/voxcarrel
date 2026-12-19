@@ -45,7 +45,8 @@ extension LibraryService {
     /// book's own files are looked at, whatever else is in their folder. Nothing for a
     /// book with fewer than two.
     ///
-    /// - Throws: When a file could not be read now.
+    /// - Throws: When a file could not be read now, or the files cannot be compared
+    ///   (`PartsNotCompared`).
     public func partsFindings(_ files: [BookFile]) throws -> [FileFinding] {
         guard let layout = partsLayout(of: files), layout.files.count >= 2 else { return [] }
         return try readParts(layout.root, layout.urls)
