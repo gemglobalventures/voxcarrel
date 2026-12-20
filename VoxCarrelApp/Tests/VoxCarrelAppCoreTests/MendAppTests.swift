@@ -738,6 +738,24 @@ import VoxCarrelFixtures
         #expect(trash.names == ["2.before-bookmend.m4a"] && buttons(h).isEmpty)
     }
 
+    @Test func AM28v_anAnswerThatCannotBeActedOnSaysSo() async throws {
+        let h = try await library([("Mixed", [part("1.m4a", seconds: 3), part("2.m4a", rate: 22_050)])])
+        let dropped = try makeTempDir().appendingPathComponent("new.m4a")
+        try M.makeAAC(at: dropped, seconds: 1)
+        let before = try Data(contentsOf: url(h, 1))
+        try await press(h, "Re-encode…")
+        let question = h.model.prompt
+        h.model.prompt = nil
+        await h.model.beginImport([dropped])
+        #expect(h.model.review != nil)
+        // Raised again, as it stood when the import began.
+        h.model.prompt = question
+        await h.model.confirmReencode()
+        #expect(h.model.prompt == nil && h.model.alert == "Nothing was re-encoded, as an import was begun meanwhile. "
+            + "Finish or cancel the import, and then click Re-encode again.")
+        #expect(try Data(contentsOf: url(h, 1)) == before)
+    }
+
     @Test func AM28r_whatWasLeftAndWhatWasKeptReachThePerson() async throws {
         let h = try await library([
             ("Mixed", [part("1.m4a", seconds: 3), part("2.m4a", rate: 22_050), part("3.m4a", rate: 44_100), part("4.m4a", rate: 22_050)]),

@@ -19,6 +19,8 @@ public enum MendText {
         + "so you can put one back if you prefer its sound."
     static let reencodeWait = "It can take a while, and cannot be stopped once it has begun. "
         + "Undo may no longer take back earlier changes after it."
+    static let reencodeNotNow = "Nothing was re-encoded, as an import was begun meanwhile. "
+        + "Finish or cancel the import, and then click Re-encode again."
     public static let reencodeButton = "Re-encode"
     public static let reencodeCancel = "Cancel"
 
@@ -595,6 +597,10 @@ extension AppModel {
     public func confirmReencode() async {
         guard busyLabel == nil, case .reencode(let bookId, _, _) = storedPrompt else { return }
         storedPrompt = nil
+        guard review == nil else {
+            alert = MendText.reencodeNotNow
+            return
+        }
         guard inspects(bookId) else { return }
         await reencodeMixed()
     }

@@ -1008,8 +1008,9 @@ public final class LibraryService {
         }
         return .undoCutShort(
             "An earlier attempt was cut short, and this Undo cannot tell which is which among these files: \(list(names)). "
-                + "They have the same size and date, or were changed since. No file was moved this time. "
-                + (temporary.isEmpty ? "" : "Files that still have a temporary name: \(list(temporary)). ")
+                + "They have the same size and date, or were changed since, or one of them is not there. No file was moved this time. "
+                + (temporary.isEmpty ? "" : "Files that still have a temporary name: \(list(temporary)). "
+                    + "They are hidden in the Finder: press ⌘⇧. (Command-Shift-full stop) there to show hidden files. ")
                 + "Trying again will come to the same as long as they are so. Play the files, and in the Finder "
                 + "give any that is in the wrong place the name it should have",
             canTryAgain: false)

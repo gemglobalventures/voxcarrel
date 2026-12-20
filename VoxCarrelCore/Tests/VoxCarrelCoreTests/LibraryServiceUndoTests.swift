@@ -797,6 +797,7 @@ private final class WatchedFileManager: FileManager, @unchecked Sendable {
         let error = #expect(throws: LibraryError.self) { try s.undo() }
         guard case .undoCutShort(let why, canTryAgain: false)? = error else { Issue.record("\(String(describing: error))"); return }
         #expect(why.contains("/.voxcarrel-moving-"), "\(why)")
+        #expect(why.contains("are hidden in the Finder: press ⌘⇧. (Command-Shift-full stop)") && why.contains("or one of them is not there"), "\(why)")
         #expect(s.tree() == tree && s.files.moves == moves)
     }
 
