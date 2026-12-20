@@ -66,6 +66,38 @@ import ZIPFoundation
         #expect(faults(try epub(dir, extra: [("iTunesMetadata.plist", Data("x".utf8))])) == [])
     }
 
+    /// A record of the book named by a link, as Standard Ebooks does with `onix.xml`,
+    /// is not on the book's list and has no need to be.
+    func linking(_ href: String) -> String {
+        M.opf3.replacingOccurrences(of: "</metadata>", with: #"<link href="\#(href)" rel="record" media-type="application/xml"/></metadata>"#)
+    }
+
+    // FC3b
+    @Test func FC3b_aFileThePackageLinksToIsNotLeftOver() throws {
+        let dir = try makeTempDir()
+        let record = Data("<ONIXMessage/>".utf8)
+        #expect(EpubCheck.findings(for: try epub(dir, opf: linking("onix.xml"), extra: [("OEBPS/onix.xml", record)])) == [])
+        #expect(EpubCheck.findings(for: try epub(dir, opf: linking("../the%20record.xml#book"), extra: [("the record.xml", record)])) == [])
+        // Linked to somewhere else, the file in the book is still one nothing names.
+        #expect(EpubCheck.findings(for: try epub(dir, opf: linking("https://example.org/onix.xml"), extra: [("OEBPS/onix.xml", record)]))
+            == [FileFinding(.unlistedFiles, "OEBPS/onix.xml")])
+    }
+
+    // FC3c
+    @Test func FC3c_mendingDoesNotListAFileThePackageLinksTo() throws {
+        let dir = try makeTempDir()
+        let url = try epub(dir, opf: linking("about.html"), extra: [
+            ("OEBPS/about.html", Data(M.chapter.utf8)), ("OEBPS/left-over.xhtml", Data(M.chapter.utf8)),
+        ])
+        #expect(EpubCheck.findings(for: url) == [FileFinding(.unlistedFiles, "OEBPS/left-over.xhtml")])
+        try EpubRepair.repair(url)
+        #expect(EpubCheck.findings(for: url) == [])
+        let archive = try Archive(url: url, accessMode: .read)
+        let package = try EpubIO.Package(archive: archive)
+        let hrefs = package.manifest.childElements.compactMap { $0.attribute(forName: "href")?.stringValue }
+        #expect(hrefs.contains("left-over.xhtml") && !hrefs.contains("about.html"))
+    }
+
     // FC4
     @Test func FC4_contentsMissingEmptyOrLeadingNowhere() throws {
         let dir = try makeTempDir()
@@ -205,6 +237,22 @@ import ZIPFoundation
     }
 
     // MARK: The pass over a library
+
+    // FC3d
+    @Test func FC3d_aBookOnceSaidToHoldFilesItDoesNotNameIsReadAgain() throws {
+        let f = try F()
+        let id = try f.importNew([try f.makeEPUB("a.epub")], F.meta("Once Faulty", "An Author"))
+        let file = try #require(try f.store.files(bookId: id).first)
+        let fileId = try #require(file.id)
+        let known = FileChecked(fileAt: f.store.url(for: file), findings: [FileFinding(.unlistedFiles, "epub/onix.xml")])
+        try f.store.setChecked([fileId: known])
+        #expect(try f.service.tidyFindings()[.ebookFaults] == [id])
+
+        let report = try f.service.checkFiles()
+        #expect(report.read == 1 && report.unchanged == 0 && report.booksWithFaults == [])
+        #expect(try f.service.tidyFindings()[.ebookFaults] == nil)
+        #expect(try f.service.checkFiles().unchanged == 1)
+    }
 
     // FC12
     @Test func FC12_thePassRecordsWhatItFindsAndReadsAFileOnlyOnceWhileItStaysAsItIs() throws {

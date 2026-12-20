@@ -429,4 +429,9 @@ public struct FileChecked: Codable, Equatable, Sendable {
     mutating func forgetParts(dropping fault: FileFault) {
         setParts(findings.filter { $0.fault.isFoundAcrossParts && $0.fault != fault }, key: nil)
     }
+
+    /// Whether what was found may be a false alarm of an earlier version: until 1.2 a
+    /// file the book names by a link was said to be one it does not name. A book said
+    /// to hold such files is read again each time; few do.
+    var isOutOfDate: Bool { findings.contains { $0.fault == .unlistedFiles } }
 }
