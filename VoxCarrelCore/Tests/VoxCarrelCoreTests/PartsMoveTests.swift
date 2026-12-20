@@ -386,6 +386,30 @@ import VoxCarrelFixtures
         #expect(try f.store.partsMoves().count == 41)
     }
 
+    /// One book's list must not take every other book's moves away from whoever asks for them all.
+    @Test(arguments: ["not a list", "[{\"id\":\"a\",\"bookId\":2,\"seconds\":[1,2],\"order\":[1,7]}]"])
+    func AM72m_aListThatCannotBeReadIsPassedOverAndNotWrittenOver(text: String) throws {
+        let f = try F()
+        func list(_ id: String, _ book: Int64) throws {
+            let move = try #require(PartsMove(id: id, bookId: book, seconds: [1, 2], order: [1, 0]))
+            try f.store.dbQueue.write { try LibraryStore.list(move, in: $0) }
+        }
+        try list("one", 1)
+        try list("three", 3)
+        try f.store.dbQueue.write {
+            try $0.execute(sql: "INSERT INTO librarySetting (key, value) VALUES ('partsMoves/2', ?)", arguments: [text])
+        }
+        #expect(try f.store.partsMoves().map(\.id) == ["one", "three"])
+        #expect(try f.store.partsMoves(ofBook: 2).isEmpty && f.store.partsMoves(ofBook: 3).map(\.id) == ["three"])
+        #expect(throws: (any Error).self) { try list("two", 2) }
+        let kept = try f.store.dbQueue.read { try String.fetchOne($0, sql: "SELECT value FROM librarySetting WHERE key = 'partsMoves/2'") }
+        #expect(kept == text)
+        // A catalogue that cannot be read is another matter.
+        try f.store.dbQueue.write { try $0.execute(sql: "ALTER TABLE librarySetting RENAME TO gone") }
+        #expect(throws: (any Error).self) { try f.store.partsMoves() }
+        #expect(throws: (any Error).self) { try f.store.partsMoves(ofBook: 1) }
+    }
+
     @Test func AM72i_olderCodeDoesNotUndoHalfOfIt() throws {
         let f = try F()
         let plain = try parts.filed(f, "Plain", tracks: ["3", "1", "2"])

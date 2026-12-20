@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import OSLog
 
 extension HighlightSource {
     /// Whether a mark is placed by its time in the book's own sound, and so goes with its parts:
@@ -95,33 +96,49 @@ extension LibraryStore {
 
     // MARK: The list of moves
 
+    private static let movesLog = Logger(subsystem: "VoxCarrelCore", category: "PartsMoves")
+
     /// Every move the catalogue lists, each book's oldest first.
+    ///
+    /// A list that cannot be read (damaged, or written by a newer version) is passed over and
+    /// logged: what is asked of every other book must not fail for it.
+    /// - Throws: Only when the catalogue itself cannot be read.
     public func partsMoves() throws -> [PartsMove] {
         try dbQueue.read { db in
             // By the range of the key, "0" being what comes after "/".
-            try String.fetchAll(
-                db, sql: "SELECT value FROM librarySetting WHERE key >= ? AND key < ? ORDER BY key",
-                arguments: [Self.partsMovesSetting, "partsMoves0"]
-            ).flatMap(Self.partsMoves(in:))
+            try Row.fetchAll(
+                db, sql: "SELECT key, value FROM librarySetting WHERE key >= ? AND key < ? ORDER BY key",
+                arguments: [Self.partsMovesSetting, "partsMoves0"])
+        }.flatMap { Self.readableMoves(in: String.fromDatabaseValue($0["value"]) ?? "", of: $0["key"]) }
+    }
+
+    /// As above, of one book.
+    public func partsMoves(ofBook bookId: Int64) throws -> [PartsMove] {
+        let text = try dbQueue.read { db in try Self.partsMovesText(ofBook: bookId, in: db) }
+        return text.map { Self.readableMoves(in: $0, of: Self.partsMovesSetting + String(bookId)) } ?? []
+    }
+
+    private static func readableMoves(in text: String, of key: String) -> [PartsMove] {
+        do {
+            return try partsMoves(in: text)
+        } catch {
+            movesLog.error("Could not understand \(key, privacy: .public); passed over")
+            return []
         }
     }
 
-    public func partsMoves(ofBook bookId: Int64) throws -> [PartsMove] {
-        try dbQueue.read { db in try Self.partsMoves(ofBook: bookId, in: db) }
-    }
-
     /// Adds a move to its book's list, of which the newest are kept.
+    /// - Throws: Also when the list there cannot be read, which is not written over.
     static func list(_ move: PartsMove, in db: Database) throws {
-        let moves = (try partsMoves(ofBook: move.bookId, in: db) + [move]).suffix(mostPartsMoves)
+        let moves = ((try partsMovesText(ofBook: move.bookId, in: db).map(partsMoves(in:)) ?? []) + [move]).suffix(mostPartsMoves)
         try db.execute(
             sql: "INSERT INTO librarySetting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             arguments: [partsMovesSetting + String(move.bookId), String(decoding: try JSONEncoder().encode(Array(moves)), as: UTF8.self)])
     }
 
-    private static func partsMoves(ofBook bookId: Int64, in db: Database) throws -> [PartsMove] {
+    private static func partsMovesText(ofBook bookId: Int64, in db: Database) throws -> String? {
         try String.fetchOne(
-            db, sql: "SELECT value FROM librarySetting WHERE key = ?", arguments: [partsMovesSetting + String(bookId)]
-        ).map(partsMoves(in:)) ?? []
+            db, sql: "SELECT value FROM librarySetting WHERE key = ?", arguments: [partsMovesSetting + String(bookId)])
     }
 
     private static func partsMoves(in text: String) throws -> [PartsMove] {
