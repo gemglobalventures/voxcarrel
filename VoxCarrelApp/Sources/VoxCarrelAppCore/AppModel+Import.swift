@@ -344,7 +344,7 @@ extension AppModel {
         guard var check = libraryCheck else { return }
         check.untrackedFiles.removeAll(where: isTaken)
         let nothingLeft = check.untrackedFiles.isEmpty && check.booksWithMissingFiles.isEmpty
-            && check.strandedFiles.isEmpty && check.mendCopies.isEmpty && check.strandedFolders.isEmpty
+            && check.strandedFiles.isEmpty && check.mendCopies.isEmpty && check.mendCopiesNotNeeded.isEmpty && check.strandedFolders.isEmpty
             && check.reencodeOriginals.isEmpty
         libraryCheck = nothingLeft ? nil : check
     }

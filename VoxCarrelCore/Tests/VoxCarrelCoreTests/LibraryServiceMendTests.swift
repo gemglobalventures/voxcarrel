@@ -1477,6 +1477,36 @@ import VoxCarrelFixtures
         #expect(report.removedWorkingCopies == 1 && report.mendCopies.isEmpty)
     }
 
+    /// A re-encode that was killed leaves its copy, and the system writer's, beside the file,
+    /// which was never touched: nothing of the book is lost with them.
+    @Test(arguments: ["at its name", "gone", "no book of the library"])
+    func AM53c_whatAKilledReencodeLeftIsNotCalledTheOnlyCopy(how: String) throws {
+        let f = try F()
+        let file = try url(f, try heardBook(f))
+        let folder = how == "no book of the library" ? f.lib("Loose") : file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let id = UUID().uuidString
+        let copy = folder.appendingPathComponent(".bookmend-\(id).m4b")
+        let writer = folder.appendingPathComponent(".bookmend-\(id).m4b.sb-6f1c2a3b-Ab12Cd")
+        // Like the writer's, and not its.
+        let others = [".bookmend-notes.m4b.sb-6f1c2a3b-Ab12Cd", ".bookmend-\(id).m4b.sb-", ".\(id).m4b.sb-6f1c2a3b-Ab12Cd"]
+            .map(folder.appendingPathComponent)
+        try M.makeAAC(at: copy, seconds: 4)
+        for url in [writer] + others { try Data("half made".utf8).write(to: url) }
+        if how == "gone" { try FileManager.default.removeItem(at: file) }
+        let young = try f.service.reconcile()
+        #expect(young.mendCopies.isEmpty && young.mendCopiesNotNeeded.isEmpty)
+
+        f.service.today = { Date().addingTimeInterval(2 * 86400) }
+        let report = try f.service.reconcile()
+        let both = [copy, writer].map(\.lastPathComponent)
+        #expect(report.mendCopiesNotNeeded.map(\.lastPathComponent) == (how == "at its name" ? both : []))
+        #expect(report.mendCopies.map(\.lastPathComponent)
+            == (how == "gone" ? both : how == "at its name" ? [] : [copy.lastPathComponent]))
+        #expect(report.removedWorkingCopies == 0 && report.strandedFiles.isEmpty)
+        #expect(([copy, writer] + others).allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
     // MARK: Edits after a mend
 
     @Test(arguments: [false, true]) func AM63_aMendIsUndoneAfterATagEditIsUndone(renamed: Bool) throws {
@@ -1852,6 +1882,25 @@ extension LibraryServiceMendTests {
         #expect(try await reencode(f, id).reencoded.count == 1)
         #expect(try !f.service.undoLabels().contains("Mend 1 file") && f.service.undoLabel() == label)
         #expect(kept(f, ".bookmend-undo.json").isEmpty)
+    }
+
+    /// The names are those the engine and the system really use.
+    @Test func AM53d_theNamesOfAReencodeAtWorkAreKnown() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 22_050], seconds: [300, 200])
+        let folder = try urls(f, id)[1].deletingLastPathComponent()
+        _ = trashing(f)
+        func working() -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(".") }
+        }
+        final class Seen { var names: [String] = [] }
+        let seen = Seen()
+        _ = try await reencode(f, id, when: {
+            seen.names = working()
+            return seen.names.contains { $0.contains(".sb-") }
+        }) {}
+        #expect(seen.names.contains(where: LibraryService.isBookMendWriterFile))
+        #expect(seen.names.allSatisfy { LibraryService.isBookMendCopy($0) || LibraryService.isBookMendWriterFile($0) }, "\(seen.names)")
     }
 
     // MARK: Changed while it is re-encoded

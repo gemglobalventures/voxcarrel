@@ -80,6 +80,14 @@ struct LibraryCheckSheet: View {
                 }
             }
 
+            if let copies = summary.spareCopies {
+                CheckSection(section: copies, symbol: "doc.on.doc", id: "spareCopies") { line in
+                    reveal(line, id: "spareCopies")
+                } action: {
+                    EmptyView()
+                }
+            }
+
             if let originals = summary.reencodeOriginals {
                 CheckSection(section: originals, symbol: "waveform", id: "reencodeOriginals") { line in
                     reveal(line, id: "reencodeOriginals")

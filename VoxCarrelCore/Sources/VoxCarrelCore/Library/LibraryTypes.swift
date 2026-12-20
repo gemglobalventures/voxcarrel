@@ -209,9 +209,12 @@ public struct ReconcileReport: Equatable, Sendable {
     public var removedWorkingCopies: Int
     /// Files left under a temporary name by an interrupted move. Never deleted.
     public var strandedFiles: [URL]
-    /// Hidden working copies left by a mend of an audio file, that may hold what no file
-    /// beside them does. Never deleted.
+    /// Hidden working copies left by a mend or a re-encode of an audio file, that may hold
+    /// what no file beside them does. Never deleted.
     public var mendCopies: [URL] = []
+    /// Those that are not needed: every audio file of their type that the catalogue has in
+    /// their folder is at its name. Never deleted either.
+    public var mendCopiesNotNeeded: [URL] = []
     /// How many working copies of an interrupted mend were moved to the Trash. Those on a
     /// volume that has none were deleted, and are among `removedWorkingCopies`.
     public var mendCopiesTrashed = 0

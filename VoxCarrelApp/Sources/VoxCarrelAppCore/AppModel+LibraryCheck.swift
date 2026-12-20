@@ -28,6 +28,8 @@ public struct LibraryCheckSummary: Equatable, Sendable {
     public var stranded: Section?
     /// Hidden working copies a mend of an audio file left.
     public var mendCopies: Section?
+    /// Those that are not needed, as no file beside them is missing.
+    public var spareCopies: Section?
     /// Files as they were before they were re-encoded, left beside the new ones.
     public var reencodeOriginals: Section?
     /// What the check did, under the sheet's title.
@@ -110,7 +112,8 @@ extension AppModel {
             }
             // A2
             let worthTelling = !report.booksWithMissingFiles.isEmpty || !report.untrackedFiles.isEmpty
-                || !report.strandedFiles.isEmpty || !report.mendCopies.isEmpty || report.correctedLengths > 0
+                || !report.strandedFiles.isEmpty || !report.mendCopies.isEmpty
+                || !report.mendCopiesNotNeeded.isEmpty || report.correctedLengths > 0
                 || report.filesWithWrongLength > 0 || !report.reencodeOriginals.isEmpty
                 // FL11, FL12, and folders still set aside after FL13.
                 || report.recoveredLayoutChange || report.layoutChangeProblem != nil
@@ -323,6 +326,20 @@ extension AppModel {
                 lines: strandedLines(check.mendCopies))
         }
 
+        let spare = check.mendCopiesNotNeeded.count
+        if spare > 0 {
+            let one = spare == 1
+            summary.spareCopies = LibraryCheckSummary.Section(
+                heading: one ? "1 hidden copy is not needed" : "\(spare) hidden copies are not needed",
+                detail: "An audio file is mended or re-encoded in a hidden copy beside it, and "
+                    + (one ? "this copy was" : "these copies were")
+                    + " left behind when that was cut short. Every audio file of that kind your library has in the same folder "
+                    + "is at its name, so no book of yours is lost with "
+                    + (one ? "it: you can delete it. It is" : "them: you can delete them. They are")
+                    + " hidden in the Finder: press ⌘⇧. (Command-Shift-full stop) there to show hidden files.",
+                lines: strandedLines(check.mendCopiesNotNeeded))
+        }
+
         let originals = check.reencodeOriginals.count
         if originals > 0 {
             let one = originals == 1
@@ -363,7 +380,8 @@ extension AppModel {
 
         if check.recoveredMend || check.mendCopiesTrashed > 0 { summary.intro = LibraryCheckSummary.filesPutBack }
         let isEmpty = summary.missing == nil && summary.untracked == nil && summary.stranded == nil
-            && summary.mendCopies == nil && summary.reencodeOriginals == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
+            && summary.mendCopies == nil && summary.spareCopies == nil
+            && summary.reencodeOriginals == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
             && summary.recoveredLayout == nil && summary.layoutProblem == nil && summary.setAside == nil
         if libraryCheckWasAsked {
             // Not "as it opened": the owner asked just now.

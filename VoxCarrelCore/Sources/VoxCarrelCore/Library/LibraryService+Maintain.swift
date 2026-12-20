@@ -511,6 +511,7 @@ extension LibraryService {
         let keptRoot = layout.root.standardizedFileURL.path
         // Their names are theirs alone.
         let toldCopies = Set(report.mendCopies.map(\.lastPathComponent))
+        var copies: [URL] = []
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -545,8 +546,10 @@ extension LibraryService {
                         report.removedWorkingCopies += 1
                         report.mendCopies.removeAll { $0.lastPathComponent == name }
                     } else if !toldCopies.contains(name) {
-                        report.mendCopies.append(url)
+                        copies.append(url)
                     }
+                } else if Self.isBookMendWriterFile(name) {
+                    if isLeftBehind(url) { copies.append(url) }
                 } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
                     report.removedWorkingCopies += 1
                 }
@@ -558,6 +561,9 @@ extension LibraryService {
                 }
             }
         }
+        let sorted = sortCopies(copies, files: rowsByBook.values.flatMap { $0 }, comparable: comparable)
+        report.mendCopies += sorted.needed
+        report.mendCopiesNotNeeded = sorted.notNeeded.sorted { $0.path < $1.path }
         // A re-encode that was cut short left the file as it was beside the new one.
         report.reencodesRecorded = try recordInterruptedReencodes(
             report.reencodeOriginals, files: rowsByBook, comparable: comparable)
@@ -800,6 +806,52 @@ extension LibraryService {
     /// VoxCarrel's that was cut short goes as that is put right (`clearCopies`).
     static func isBookMendCopy(_ name: String) -> Bool {
         name.range(of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+(\\.rebuild)?$", options: .regularExpression) != nil
+    }
+
+    /// `.bookmend-<UUID>.<ext>.sb-…`: what the system's writer works in beside such a copy
+    /// while a file is re-encoded. One stays when that is killed.
+    static func isBookMendWriterFile(_ name: String) -> Bool {
+        name.range(
+            of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+\\.sb-[A-Za-z0-9]+-[A-Za-z0-9]+$", options: .regularExpression) != nil
+    }
+
+    /// The type of the audio file a working copy of BookMend's was made from, or the system
+    /// writer's file beside such a copy.
+    private static func typeOfCopy(_ name: String) -> String {
+        // `.bookmend-<UUID>`, the type, and what comes after it.
+        let parts = name.split(separator: ".")
+        return parts.count > 1 ? parts[1].lowercased() : ""
+    }
+
+    /// Tells the working copies that may be the only copy of a file from those that are not
+    /// needed: the file they were made from keeps its name until the new one takes it, so
+    /// where every audio file of their type that the catalogue has in their folder is at its
+    /// name, none was lost. The system writer's files count only in such a folder: elsewhere
+    /// they are some other program's.
+    private func sortCopies(
+        _ copies: [URL], files rows: [BookFile], comparable: (URL) -> String
+    ) -> (needed: [URL], notNeeded: [URL]) {
+        guard !copies.isEmpty else { return ([], []) }
+        func folder(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+        let folders = Set(copies.map { folder(comparable($0)) })
+        /// By folder and type, whether every file is at its name.
+        var whole: [String: Bool] = [:]
+        for row in rows where row.role == .audio && row.bookId != nil {
+            let url = store.url(for: row), place = folder(comparable(url))
+            guard folders.contains(place) else { continue }
+            let key = place + "/" + url.pathExtension.lowercased()
+            if whole[key] != false { whole[key] = Self.isFile(at: url) }
+        }
+        var needed: [URL] = [], notNeeded: [URL] = []
+        for copy in copies {
+            let name = copy.lastPathComponent
+            switch whole[folder(comparable(copy)) + "/" + Self.typeOfCopy(name)] {
+            case true?: notNeeded.append(copy)
+            case false?: needed.append(copy)
+            case nil: if !Self.isBookMendWriterFile(name) { needed.append(copy) }
+            }
+        }
+        return (needed, notNeeded)
     }
 
     /// Whether a working copy of BookMend's holds nothing that a file beside it does not:

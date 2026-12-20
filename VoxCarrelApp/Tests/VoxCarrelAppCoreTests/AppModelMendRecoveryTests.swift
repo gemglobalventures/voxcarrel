@@ -118,6 +118,20 @@ import VoxCarrelFixtures
         #expect(try summary { $0.mendCopies = copies }.mendCopies?.heading == "2 hidden copies were left by mends")
     }
 
+    /// One beside a book whose files are all there is not called the only copy.
+    @Test func AM53e_aCopyThatIsNotNeededIsSaidToBeSo() throws {
+        let copies = ["1.m4b", "1.m4b.sb-6f1c2a3b-Ab12Cd"].map { URL(fileURLWithPath: "/a/.bookmend-\($0)") }
+        let one = try summary { $0.mendCopiesNotNeeded = [copies[0]] }
+        #expect(one.mendCopies == nil && one.stranded == nil)
+        let section = try #require(one.spareCopies)
+        #expect(section.heading == "1 hidden copy is not needed" && section.lines.map(\.url) == [copies[0]])
+        #expect(section.detail.contains("at its name") && section.detail.contains("you can delete it"))
+        #expect(!section.detail.contains("may be all there is") && !section.detail.contains("Trash"))
+        let two = try #require(try summary { $0.mendCopiesNotNeeded = copies }.spareCopies)
+        #expect(two.heading == "2 hidden copies are not needed" && two.detail.contains("you can delete them"))
+        #expect(two.lines.count == 2)
+    }
+
     @Test func AM54d_anOriginalLeftBesideAReencodedFileIsToldOf() throws {
         let files = ["1", "2"].map { URL(fileURLWithPath: "/a/\($0).before-bookmend.m4b") }
         let one = try summary { $0.reencodeOriginals = [files[0]] }
