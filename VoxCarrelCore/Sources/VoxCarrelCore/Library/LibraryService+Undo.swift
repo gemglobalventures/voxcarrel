@@ -506,7 +506,7 @@ extension LibraryService {
         change.marksMovedBack = snapshot?.marksMoved
         if let markedSince, let book = snapshot?.books.first(where: { $0.bookId == markedSince.bookId }) {
             // Only now is each file where its row from before has it, on a second attempt too.
-            let found = partsMove(markedSince, rows: book.filesBefore)
+            let found = try partsMove(markedSince, rows: book.filesBefore)
             change.marksMovedBack = found.move.map { MarksMoved(move: $0, highlights: [], others: []) }
             report.marksLeft = found.withoutLength
         }

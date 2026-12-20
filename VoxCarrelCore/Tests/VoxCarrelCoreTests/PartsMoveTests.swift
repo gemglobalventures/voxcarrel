@@ -569,6 +569,64 @@ import VoxCarrelFixtures
         if marksFromTheStart { #expect(try kept(f) == before) } else { #expect(try sinceAreBack(f, lengths)) }
     }
 
+    /// The drive goes once the files are back and before their lengths are read.
+    @Test func AM73j_aPartThatCannotBeOpenedThenStopsTheUndoUntilItCan() throws {
+        let f = try F()
+        let (id, lengths, was) = try orderedUnmarked(f)
+        try markSince(f, id, lengths)
+        let since = try kept(f)
+        let url = try f.store.url(for: parts.rows(f, id)[1])
+        func lock(_ locked: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: locked ? 0 : 0o644], ofItemAtPath: url.path)
+        }
+        f.service.readPartLength = { [io = f.io] in
+            if $0.lastPathComponent == url.lastPathComponent { try lock(true) }
+            return try io.read($0).metadata.durationSeconds
+        }
+        let error = #expect(throws: LibraryError.self) { try f.service.undoLast() }
+        guard case .undoCutShort(let why, canTryAgain: true)? = error else { Issue.record("\(String(describing: error))"); return }
+        #expect(why.contains("\"\(url.lastPathComponent)\""), "\(why)")
+        #expect(try kept(f) == since && f.store.partsMoves().isEmpty)
+        f.service.readPartLength = nil
+        try lock(false)
+        #expect(try f.service.undoLastReporting().marksLeft == nil)
+        #expect(try sinceAreBack(f, lengths) && parts.sounds(f, id) == was && f.store.partsMoves().count == 1)
+    }
+
+    /// The whole library is gone at that moment, its folder with it: no file is there to open,
+    /// and that is not a part that was deleted.
+    @Test func AM73k_aLibraryThatIsAwayThenStopsTheUndoToo() throws {
+        let f = try F()
+        let (id, lengths, was) = try orderedUnmarked(f)
+        try markSince(f, id, lengths)
+        let root = f.store.libraryRoot, away = root.deletingLastPathComponent().appendingPathComponent("Away")
+        f.service.readPartLength = { _ in
+            if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.moveItem(at: root, to: away) }
+            return nil
+        }
+        let error = #expect(throws: LibraryError.self) { try f.service.undoLast() }
+        guard case .undoCutShort(_, canTryAgain: true)? = error else { Issue.record("\(String(describing: error))"); return }
+        try? FileManager.default.removeItem(at: root)
+        try FileManager.default.moveItem(at: away, to: root)
+        f.service.readPartLength = nil
+        try f.service.undoLast()
+        #expect(try sinceAreBack(f, lengths) && parts.sounds(f, id) == was && f.store.partsMoves().count == 1)
+    }
+
+    /// A part that was deleted will not come back: the Undo goes on, and says what it left.
+    @Test func AM73l_aPartThatIsGoneDoesNotHoldUpTheUndo() throws {
+        let f = try F()
+        let (id, lengths, _) = try orderedUnmarked(f)
+        try markSince(f, id, lengths)
+        let since = try kept(f), gone = try f.store.url(for: parts.rows(f, id)[0])
+        f.service.readPartLength = { [io = f.io] in
+            if $0.lastPathComponent == gone.lastPathComponent { try? FileManager.default.removeItem(at: $0) }
+            return try io.read($0).metadata.durationSeconds
+        }
+        #expect(try f.service.undoLastReporting().marksLeft == gone.lastPathComponent)
+        #expect(try kept(f) == since && f.store.partsMoves().isEmpty)
+    }
+
     /// Marks that could not go with the parts are at the times of the order that comes back.
     @Test func AM73e_marksThatWereLeftByTheOrderAreNotMovedByUndo() throws {
         let f = try F()

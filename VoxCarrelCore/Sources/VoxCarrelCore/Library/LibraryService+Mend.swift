@@ -827,14 +827,39 @@ extension LibraryService {
     /// The move an order was whose lengths were not read when it was made, once every part is
     /// back where `rows`, those from before it, have it.
     /// - Returns: No move where a part has no length to go by, and then the name of that part.
-    func partsMove(_ ordered: PartsOrdered, rows: [BookFile]) -> (move: PartsMove?, withoutLength: String?) {
+    /// - Throws: `LibraryError.undoCutShort` where a part cannot be opened now, which is not
+    ///   the same as having no length: once this Undo is committed the marks cannot be moved.
+    func partsMove(_ ordered: PartsOrdered, rows: [BookFile]) throws -> (move: PartsMove?, withoutLength: String?) {
         var seconds: [Double] = []
         for row in rows where row.role == .audio {
             let url = store.url(for: row)
-            guard let length = partLength(row, at: url) else { return (nil, url.lastPathComponent) }
+            var length = partLength(row, at: url)
+            if length == nil {
+                do {
+                    guard try isThereToRead(url) else { return (nil, url.lastPathComponent) }
+                } catch {
+                    throw LibraryError.undoCutShort(
+                        "\"\(url.lastPathComponent)\" could not be opened to see how long it is, and the book's bookmarks and marks "
+                            + "go by that: \(Self.describe(error))", canTryAgain: true)
+                }
+                // It opens now, so what kept it from being read may have passed.
+                length = partLength(row, at: url)
+            }
+            guard let length else { return (nil, url.lastPathComponent) }
             seconds.append(length)
         }
         return (PartsMove(bookId: ordered.bookId, seconds: seconds, order: ordered.order), nil)
+    }
+
+    /// Whether a file of the library is there and can be read. False only for one that was
+    /// taken away: where the library's folder is gone too, its drive is away.
+    /// - Throws: When the file cannot be read now.
+    private func isThereToRead(_ url: URL) throws -> Bool {
+        if try Self.stampNow(url) == nil, try Self.stampNow(layout.root) != nil { return false }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        _ = try handle.read(upToCount: 1)
+        return true
     }
 
     /// The length a player is told a part has (`FileMetadataIO.read`), from what is known of the
