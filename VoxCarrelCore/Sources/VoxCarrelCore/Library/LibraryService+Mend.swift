@@ -68,6 +68,9 @@ public enum MendReason {
         + "so nothing was changed. Ask for it again."
     public static let noTrackOrder = "The track numbers of this book's parts give no order: "
         + "a part has none, or two have the same."
+    /// Said of a part, where the marks of its book could not go with the parts.
+    public static let marksLeft = "Its length could not be read, so the bookmarks and marks of this book "
+        + "were left at the times they had."
 }
 
 /// The orders of a book's parts as a person was shown them, by the files' paths: rows are
@@ -782,6 +785,46 @@ extension LibraryService {
             guard let part = parts[index], let number = rows[index].id.flatMap({ numbers[$0] }) else { return false }
             return number.track != part.index || number.total != part.count
         })
+    }
+
+    /// How the times in a book change when its parts go from the order of `rows` to that of
+    /// `files`, which are the same ones where they are now. No move where the parts stay in
+    /// order, or the book has no bookmark or mark by time: no file is read then.
+    ///
+    /// - Parameter written: Which of `files` are to have their tags written.
+    /// - Returns: No move either where a part has no length to go by, and then which of `files`
+    ///   that is: with a guess the marks would be at other sound, and nothing would show it.
+    func partsMove(
+        of bookId: Int64, from rows: [BookFile], to files: [WorkingFile], written: Set<Int>
+    ) throws -> (move: PartsMove?, withoutLength: Int?) {
+        let before = rows.filter { $0.role == .audio }.compactMap(\.id)
+        let parts = files.indices.filter { files[$0].role == .audio }
+        let order = parts.compactMap { files[$0].existing?.id }.compactMap(before.firstIndex(of:))
+        guard order.count == before.count, order != Array(before.indices), try store.hasMarksByTime(bookId: bookId)
+        else { return (nil, nil) }
+        var seconds = [Double](repeating: 0, count: before.count)
+        for (part, index) in zip(order, parts) {
+            guard let length = partLength(files[index], isWritten: written.contains(index)) else { return (nil, index) }
+            seconds[part] = length
+        }
+        return (PartsMove(bookId: bookId, seconds: seconds, order: order), nil)
+    }
+
+    /// The length a player is told a part has (`FileMetadataIO.read`), from what is known of the
+    /// file where that will do. Nil when there is none to go by.
+    private func partLength(_ file: WorkingFile, isWritten: Bool) -> Double? {
+        func known() -> Double? {
+            // Read by this save already, as its tags are to be written.
+            if isWritten { return file.before?.metadata.durationSeconds }
+            if let problem = file.existing?.lengthProblem { return problem.trueSeconds }
+            if let unmeasured = file.existing?.lengthUnmeasured, unmeasured.describes(fileAt: file.url) {
+                return unmeasured.statedSeconds
+            }
+            if let measured = file.existing?.lengthMeasured, measured.describes(fileAt: file.url) { return measured.seconds }
+            if let readPartLength { return try? readPartLength(file.url) }
+            return try? metadataIO.read(file.url).metadata.durationSeconds
+        }
+        return known().flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
     /// The numbers in the tags of a book's parts.

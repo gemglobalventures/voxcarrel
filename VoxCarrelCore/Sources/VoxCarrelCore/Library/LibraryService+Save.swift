@@ -212,6 +212,17 @@ extension LibraryService {
             return .failed(Self.reason(for: error))
         }
 
+        // The marks of the book go with its parts. Worked out while nothing has been touched.
+        var partsMove: PartsMove?
+        var withoutLength: Int?
+        if edit.audioOrder != nil {
+            do {
+                (partsMove, withoutLength) = try self.partsMove(of: edit.bookId, from: rows, to: files, written: written)
+            } catch {
+                return .failed(Self.reason(for: error))
+            }
+        }
+
         let partsBefore = Dictionary(
             zip(rows.map(\.id), Self.partPositions(for: rows.map(\.role))), uniquingKeysWith: { first, _ in first })
         if edit.audioOrder != nil {
@@ -294,9 +305,13 @@ extension LibraryService {
                 bookId: edit.bookId, bookBefore: book, filesBefore: rows,
                 fileStates: files.compactMap(\.state), storedCoverBefore: storedCoverBefore),
             storedCover: edit.cover, records: records)
-        return .saved(
-            writeIndex: operation.writes.count - 1, refiled: !moves.isEmpty,
-            problems: Self.fileProblems(files))
+        if let partsMove { operation.partsMove = partsMove }
+        var problems = Self.fileProblems(files)
+        if let withoutLength {
+            problems.append(
+                FileProblem(file: files[withoutLength].url.lastPathComponent, reason: MendReason.marksLeft, isNote: true))
+        }
+        return .saved(writeIndex: operation.writes.count - 1, refiled: !moves.isEmpty, problems: problems)
     }
 
     /// An edit to a book with no files (one owned elsewhere): only the database and the

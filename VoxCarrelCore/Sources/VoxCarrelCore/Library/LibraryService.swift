@@ -75,6 +75,10 @@ public final class LibraryService {
     /// How a file's track and disc numbers are read. A test seam.
     var readTrackNumber: TrackNumberReader = LibraryService.trackNumberWithBookMend
 
+    /// How the length of a part is read for moving the marks of its book, in place of
+    /// `metadataIO`. A test seam.
+    var readPartLength: ((URL) throws -> Double?)?
+
     /// The numbers of the parts that `putPartsInOrder` is saving the order of, by file: read
     /// for choosing the order, and not read again by the save.
     var partNumbersRead: PartNumbers = [:]
@@ -1094,6 +1098,9 @@ public final class LibraryService {
         var leftPartsOut: Bool {
             partsOrder.map { order in !snapshots.contains { $0.bookId == order.bookId } } ?? false
         }
+        /// How the times of that book's marks change with the order; nil where it has none by
+        /// time, or they cannot be moved.
+        var partsMove: PartsMove?
         var writes: [LibraryChange.BookWrite] = []
         /// One per write, in the same order. `bookId` is filled in at commit for new books.
         var snapshots: [BookSnapshot] = []
@@ -1149,13 +1156,14 @@ public final class LibraryService {
         change.upNextAdded = operation.upNextAdded
         change.upNextRemoved = operation.upNextRemoved
         change.readwise = operation.readwise
+        change.partsMove = operation.partsMove
         if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
         let books: [Book]
         do {
             try beforeCommit?()
-            books = try store.apply(change) { written in
+            books = try store.apply(change) { written, marksMoved in
                 var snapshot = OperationSnapshot(token: operation.token, books: operation.snapshots)
                 snapshot.merge = operation.merge
                 snapshot.restoresReading = operation.restoresReading
@@ -1164,6 +1172,7 @@ public final class LibraryService {
                 snapshot.upNextRemoved = operation.upNextRemoved
                 snapshot.sessionsBefore = operation.readwise.sessionsBefore
                 snapshot.answersBefore = operation.readwise.answersBefore
+                snapshot.marksMoved = marksMoved
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }

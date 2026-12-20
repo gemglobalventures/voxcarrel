@@ -858,8 +858,8 @@ import VoxCarrelFixtures
         #expect(sheet.orders == [.names] && sheet.order == .names && sheet.noTracksNote == MendText.noTrackOrder)
     }
 
-    /// Bookmarks and marks are kept by their time in the whole book, and stay at that time.
-    @Test func AM32g_theSheetSaysBeforehandThatPlacesAndMarksAreNotMoved() async throws {
+    /// Bookmarks and marks go with the parts, and a place that only a player keeps cannot.
+    @Test func AM32g_theSheetSaysBeforehandWhatGoesWithTheParts() async throws {
         let h = try await library([("Parts", [part("1.m4a", track: "2"), part("2.m4a", seconds: 2.5, track: "1")])])
         let store = try h.store(), id = try #require(h.detail?.row.id)
         func note() async throws -> String {
@@ -872,27 +872,47 @@ import VoxCarrelFixtures
         }
         // A place is kept by the player, and not in the catalogue: it is said of any book.
         #expect(try await note() == MendText.placesStay)
-        // Marks by page, by nothing, or by the time of Audible's own recording are not touched by it.
+        // Marks by page, by nothing, or by the time of another recording are not touched by it:
+        // Audible's own, and for Readwise it is not known which.
         try store.apply(
             highlights: [
                 mark(.kindle, "page", .page), mark(.own, "none", nil), mark(.audible, "clip", .time),
-                mark(.own, "audible:B0:place", .time),
+                mark(.own, "audible:B0:place", .time), mark(.readwise, "r", .time),
             ], removing: [])
         #expect(try await note() == MendText.placesStay)
 
         for source in [HighlightSource.player, .gleeman, .own] {
             try store.apply(highlights: [mark(source, "by time", .time)], removing: [])
-            #expect(try await note() == MendText.marksStay, "\(source)")
+            #expect(try await note() == MendText.marksMove, "\(source)")
             try store.apply(highlights: [], removing: [(source: source, sourceId: "by time")])
         }
         #expect(try await note() == MendText.placesStay)
-        // Another person's are theirs, and stay where they are too.
+        // Another person's go with the parts too.
         try await store.dbQueue.write { db in
             var other = PatronMark(patronId: 2, bookId: id, source: .player, sourceId: "m", text: "", location: 3, locationKind: .time)
             try other.insert(db)
         }
-        #expect(try await note() == MendText.marksStay)
+        #expect(try await note() == MendText.marksMove)
         #expect(h.model.undoLabel == nil)
-        for text in [MendText.marksStay, MendText.placesStay] { #expect(text.contains("not moved with the parts")) }
+        for text in [MendText.marksMove, MendText.placesStay] {
+            #expect(text.lowercased().contains("a place") && text.contains("another spot"))
+        }
+    }
+
+    @Test func AM72k_theNoteOfMarksLeftIsShown() async throws {
+        let h = try await library([("Parts", [part("1.m4a", track: "2"), part("2.m4a", seconds: 2.5, track: "1")])])
+        let id = try #require(h.detail?.row.id)
+        let mark = Highlight(bookId: id, source: .player, sourceId: "m", text: "", location: 3, locationKind: .time)
+        try h.store().apply(highlights: [mark], removing: [])
+        // As where only the names are wrong, and the length of a part cannot be read.
+        try M.setTrack("2/2", in: try url(h, 0))
+        try M.setTrack("1/2", in: try url(h, 1))
+        try await h.model.worker?.withService { $0.readPartLength = { _ in nil } }
+        try await press(h, "Put Parts in Order…")
+        await h.model.putPartsInOrder(order: .tracks)
+        let result = try #require(h.model.result)
+        #expect(result.problems.count == 1 && result.problems.first?.detail.hasSuffix(MendReason.marksLeft) == true)
+        #expect(!result.headline.contains("could not") && h.model.undoLabel == "Put the parts of Parts in order")
+        #expect(try h.store().highlights(forBook: id).map(\.location) == [3])
     }
 }

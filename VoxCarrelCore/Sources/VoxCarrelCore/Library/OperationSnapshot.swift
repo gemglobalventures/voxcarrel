@@ -16,7 +16,9 @@ struct OperationSnapshot: Codable, Equatable {
     /// 5 added `genreList`: code that does not know it would empty the journal and
     /// leave the list and the books as the change made them.
     /// 6 is for a snapshot with mended audio files (`BookSnapshot.audioMends`): code that
-    /// does not know them would take the operation back and leave the files mended.
+    /// does not know them would take the operation back and leave the files mended. It is also
+    /// for an order of parts that moved marks (`marksMoved`): such code would put the files
+    /// back and leave the marks at the times they have in the other order.
     static let currentVersion = 6
 
     /// The oldest layout whose code can act on this snapshot safely: 1, unless it
@@ -68,6 +70,12 @@ struct OperationSnapshot: Codable, Equatable {
     var sessionsBefore: [ReadingSession] = []
     var answersBefore: [ReadwiseAnswer] = []
 
+    /// Set when the operation put a book's parts in order and its marks went with them: undo
+    /// takes them back.
+    var marksMoved: MarksMoved? {
+        didSet { if marksMoved != nil { version = max(version, 6) } }
+    }
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -88,6 +96,7 @@ struct OperationSnapshot: Codable, Equatable {
         upNextRemoved = try c.decodeIfPresent([Int64].self, forKey: .upNextRemoved) ?? []
         sessionsBefore = try c.decodeIfPresent([ReadingSession].self, forKey: .sessionsBefore) ?? []
         answersBefore = try c.decodeIfPresent([ReadwiseAnswer].self, forKey: .answersBefore) ?? []
+        marksMoved = try c.decodeIfPresent(MarksMoved.self, forKey: .marksMoved)
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.
