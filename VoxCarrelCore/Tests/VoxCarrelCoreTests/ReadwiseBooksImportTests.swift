@@ -408,6 +408,113 @@ import VoxCarrelFixtures
         #expect(try bringIn(f, [reading]).matched.map(\.note) == ["Adds the day it was started"])
     }
 
+    // MARK: What the owner put right here stays
+
+    @Test func aReadingTakenAwayHereIsNotBroughtInAgain() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        let books = [walden(finished: evening(12, 2), rating: 4)]
+        try bringIn(f, books, sessions(2, of: "1"))
+        let line = try #require(try f.store.readings(forBook: id).first?.id)
+        try f.store.removeReading(id: line)
+        #expect(try bringIn(f, books, sessions(2, of: "1")).changesNothing)
+        #expect(try f.store.readings(forBook: id).isEmpty)
+        // A session more is still brought in, and alone.
+        #expect(try bringIn(f, books, sessions(3, of: "1")).matched.map(\.note) == ["Adds 1 session"])
+        #expect(try f.store.readings(forBook: id).isEmpty)
+    }
+
+    @Test func aDayPutRightHereIsNotASecondReading() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        let books = [walden(finished: evening(12, 12))]
+        try bringIn(f, books)
+        let line = try #require(try f.store.readings(forBook: id).first?.id)
+        try f.store.changeReading(id: line, to: evening(12, 1))
+        #expect(try bringIn(f, books).changesNothing)
+        #expect(try f.store.readings(forBook: id).map(\.finished) == [evening(12, 1)])
+    }
+
+    @Test func aBookTakenOutOfUpNextOrTakenUpAgainStaysSo() throws {
+        let f = try F()
+        let kim = try add(f, "Kim", "Rudyard Kipling"), walden = try add(f, "Walden", "Henry David Thoreau")
+        let books = [
+            ReadwiseBook(id: "5", title: "Kim", authors: ["Rudyard Kipling"], shelf: "want_to_read"),
+            self.walden(shelf: "did_not_finish"),
+        ]
+        try bringIn(f, books)
+        #expect(try f.store.upNextIds() == [kim])
+        try f.service.removeFromUpNext([kim])
+        try f.service.setReadStatus(.inProgress, for: [walden])
+        #expect(try bringIn(f, books).changesNothing)
+        #expect(try f.store.upNextIds().isEmpty && f.store.book(id: walden)?.readStatus == .inProgress)
+    }
+
+    @Test func aRatingGivenThereLaterIsBroughtInWithoutTheReading() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        try bringIn(f, [walden(finished: evening(12, 2))])
+        try f.store.removeReading(id: try #require(try f.store.readings(forBook: id).first?.id))
+        #expect(try bringIn(f, [walden(finished: evening(12, 2), rating: 4)]).matched.map(\.note) == ["Adds a rating"])
+        #expect(try f.store.readings(forBook: id).isEmpty && f.store.book(id: id)?.rating == 4)
+        // Read again there: that is new.
+        #expect(try bringIn(f, [walden(finished: evening(12, 20), rating: 4)]).matched.count == 1)
+        #expect(try f.store.readings(forBook: id).count == 1)
+    }
+
+    @Test func afterUndoItCanAllBeBroughtInAgain() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        try bringIn(f, [walden(finished: evening(12, 2))])
+        try f.service.undoLast()
+        try bringIn(f, [walden(finished: evening(12, 2))])
+        #expect(try f.store.readings(forBook: id).count == 1)
+        // And saying it is another book brings it in there.
+        let other = try add(f, "Walden Two", "Henry David Thoreau")
+        try bringIn(f, [walden(finished: evening(12, 2))], answers: ["1": other])
+        #expect(try f.store.readings(forBook: other).count == 1)
+    }
+
+    /// What was here already is remembered too, once something is brought in.
+    @Test func aReadingThatWasHereBeforeIsNotBroughtInOnceItsDayIsPutRight() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau") { $0.setReadStatus(.finished, on: evening(12, 12)) }
+        try add(f, "Kim", "Rudyard Kipling")
+        let books = [
+            walden(finished: evening(12, 12)), ReadwiseBook(id: "5", title: "Kim", authors: ["Rudyard Kipling"], shelf: "finished", finished: evening(12, 1)),
+        ]
+        #expect(try bringIn(f, books).matched.map(\.title) == ["Kim"])
+        try f.store.changeReading(id: try #require(try f.store.readings(forBook: id).first?.id), to: evening(12, 1))
+        #expect(try bringIn(f, books).changesNothing)
+    }
+
+    /// A day that many books were marked finished on is no finish to rely on, and gives way
+    /// to one Readwise knows; but not the reading its other entry was brought in as.
+    @Test func theReadingOfOneEntryIsNotGivenTheDayOfTheOther() throws {
+        let f = try F()
+        for index in 0..<8 { try add(f, "Book \(index)", "An Author") { $0.setReadStatus(.finished, on: self.evening(11, 2)) } }
+        let id = try add(f, "Walden", "Henry David Thoreau") { $0.setReadStatus(.finished, on: evening(11, 2)) }
+        try add(f, "Kim", "Rudyard Kipling")
+        let kim = ReadwiseBook(id: "5", title: "Kim", authors: ["Rudyard Kipling"], shelf: "finished", finished: evening(12, 1))
+        try bringIn(f, [walden("1", finished: evening(11, 2)), kim])
+        try bringIn(f, [walden("1", finished: evening(11, 2)), kim, walden("2", finished: evening(12, 14))])
+        let days = try f.store.readings(forBook: id).compactMap(\.finished).map { Calendar.current.startOfDay(for: $0) }
+        #expect(Set(days) == Set([evening(11, 2), evening(12, 14)].map { Calendar.current.startOfDay(for: $0) }))
+    }
+
+    @Test func aRatingBeyondReasonDoesNotStopTheApp() throws {
+        let f = try F()
+        let id = try add(f, "Walden", "Henry David Thoreau")
+        try bringIn(f, [walden(finished: evening(12, 2), rating: 1e30)])
+        #expect(try f.store.book(id: id)?.rating == 5)
+    }
+
+    @Test func whatCouldNotBeReadIsCounted() throws {
+        let f = try F()
+        let read = ReadwiseBooksRead(books: [], sessions: [], unread: 3)
+        #expect(try f.service.bringInReadwiseBooks(read, apply: false).unread == 3)
+    }
+
     // MARK: At the size of a library
 
     @Test func aLargeLibraryIsReadNoMoreOftenThanASmallOne() throws {

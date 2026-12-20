@@ -64,7 +64,9 @@ public enum ReadwiseReader {
                 await wait(pause)
                 continue
             }
-            guard status != 401, status != 403 else { throw ReadwiseError.refused }
+            // A page that is not Readwise's own answer says nothing of the token.
+            let isReadwises = (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
+            guard status != 401, status != 403 || !isReadwises else { throw ReadwiseError.refused }
             guard status == 200, let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let results = answer["results"] as? [Any]
             else { throw ReadwiseError.unreadable }

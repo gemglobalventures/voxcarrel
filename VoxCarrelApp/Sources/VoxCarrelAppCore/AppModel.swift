@@ -388,6 +388,12 @@ public final class AppModel {
         closeAudibleImport()
         closeAudiobookshelfImport()
         closeKindleImport()
+        // What was read was matched to the books of the library shown before: brought in
+        // here it would land on whichever books have the same ids.
+        if readwiseBooks != nil { cancelReadwiseConnect() }
+        readwiseBooks?.reading?.cancel()
+        readwiseBooks = nil
+        readingHistory = nil
         audibleCovers?.cancel()
         // The same for highlights: those to bring in, and the sheet of a book's own.
         closeHighlightsImport()
@@ -959,6 +965,8 @@ public final class AppModel {
             return row
         }
         if marked != rows { rows = marked }
+        // Statistics has its sizes from here.
+        if showsStatistics { await statistics.reload() }
     }
 
     /// Reads everything again after the library may have changed: sidebar, undo label,

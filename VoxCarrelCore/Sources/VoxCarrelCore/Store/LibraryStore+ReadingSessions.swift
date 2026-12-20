@@ -50,6 +50,36 @@ struct ReadwiseAnswer: Codable, Equatable, Sendable {
     var readwiseId: String
     var bookId: Int64?
     var batchId: Int64?
+    /// What Readwise said of the book when it was last brought in.
+    var taken: ReadwiseTaken?
+}
+
+/// What was brought in of a book of Readwise Books. While Readwise says the same it is not
+/// brought in again: what the owner has put right since stays as they put it.
+struct ReadwiseTaken: Codable, Equatable, Sendable {
+    var shelf: String
+    var started: Date?
+    var finished: Date?
+    var rating: Double?
+
+    init(_ book: ReadwiseBook) {
+        shelf = book.shelf
+        started = book.started
+        finished = book.shelf == "did_not_finish" ? book.finished ?? book.shelved : book.finished
+        rating = book.rating
+    }
+
+    /// Whether the two say the same of the reading, whatever the rating.
+    func isSameReading(as other: ReadwiseTaken) -> Bool {
+        func same(_ a: Date?, _ b: Date?) -> Bool {
+            switch (a, b) {
+            case (nil, nil): true
+            case (let a?, let b?): abs(a.timeIntervalSince(b)) < 1
+            default: false
+            }
+        }
+        return shelf == other.shelf && same(started, other.started) && same(finished, other.finished)
+    }
 }
 
 /// What an operation does to the sessions and answers of Readwise Books.
@@ -87,6 +117,12 @@ extension LibraryStore {
             t.column("bookId", .integer)
             t.column("batchId", .integer)
         }
+    }
+
+    /// What was brought in of each book of Readwise Books, added when it is not there yet.
+    static func addReadwiseTaken(_ db: Database) throws {
+        guard try !db.columns(in: "readwiseBook").contains(where: { $0.name == "taken" }) else { return }
+        try db.alter(table: "readwiseBook") { $0.add(column: "taken", .text) }
     }
 
     /// Every session with a book that is in the library, oldest first; each is of the
@@ -152,7 +188,10 @@ extension LibraryStore {
 
     private static func storedAnswers(in db: Database) throws -> [ReadwiseAnswer] {
         try Row.fetchAll(db, sql: "SELECT * FROM readwiseBook ORDER BY readwiseId").map {
-            ReadwiseAnswer(readwiseId: $0["readwiseId"], bookId: $0["bookId"], batchId: $0["batchId"])
+            let taken: String? = $0["taken"]
+            return ReadwiseAnswer(
+                readwiseId: $0["readwiseId"], bookId: $0["bookId"], batchId: $0["batchId"],
+                taken: taken.flatMap { try? JSONDecoder().decode(ReadwiseTaken.self, from: Data($0.utf8)) })
         }
     }
 
@@ -182,8 +221,11 @@ extension LibraryStore {
         }
         for answer in writes.answers {
             try db.execute(
-                sql: "INSERT OR REPLACE INTO readwiseBook (readwiseId, bookId, batchId) VALUES (?, ?, ?)",
-                arguments: [answer.readwiseId, answer.bookId, batchId ?? answer.batchId])
+                sql: "INSERT OR REPLACE INTO readwiseBook (readwiseId, bookId, batchId, taken) VALUES (?, ?, ?, ?)",
+                arguments: [
+                    answer.readwiseId, answer.bookId, batchId ?? answer.batchId,
+                    try answer.taken.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) },
+                ])
         }
     }
 }

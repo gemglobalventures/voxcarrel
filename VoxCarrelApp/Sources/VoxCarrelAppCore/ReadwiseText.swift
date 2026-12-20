@@ -42,6 +42,10 @@ public enum ReadwiseText {
 
     static let cannotListen = "VoxCarrel could not wait on this Mac for Readwise's answer. Try again."
     static let cannotKeep = "The sign-in could not be kept on this Mac, so Readwise was not connected."
+    static let renewedNotKept =
+        "The renewed Readwise sign-in could not be kept on this Mac. It works until you quit VoxCarrel; after that, sign in again."
+    static let notToldOfTheEnd =
+        "VoxCarrel has forgotten the sign-in, but Readwise could not be told. To end it there too, remove VoxCarrel in your Readwise account."
     static let timedOut = "Nothing came back from Readwise's page. Sign in again when you are ready."
     public static let ended = "Signed out by Readwise. Sign in again. What you brought in stays here."
 
@@ -83,6 +87,11 @@ public enum ReadwiseText {
 
     public static func read(books: Int, sessions: Int) -> String {
         "\(count(books, "book")) and \(count(sessions, "session")) read. Nothing changes until you press Bring In."
+    }
+
+    /// Said under the counts when some of what Readwise answered was of no use; nil when all was.
+    public static func notRead(_ count: Int) -> String? {
+        count == 0 ? nil : "\(count.formatted()) \(count == 1 ? "entry or date" : "entries or dates") in Readwise Books could not be read."
     }
 
     /// What is said in place of the counts when there is nothing to bring in; nil when there is.

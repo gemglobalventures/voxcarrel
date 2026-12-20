@@ -350,6 +350,14 @@ struct HistoryPlan {
         return "\(note). Finished \(here) here, \(there) there: kept as one reading, with your date"
     }
 
+    /// Leaves a reading brought in before as it is: no other row's date is given to it.
+    mutating func keep(_ item: ReadingHistoryItem) {
+        for day in item.readOn {
+            guard let same = nearest(to: day, in: .current), let id = days[same].readingId else { continue }
+            replaceable.removeAll { $0 == id }
+        }
+    }
+
     /// Takes what a row says into the plan, filling only what is empty. False when the
     /// row adds nothing.
     mutating func take(_ item: ReadingHistoryItem, list: String) -> Bool {
@@ -431,6 +439,14 @@ struct HistoryPlan {
             gainedPages = true
         }
         return readings.count > was.0 || book != was.1
+    }
+
+    /// Takes a rating alone, where the book has none.
+    mutating func take(rating: Int) -> Bool {
+        guard patronId == nil, book.rating == 0, rating > 0 else { return false }
+        book.rating = rating
+        gainedRating = true
+        return true
     }
 
     /// The reading nearest to a day, among those no more than `withinDays` from it.

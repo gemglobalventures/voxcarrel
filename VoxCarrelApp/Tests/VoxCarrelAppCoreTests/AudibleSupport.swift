@@ -30,6 +30,9 @@ final class FakeAudibleTransport: AudibleTransport, @unchecked Sendable {
         set { lock.withLock { storedGate = newValue } }
     }
 
+    /// Keys refused the first time they are used.
+    var refusedOnce: Set<String> = []
+
     func answer(_ path: String, with object: Any, status: Int = 200) {
         let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
         lock.withLock { storedAnswers[path] = (data, status) }
@@ -54,6 +57,10 @@ final class FakeAudibleTransport: AudibleTransport, @unchecked Sendable {
         lock.withLock { storedAsked.append(request) }
         await gate?.wait()
         if fails { throw AudibleAccountError.notReachable }
+        if let key = refusedOnce.first(where: { request.value(forHTTPHeaderField: "Authorization") == "Bearer \($0)" }) {
+            refusedOnce.remove(key)
+            return (Data("{}".utf8), 401)
+        }
         let path = request.url?.path ?? ""
         let whole = path + "?" + (request.url?.query ?? "")
         let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)

@@ -58,6 +58,26 @@ import VoxCarrelCore
         #expect(try await s.h.model.readwiseKey() == .token("abc123"))
     }
 
+    /// The window that waited for the sign-in has gone with the library it was about.
+    @Test func openingAnotherLibraryStopsWaitingForTheSignIn() async throws {
+        let s = try await Self.setup()
+        s.back.comesBack = nil
+        s.h.model.beginReadwiseBooks()
+        #expect(s.h.model.readwiseBooks != nil)
+        let connecting = Task { await s.h.model.connectReadwise() }
+        for _ in 0..<400 where s.h.opener.openedWeb.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+        #expect(s.h.model.readwiseIsConnecting)
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: other) }
+        _ = try LibraryStore(libraryRoot: other)
+        await s.h.model.chooseLibrary(other)
+        for _ in 0..<200 where s.h.model.readwiseIsConnecting { try? await Task.sleep(nanoseconds: 5_000_000) }
+        #expect(!s.h.model.readwiseIsConnecting)
+        s.h.model.cancelReadwiseConnect()
+        await connecting.value
+    }
+
     @Test func cancellingSaysNothingAndTimingOutSaysSo() async throws {
         let s = try await Self.setup()
         s.back.comesBack = nil
@@ -152,5 +172,33 @@ import VoxCarrelCore
         #expect(refused?.statusCode == 404)
         _ = try await URLSession.shared.data(from: own)
         #expect(await listener.returned() == own)
+    }
+
+    /// Keeps what it is first given, and nothing after.
+    private final class FullStore: ReadwiseSignInStore, @unchecked Sendable {
+        var kept: ReadwiseSession?
+        init(_ kept: ReadwiseSession) { self.kept = kept }
+        func load() -> ReadwiseSession? { kept }
+        func save(_ session: ReadwiseSession) throws { throw CocoaError(.fileWriteOutOfSpace) }
+        func remove() { kept = nil }
+    }
+
+    @Test func aRenewedKeyThatCannotBeKeptIsSaid() async throws {
+        let s = try await Self.setup()
+        s.h.model.useReadwiseSignIns(FullStore(expiring(inDays: 5)))
+        #expect(try await s.h.model.readwiseKey() == .signIn("rw_at_one"))
+        #expect(s.h.model.readwiseProblem == ReadwiseText.renewedNotKept)
+    }
+
+    @Test func disconnectingWhenReadwiseCannotBeToldSaysWhatToDo() async throws {
+        let s = try await Self.setup()
+        await s.h.model.connectReadwise()
+        s.h.audible.fails = true
+        await s.h.model.disconnectReadwise()
+        #expect(s.h.model.readwiseProblem == ReadwiseText.notToldOfTheEnd)
+        // A token pasted after it is a connection, and nothing is wrong any more.
+        s.h.model.readwiseTokenDraft = "abc123"
+        s.h.model.saveReadwiseToken()
+        #expect(s.h.model.isReadwiseConnected && s.h.model.readwiseProblem == nil)
     }
 }

@@ -123,7 +123,7 @@ import VoxCarrelFixtures
             try store.insert(book, files: [])
             before = try dump(store)
             try store.dbQueue.write { db in
-                try db.execute(sql: "DROP TABLE readingSession; DROP TABLE readwiseBook; DELETE FROM grdb_migrations WHERE identifier = 'v34';")
+                try db.execute(sql: "DROP TABLE readingSession; DROP TABLE readwiseBook; DELETE FROM grdb_migrations WHERE identifier IN ('v34', 'v35');")
             }
         }
         let store = try LibraryStore(libraryRoot: root)

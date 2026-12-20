@@ -46,6 +46,12 @@ struct ReadwiseBooksSheet: View {
             Text(ReadwiseText.nothingToBringIn(report) ?? ReadwiseText.read(books: report.books, sessions: report.sessions))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("readwiseBooks.message")
+            if let notRead = ReadwiseText.notRead(report.unread) {
+                Text(notRead)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("readwiseBooks.notRead")
+            }
             lists(report)
             if let notice = session.notice {
                 Text(notice)

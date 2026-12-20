@@ -673,6 +673,10 @@ public final class LibraryStore: Sendable {
             // The time spent with each book, and which book here a book of Readwise Books is.
             try addReadingSessions(db)
         }
+        migrator.registerMigration("v35") { db in
+            // What Readwise Books said when it was brought in: the same is not brought in again.
+            try addReadwiseTaken(db)
+        }
         return migrator
     }
 
