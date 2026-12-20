@@ -172,20 +172,31 @@ import ZIPFoundation
         }
     }
 
-    /// XD7b: every package the app is built with is named by its address, and the Apache
-    /// licence is there once, whole and word for word, with BookMend's own notice.
+    /// XD7b: every package the app is built with has an entry, with its address and the words
+    /// of its licence, and the Apache licence is there once, whole and word for word, with
+    /// BookMend's own notice.
     @Test func XD7b_everyPackageIsNamedAndTheApacheLicenceIsWhole() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: app.appendingPathComponent("Resources/Acknowledgements.txt"), encoding: .utf8)
         struct Resolved: Decodable {
-            struct Pin: Decodable { var location: String }
+            struct Pin: Decodable { var identity: String, location: String }
             var pins: [Pin]
         }
         let resolved = try JSONDecoder().decode(Resolved.self, from: Data(contentsOf: app.appendingPathComponent("Package.resolved")))
-        #expect(!resolved.pins.isEmpty)
+        // A new package needs a line here, and its licence in the file.
+        let licences = [
+            "bookmend": "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+            "cxxtaglib": "MOZILLA PUBLIC LICENSE",
+            "grdb.swift": "Permission is hereby granted, free of charge",
+            "zipfoundation": "Permission is hereby granted, free of charge",
+        ]
+        #expect(Set(resolved.pins.map(\.identity)) == Set(licences.keys))
+        let entries = text.components(separatedBy: "\n" + String(repeating: "=", count: 78) + "\n")
         for pin in resolved.pins {
             let address = pin.location.hasSuffix(".git") ? String(pin.location.dropLast(4)) : pin.location
-            #expect(text.contains(address), "missing \(address)")
+            let entry = entries.first { $0.contains(address) }
+            #expect(entry != nil, "no entry for \(address)")
+            #expect(entry?.contains(try #require(licences[pin.identity])) == true, "no licence with \(address)")
         }
         #expect(text.contains("BookMend\nCopyright 2026 gvdb\n\nThe BookMend name and icon are not covered by the Apache 2.0 licence.\n"))
         // From its heading to its last line, as in BookMend's LICENSE.

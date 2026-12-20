@@ -23,8 +23,9 @@ import VoxCarrelFixtures
     @Test(.enabled(if: folder != nil, "set VOXCARREL_REAL_BOOKS to a folder with a copy of The Housemaid.m4b"))
     func AM42c_theHousemaidIsMendedAndPutBack() throws {
         let folder = try #require(Self.folder)
-        // A library is never worked from, not even to copy a book out of it.
-        try #require(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("VoxCarrel.sqlite").path))
+        // Not a folder that holds a library's catalogue, or the note that it is kept on the Mac.
+        // A folder further down in a library is not told from any other: it is for whoever runs this.
+        try #require(!CatalogueHome.isLibraryFolder(folder))
         try mendAndPutBack(folder.appendingPathComponent("The Housemaid.m4b"), damagedAt: 7 * 3600 + 6 * 60 + 38, packets: 11)
     }
 

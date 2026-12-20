@@ -40,21 +40,40 @@ import VoxCarrelFixtures
         #expect(report.found[.audioDamaged]?.contains(worn) == true)
     }
 
-    /// From the sound of a real file to the list, and off it once another copy is in its place.
-    @Test func AM42b_aListenPutsABookOnTheListAndAnotherCopyTakesItOff() throws {
-        let f = try F()
+    /// A book with over a minute of damaged sound, listened to; and its file as it was before.
+    private func wornBook(_ f: F) throws -> (id: Int64, file: URL, whole: Data) {
         let made = try f.makeM4B("a.m4b", tags: F.meta("x", "y"), seconds: 90)
         let id = try f.importNew([made], F.meta("Worn", "Ann Author"))
         let url = f.store.url(for: try #require(try f.store.files(bookId: id).first))
         let whole = try Data(contentsOf: url)
-        #expect(try f.service.tidyFindings()[.audioWorthReplacing] == nil)
-        // Over a minute of it.
         try ListenThroughBookTests.damage(url, packets: Array(200..<3_200))
+        #expect(try listed(f) == nil)
         try f.service.listenThrough(bookId: id)
-        #expect(try f.service.tidyFindings()[.audioWorthReplacing] == [id])
+        #expect(try listed(f) == [id])
+        return (id, url, whole)
+    }
 
-        try whole.write(to: url)
-        try f.service.listenThrough(bookId: id)
-        #expect(try f.service.tidyFindings()[.audioWorthReplacing] == nil)
+    private func listed(_ f: F) throws -> [Int64]? { try f.service.tidyFindings()[.audioWorthReplacing] }
+
+    /// Check Files alone is enough to know that the sound listened to is gone.
+    @Test func AM42b_aBookLeavesTheListByCheckFilesOnceItsFileIsReplaced() throws {
+        let f = try F()
+        let book = try wornBook(f)
+        // Nothing has changed: it stays.
+        try f.service.checkFiles()
+        #expect(try listed(f) == [book.id])
+        try book.whole.write(to: book.file)
+        try f.service.checkFiles()
+        #expect(try listed(f) == nil)
+    }
+
+    @Test func AM42e_aMendTakesABookOffTheListAndUndoPutsItBack() throws {
+        let f = try F()
+        let book = try wornBook(f)
+        let file = try #require(try f.store.files(bookId: book.id).first?.id)
+        #expect(try f.service.mendAudio(fileIds: [file], kinds: [.silence]).mended.count == 1)
+        #expect(try listed(f) == nil)
+        _ = try f.service.undoLast()
+        #expect(try listed(f) == [book.id])
     }
 }
