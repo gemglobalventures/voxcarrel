@@ -539,6 +539,36 @@ import VoxCarrelFixtures
         #expect(try sinceAreBack(f, lengths) && parts.sounds(f, id) == was && f.store.partsMoves().count == 1)
     }
 
+    /// The files were given the names of the order again by hand before the second try: whether
+    /// the marks were made before the order or since, each length is of the right part.
+    @Test(arguments: [false, true], [false, true])
+    func AM73i_filesNamedForwardAgainInBetweenAreMeasuredWhereTheyBelong(marksFromTheStart: Bool, all: Bool) throws {
+        let f = try F()
+        let id: Int64, lengths: [Double], was: [String?], before: Kept
+        if marksFromTheStart {
+            (id, lengths, before) = try marked(f)
+            was = try parts.sounds(f, id)
+            try order(f, id)
+        } else {
+            (id, lengths, was) = try orderedUnmarked(f)
+            try markSince(f, id, lengths)
+            before = try kept(f)
+        }
+        let urls = try parts.rows(f, id).map { f.store.url(for: $0) }
+        f.service.beforeCommit = { throw Boom() }
+        #expect(throws: Boom.self) { try f.service.undoLast() }
+        f.service.beforeCommit = nil
+        // As the order has them, or only two of them exchanged.
+        let aside = urls[0].deletingLastPathComponent().appendingPathComponent("aside")
+        let names = all ? [1, 2, 0] : [1, 0, 2]
+        for (index, url) in urls.enumerated() { try FileManager.default.moveItem(at: url, to: aside.appendingPathExtension("\(index)")) }
+        for (index, url) in urls.enumerated() { try FileManager.default.moveItem(at: aside.appendingPathExtension("\(names[index])"), to: url) }
+
+        #expect(try f.service.undoLastReporting().marksLeft == nil)
+        #expect(try parts.sounds(f, id) == was && f.store.partsMoves().count == (marksFromTheStart ? 2 : 1))
+        if marksFromTheStart { #expect(try kept(f) == before) } else { #expect(try sinceAreBack(f, lengths)) }
+    }
+
     /// Marks that could not go with the parts are at the times of the order that comes back.
     @Test func AM73e_marksThatWereLeftByTheOrderAreNotMovedByUndo() throws {
         let f = try F()
