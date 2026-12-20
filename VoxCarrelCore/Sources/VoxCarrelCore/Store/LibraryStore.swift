@@ -674,6 +674,10 @@ public final class LibraryStore: Sendable {
             try addReadingSessions(db)
         }
         migrator.registerMigration("v35") { db in
+            // What Readwise Books said when it was brought in: the same is not brought in again.
+            try addReadwiseTaken(db)
+        }
+        migrator.registerMigration("v36") { db in
             // The content prints a file had before it was mended, as a JSON list of
             // texts, newest first. Added only when it is missing: a library opened by a
             // test build of this version has the column without the migration done.

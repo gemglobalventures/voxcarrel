@@ -1272,6 +1272,8 @@ public final class LibraryService {
         var upNextRemoved: [Int64] = []
         /// Sessions and answers of Readwise Books, with those they replace as they were.
         var readwise = ReadwiseWrites()
+        /// Rules of shelves that follow a person to another name.
+        var shelfRules: [ShelfRuleChange] = []
 
         mutating func add(
             _ write: LibraryChange.BookWrite, snapshot: BookSnapshot, storedCover: CoverChange,
@@ -1302,6 +1304,7 @@ public final class LibraryService {
         change.upNextRemoved = operation.upNextRemoved
         change.readwise = operation.readwise
         change.partsMove = operation.partsMove
+        change.shelfRules = operation.shelfRules
         if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
@@ -1319,6 +1322,7 @@ public final class LibraryService {
                 snapshot.answersBefore = operation.readwise.answersBefore
                 snapshot.marksMoved = marksMoved
                 snapshot.partsOrdered = operation.partsOrdered
+                snapshot.shelfRules = operation.shelfRules
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }

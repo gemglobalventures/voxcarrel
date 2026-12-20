@@ -33,12 +33,12 @@ import VoxCarrelFixtures
         let columns = try fresh.dbQueue.read { try $0.columns(in: "bookFile").map(\.name) }
         #expect(columns.contains("earlierPrints"))
 
-        // One made by 1.2 (every migration up to v34 done, rows in it) is given it, and
+        // One made by 1.2 (every migration up to v35 done, rows in it) is given it, and
         // loses nothing.
         let root = try makeTempDir()
         do {
             let queue = try DatabaseQueue(path: root.appendingPathComponent(LibraryStore.databaseFileName).path)
-            try LibraryStore.migrator.migrate(queue, upTo: "v34")
+            try LibraryStore.migrator.migrate(queue, upTo: "v35")
             try queue.write { db in
                 #expect(try db.columns(in: "bookFile").contains { $0.name == "earlierPrints" } == false)
                 try db.execute(sql: """
@@ -59,7 +59,7 @@ import VoxCarrelFixtures
         #expect(row.earlierPrints == [] && row.contentPrint == "m4b:one" && row.allPrints == ["m4b:one"])
         // The migration runs only when the column is missing, so a library that has it
         // (a test build ran it) is opened as it is.
-        try store.dbQueue.write { db in try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v35';") }
+        try store.dbQueue.write { db in try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v36';") }
         let again = try LibraryStore(libraryRoot: root)
         #expect(try again.files(bookId: bookId).first?.earlierPrints == [])
         // A value this code cannot read counts as none.

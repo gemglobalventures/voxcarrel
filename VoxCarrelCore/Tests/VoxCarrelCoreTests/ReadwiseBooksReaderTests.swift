@@ -57,8 +57,43 @@ import Testing
     @Test func aPageThatFailsGivesNothing() async throws {
         let transport = FakeHardcover()
         transport.answer(page([book(1, "One")], next: "https://readwise.io/books/api/v1/books?cursor=abc"))
-        transport.answer([:] as [String: Any], status: 500)
+        transport.answer([:] as [String: Any], status: 404)
         await #expect(throws: ReadwiseError.unreadable) { _ = try await read(transport) }
+    }
+
+    @Test func aServerInTroubleIsAskedOnceMore() async throws {
+        let transport = FakeHardcover()
+        transport.answer([:] as [String: Any], status: 503)
+        transport.answer(page([book(1, "One")]))
+        transport.answer(page([]))
+        var waits = 0
+        #expect(try await read(transport) { _ in waits += 1 }.books.count == 1 && waits == 1)
+        for _ in 0..<2 { transport.answer([:] as [String: Any], status: 500) }
+        await #expect(throws: ReadwiseError.busy) { _ = try await read(transport) }
+    }
+
+    /// A network's own page in between is not Readwise refusing the sign-in.
+    @Test func aRefusalThatIsNotReadwisesIsNoRefusal() async throws {
+        let transport = FakeHardcover()
+        transport.answer(text: "<html>Sign in to this network</html>", status: 403)
+        await #expect(throws: ReadwiseError.unreadable) { _ = try await read(transport) }
+        transport.answer(text: "<html>Sign in to this network</html>", status: 403)
+        await #expect(throws: ReadwiseError.unreadable) {
+            _ = try await ReadwiseReader.books(key: .signIn("KEY"), transport: transport, wait: { _ in })
+        }
+    }
+
+    @Test func whatCannotBeReadIsCountedAndADeletedSessionNeedsNoDay() async throws {
+        let transport = FakeHardcover()
+        transport.answer(page([book(1, "One"), ["id": 3, "title": NSNull(), "status": "finished"], book(4, "Four", ["finished_reading_at": "someday"])]))
+        transport.answer(page([
+            session(1), session(2, ["started_at": "not a time"]), session(3, ["ended_at": "not a time"]),
+            session(4, ["is_deleted": true, "started_at": NSNull()]),
+        ]))
+        let found = try await read(transport)
+        #expect(found.books.map(\.id) == ["1", "4"] && found.sessions.map(\.id) == ["1", "4"])
+        // The book with no title, its day that is none, and two sessions.
+        #expect(found.unread == 4)
     }
 
     @Test func askedToSlowDownItWaitsAndThenGivesUp() async throws {

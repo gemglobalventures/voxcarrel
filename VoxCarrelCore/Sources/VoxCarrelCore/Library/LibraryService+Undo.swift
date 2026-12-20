@@ -334,7 +334,7 @@ extension LibraryService {
             }
             // A change to the list of genres touched no file, and is undone its own way.
             if let saved = data?.genreList {
-                return UndoReport(label: try undoGenreListChange(recorded, saved))
+                return UndoReport(label: try undoGenreListChange(recorded, saved, shelfRules: data?.shelfRules ?? []))
             }
             batch = recorded
             snapshot = data
@@ -510,6 +510,8 @@ extension LibraryService {
             change.marksMovedBack = found.move.map { MarksMoved(move: $0, highlights: [], others: []) }
             report.marksLeft = found.withoutLength
         }
+        // Rules that followed a person to another name go back with them.
+        change.shelfRules = (snapshot?.shelfRules ?? []).map(\.undone)
         // The entries a merge removed come back under their own ids, with their file
         // rows, their collections and their sent records; and the kept book leaves the
         // collections the merge put it in.

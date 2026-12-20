@@ -93,7 +93,8 @@ extension AppModel {
         if hasReadwiseToken { removeReadwiseToken() }
         guard let session = readwiseSession else { return }
         forgetReadwiseSignIn()
-        await ReadwiseLink.end(session, transport: audibleTransport)
+        let told = await ReadwiseLink.end(session, transport: audibleTransport)
+        if !told, !isReadwiseConnected { readwiseProblem = ReadwiseText.notToldOfTheEnd }
     }
 
     private func forgetReadwiseSignIn() {
@@ -121,20 +122,8 @@ extension AppModel {
         if let token = readwiseTokens.load()?.trimmedOrNil { return .token(token) }
         guard let session = readwiseSession else { throw ReadwiseError.refused }
         guard session.needsRenewing(now: now) else { return .signIn(session.accessToken) }
-        let renewing = readwiseRenewing ?? Task { [audibleTransport] in
-            try await ReadwiseLink.renew(session, transport: audibleTransport, now: now)
-        }
-        readwiseRenewing = renewing
-        defer { readwiseRenewing = nil }
         do {
-            let renewed = try await renewing.value
-            // Disconnected meanwhile: it is not brought back.
-            guard let held = readwiseSession else { throw ReadwiseError.refused }
-            if held == session {
-                try? readwiseSignIns.save(renewed)
-                readwiseSession = renewed
-            }
-            return .signIn(renewed.accessToken)
+            return try await renewed(session, now: now)
         } catch ReadwiseLinkError.signedOut {
             readwiseRefused(.signIn(session.accessToken))
             throw ReadwiseError.refused
@@ -147,6 +136,59 @@ extension AppModel {
             default: throw ReadwiseError.unreadable
             }
         }
+    }
+
+    /// Asks Readwise for something with the key. A sign-in that is refused is renewed once
+    /// before it is taken as ended, and is kept while Readwise cannot say.
+    func readingReadwise<T: Sendable>(_ read: (ReadwiseKey) async throws -> T) async throws -> T {
+        let key = try await readwiseKey()
+        do {
+            return try await read(key)
+        } catch ReadwiseError.refused {
+            guard case .signIn(let used) = key, let session = readwiseSession else { throw ReadwiseError.refused }
+            let next: ReadwiseKey
+            do {
+                // Another asker may have renewed it meanwhile.
+                next = session.accessToken == used ? try await renewed(session) : .signIn(session.accessToken)
+            } catch ReadwiseLinkError.notReachable {
+                throw ReadwiseError.notReachable
+            } catch ReadwiseLinkError.busy {
+                throw ReadwiseError.busy
+            } catch ReadwiseLinkError.signedOut {
+                readwiseRefused(key)
+                throw ReadwiseError.refused
+            } catch is ReadwiseLinkError {
+                // Only Readwise saying that the sign-in has ended ends it: this may be a network's page.
+                throw ReadwiseError.unreadable
+            }
+            do {
+                return try await read(next)
+            } catch ReadwiseError.refused {
+                readwiseRefused(next)
+                throw ReadwiseError.refused
+            }
+        }
+    }
+
+    /// The key of the sign-in renewed, once however many ask.
+    private func renewed(_ session: ReadwiseSession, now: Date = Date()) async throws -> ReadwiseKey {
+        let renewing = readwiseRenewing ?? Task { [audibleTransport] in
+            try await ReadwiseLink.renew(session, transport: audibleTransport, now: now)
+        }
+        readwiseRenewing = renewing
+        defer { readwiseRenewing = nil }
+        let renewed = try await renewing.value
+        // Disconnected meanwhile: it is not brought back.
+        guard let held = readwiseSession else { throw ReadwiseError.refused }
+        if held == session {
+            readwiseSession = renewed
+            do {
+                try readwiseSignIns.save(renewed)
+            } catch {
+                readwiseProblem = ReadwiseText.renewedNotKept
+            }
+        }
+        return .signIn(renewed.accessToken)
     }
 
     /// Opens Readwise Books in the browser, for an account that has not used it yet.

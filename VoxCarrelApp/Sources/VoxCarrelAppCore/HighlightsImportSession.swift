@@ -315,12 +315,12 @@ public final class HighlightsImportSession {
         reading = Task { [weak self, weak model] in
             var books: [HighlightedBook] = []
             var audibleProblem: String?
-            var key: ReadwiseKey?
             do {
                 if readsReadwise {
-                    guard let asked = try await model?.readwiseKey() else { return }
-                    key = asked
-                    books = try await ReadwiseReader.books(key: asked, transport: transport, wait: wait)
+                    guard let read = try await model?.readingReadwise({ key in
+                        try await ReadwiseReader.books(key: key, transport: transport, wait: wait)
+                    }) else { return }
+                    books = read
                 }
                 guard !Task.isCancelled else { return }
                 if let account {
@@ -366,7 +366,7 @@ public final class HighlightsImportSession {
                 self.phase = .review
             } catch {
                 // A sign-in that is refused has ended: it is forgotten, and that is said.
-                let hasEnded = error as? ReadwiseError == .refused && (key == nil || model?.readwiseRefused(key) == true)
+                let hasEnded = error as? ReadwiseError == .refused && model?.hasReadwiseToken != true
                 guard let self, !Task.isCancelled, self.phase == .reading else { return }
                 self.problem = hasEnded ? ReadwiseText.ended : UserMessage.highlightsProblem(error)
                 self.progressText = nil
@@ -497,6 +497,7 @@ extension AppModel {
             try readwiseTokens.save(token)
             readwiseTokenDraft = ""
             hasReadwiseToken = true
+            readwiseProblem = nil
         } catch {
             alert = UserMessage.readwiseTokenNotKept
         }

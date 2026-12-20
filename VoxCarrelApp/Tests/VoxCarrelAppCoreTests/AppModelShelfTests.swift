@@ -329,4 +329,14 @@ private let seriesName = "Tidewater Chronicles"
         #expect(h.titles.count == 12)
         #expect(try h.store().books().count == 12)
     }
+
+    /// A shelf made with a later version opened as an empty one, ready to be saved over.
+    @Test func aShelfThatCannotBeReadIsNotOpenedToChange() async throws {
+        let h = try await Harness.empty()
+        var shelf = SmartShelf(id: 901, name: "Later", conditions: [])
+        shelf.isUnreadable = true
+        h.model.sidebar.shelves.append(shelf)
+        h.model.beginEditShelf(901)
+        #expect(h.model.shelfEditor == nil && h.model.alert == ShelfText.unreadable("Later"))
+    }
 }

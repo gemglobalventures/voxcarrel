@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import VoxCarrelFixtures
 @testable import VoxCarrelCore
 
 @testable import VoxCarrelAppCore
@@ -183,5 +184,56 @@ import Testing
         #expect(ReadwiseText.read(books: 1, sessions: 1).hasPrefix("1 book and 1 session read."))
         #expect(ReadwiseText.timeSpent(seconds: 27_600, sessions: 11) == "7 h 40 min in 11 sessions")
         #expect(ReadwiseText.timeSpent(seconds: 20, sessions: 1) == "under a minute in 1 session")
+    }
+
+    @Test func anotherLibraryClosesTheReviewAndIsLeftAsItWas() async throws {
+        let (h, ids) = try await connected(titles: ["Walden", "Walden"])
+        let session = try await open(h)
+        await session.choose(ids[1], for: "1")
+        let other = try makeTempDir()
+        do {
+            let store = try LibraryStore(libraryRoot: other)
+            for title in ["Emma", "Kim"] {
+                try store.insert(Book(metadata: BookMetadata(title: title, authors: ["B"]), folderPath: nil, needsAttention: false), files: [])
+            }
+        }
+        await h.model.chooseLibrary(other)
+        #expect(h.model.readwiseBooks == nil)
+        await session.confirm()
+        let store = try LibraryStore(libraryRoot: other)
+        #expect(try store.readingSessions().isEmpty && store.allReadings().isEmpty)
+    }
+
+    @Test func aRefusedKeyIsRenewedOnceBeforeItIsTakenAsEnded() async throws {
+        let (h, _) = try await connected()
+        h.audible.refusedOnce = ["rw_at_one"]
+        h.audible.answer("/o/token", with: ["access_token": "rw_at_two", "refresh_token": "rw_rt_two", "expires_in": 26_265_600])
+        let session = try await open(h)
+        #expect(report(session)?.matched.count == 1)
+        #expect(h.model.isSignedInToReadwise && h.model.readwiseProblem == nil)
+        #expect(h.audible.asked.last?.value(forHTTPHeaderField: "Authorization") == "Bearer rw_at_two")
+    }
+
+    @Test func aRefusalWhileReadwiseCannotRenewKeepsTheSignIn() async throws {
+        let (h, _) = try await connected()
+        h.audible.refusedOnce = ["rw_at_one"]
+        h.audible.answer("/o/token", with: [:] as [String: String], status: 503)
+        let session = try await open(h)
+        #expect(session.stage == .failed(.busy) && h.model.isSignedInToReadwise)
+    }
+
+    @Test func whatCouldNotBeReadIsSaid() {
+        #expect(ReadwiseText.notRead(0) == nil)
+        #expect(ReadwiseText.notRead(1) == "1 entry or date in Readwise Books could not be read.")
+        #expect(ReadwiseText.notRead(3) == "3 entries or dates in Readwise Books could not be read.")
+    }
+
+    /// A network that answers everything with a refusal of its own does not end the sign-in.
+    @Test func onlyReadwiseSayingSoEndsTheSignIn() async throws {
+        let (h, _) = try await connected()
+        h.audible.refusedOnce = ["rw_at_one"]
+        h.audible.answer("/o/token", with: [:] as [String: String], status: 401)
+        let session = try await open(h)
+        #expect(session.stage == .failed(.unreadable) && h.model.isSignedInToReadwise)
     }
 }

@@ -65,7 +65,8 @@ struct OpenableGroup<Content: View, Label: View>: View {
     var body: some View {
         DisclosureGroup(isExpanded: $isOpen) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) { content }
+                // Only the rows in view are made: 1,000 books matched held the window for seven seconds.
+                LazyVStack(alignment: .leading, spacing: 4) { content }
             }
             .frame(maxHeight: 160)
         } label: {

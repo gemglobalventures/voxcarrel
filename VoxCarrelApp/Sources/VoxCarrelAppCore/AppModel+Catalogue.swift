@@ -131,8 +131,9 @@ extension AppModel {
                 try? await Task.sleep(nanoseconds: Self.awayPollNanoseconds)
                 guard let self, self.worker === worker, self.libraryIsAway else { return }
                 if await worker.booksAreReachable() {
-                    // Not while something is being answered or edited: the next look will do.
-                    guard self.busyLabel == nil, !self.hasUnsavedChanges, self.canShowExtensionSheet else { continue }
+                    // Not while something is being answered, edited or read: opening takes
+                    // every message down. The next look will do.
+                    guard self.busyLabel == nil, self.alert == nil, !self.hasUnsavedChanges, self.canShowExtensionSheet else { continue }
                     await self.openLibrary()
                     return
                 }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One book of the owner's Readwise Books.
 public struct ReadwiseBook: Equatable, Sendable {
@@ -70,15 +71,19 @@ public struct ReadwiseBookSession: Equatable, Sendable {
 public struct ReadwiseBooksRead: Equatable, Sendable {
     public var books: [ReadwiseBook]
     public var sessions: [ReadwiseBookSession]
+    /// How many entries, or days in them, were there but could not be read.
+    public var unread = 0
 
-    public init(books: [ReadwiseBook], sessions: [ReadwiseBookSession]) {
+    public init(books: [ReadwiseBook], sessions: [ReadwiseBookSession], unread: Int = 0) {
         self.books = books
         self.sessions = sessions
+        self.unread = unread
     }
 }
 
 /// Reads an account's Readwise Books. Nothing is changed there.
 public enum ReadwiseBooksReader {
+    private static let log = Logger(subsystem: "VoxCarrelCore", category: "Readwise")
     static let root = "/books/api/v1/"
     /// More pages of a thousand than any account has.
     static let mostPages = 200
@@ -96,7 +101,10 @@ public enum ReadwiseBooksReader {
         var waited: TimeInterval = 0
         let books = try await all("books?limit=1000", authorization, transport, &waited, wait)
         let sessions = try await all("sessions?limit=1000&include_deleted=true", authorization, transport, &waited, wait)
-        return ReadwiseBooksRead(books: books.compactMap(book), sessions: sessions.compactMap(session))
+        var unread = 0
+        let found = ReadwiseBooksRead(
+            books: books.compactMap { book($0, unread: &unread) }, sessions: sessions.compactMap { session($0, unread: &unread) })
+        return ReadwiseBooksRead(books: found.books, sessions: found.sessions, unread: unread)
     }
 
     private static func all(
@@ -128,6 +136,7 @@ public enum ReadwiseBooksReader {
         var request = URLRequest(url: url)
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var isSecondTry = false
         while true {
             try Task.checkCancellation()
             let (data, status): (Data, Int)
@@ -148,9 +157,17 @@ public enum ReadwiseBooksReader {
                 await wait(pause)
             case 403 where ((answer?["error"] as? [String: Any])?["code"] as? String) == "forbidden":
                 throw ReadwiseError.noBooks
-            case 401, 403:
+            // A page that is not Readwise's own answer (a network that wants signing in to)
+            // says nothing of the sign-in.
+            case 401, 403 where answer != nil:
                 throw ReadwiseError.refused
+            case 500...:
+                log.error("Readwise Books answered \(status, privacy: .public)")
+                guard !isSecondTry else { throw ReadwiseError.busy }
+                isSecondTry = true
+                await wait(5)
             default:
+                log.error("Readwise Books answered \(status, privacy: .public)")
                 throw ReadwiseError.unreadable
             }
         }
@@ -164,27 +181,51 @@ public enum ReadwiseBooksReader {
         (value as? String).flatMap(AudibleLibraryReader.date)
     }
 
-    private static func book(_ item: Any) -> ReadwiseBook? {
+    /// A day that was given; counted when it cannot be read.
+    private static func date(_ value: Any?, unread: inout Int) -> Date? {
+        let read = date(value)
+        if read == nil, let value, !(value is NSNull) { unread += 1 }
+        return read
+    }
+
+    private static func book(_ item: Any, unread: inout Int) -> ReadwiseBook? {
         guard let item = item as? [String: Any], let id = identifier(item["id"]),
               let title = LookupText.cleaned(item["title"] as? String, limit: LookupText.lineLimit),
               let shelf = item["status"] as? String
-        else { return nil }
+        else {
+            unread += 1
+            return nil
+        }
         let product = item["product"] as? [String: Any]
         return ReadwiseBook(
             id: id, title: title, authors: ReadwiseReader.authors(item["author"] as? String),
             isbn: LookupText.cleaned(product?["isbn"] as? String, limit: 20),
             asin: LookupText.cleaned(product?["asin"] as? String, limit: 20), shelf: shelf,
-            started: date(item["started_reading_at"]), finished: date(item["finished_reading_at"]),
-            shelved: date(item["status_changed_at"]), rating: (item["rating"] as? NSNumber)?.doubleValue)
+            started: date(item["started_reading_at"], unread: &unread), finished: date(item["finished_reading_at"], unread: &unread),
+            shelved: date(item["status_changed_at"], unread: &unread), rating: (item["rating"] as? NSNumber)?.doubleValue)
     }
 
-    private static func session(_ item: Any) -> ReadwiseBookSession? {
-        guard let item = item as? [String: Any], let id = identifier(item["id"]), let bookId = identifier(item["book_id"]),
-              let start = date(item["started_at"])
-        else { return nil }
+    private static func session(_ item: Any, unread: inout Int) -> ReadwiseBookSession? {
+        guard let item = item as? [String: Any], let id = identifier(item["id"]) else {
+            unread += 1
+            return nil
+        }
+        // One deleted there goes by its id, whatever else is left of it.
+        if (item["is_deleted"] as? Bool) == true {
+            let start = date(item["started_at"])
+            return ReadwiseBookSession(
+                id: id, bookId: identifier(item["book_id"]) ?? "", start: start ?? .distantPast, end: date(item["ended_at"]),
+                paused: (item["paused_seconds"] as? NSNumber)?.intValue ?? 0, isDeleted: true)
+        }
+        let ended = item["ended_at"].flatMap { $0 is NSNull ? nil : $0 }, end = date(ended)
+        // An end that cannot be read is not a session still going on.
+        guard let bookId = identifier(item["book_id"]), let start = date(item["started_at"]), end != nil || ended == nil else {
+            unread += 1
+            return nil
+        }
         return ReadwiseBookSession(
-            id: id, bookId: bookId, start: start, end: date(item["ended_at"]),
+            id: id, bookId: bookId, start: start, end: end,
             paused: (item["paused_seconds"] as? NSNumber)?.intValue ?? 0,
-            format: LookupText.cleaned(item["format"] as? String, limit: 20), isDeleted: (item["is_deleted"] as? Bool) == true)
+            format: LookupText.cleaned(item["format"] as? String, limit: 20), isDeleted: false)
     }
 }

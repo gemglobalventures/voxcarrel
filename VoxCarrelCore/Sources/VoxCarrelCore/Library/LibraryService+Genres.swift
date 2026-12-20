@@ -221,9 +221,10 @@ extension LibraryService {
         let token = UUID().uuidString
         let recorded = try store.changeGenreList(
             label: label,
-            snapshot: { saved in
+            snapshot: { saved, rules in
                 var snapshot = OperationSnapshot(token: token, books: [])
                 snapshot.genreList = saved
+                snapshot.shelfRules = rules
                 return try JSONEncoder().encode(snapshot)
             },
             change)
@@ -233,9 +234,11 @@ extension LibraryService {
     /// Undoes a change to the list of genres: the list and the books' genres are as
     /// they were. Nothing else about a book goes back, and a book removed since is
     /// passed over. No file was written, so none is written now.
-    func undoGenreListChange(_ batch: OperationBatch, _ saved: GenreListSnapshot) throws -> String {
+    func undoGenreListChange(
+        _ batch: OperationBatch, _ saved: GenreListSnapshot, shelfRules: [ShelfRuleChange]
+    ) throws -> String {
         try beforeCommit?()
-        try store.restoreGenreList(saved)
+        try store.restoreGenreList(saved, shelfRules: shelfRules)
         forgetUndoData()
         refreshDetailsFiles()
         return batch.label

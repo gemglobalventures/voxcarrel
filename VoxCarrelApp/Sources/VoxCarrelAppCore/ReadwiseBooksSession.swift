@@ -51,11 +51,10 @@ public final class ReadwiseBooksSession {
         }
         let worker = worker, transport = model.audibleTransport, wait = model.readwiseWait
         reading = Task { [weak self, weak model] in
-            var key: ReadwiseKey?
             do {
-                guard let asked = try await model?.readwiseKey() else { return }
-                key = asked
-                let read = try await ReadwiseBooksReader.read(key: asked, transport: transport, wait: wait)
+                guard let read = try await model?.readingReadwise({ key in
+                    try await ReadwiseBooksReader.read(key: key, transport: transport, wait: wait)
+                }) else { return }
                 guard let self, self.isOpen, !Task.isCancelled else { return }
                 let report = try await worker.bringInReadwiseBooks(read, answers: self.answers, apply: false)
                 guard self.isOpen, !Task.isCancelled else { return }
@@ -64,8 +63,7 @@ public final class ReadwiseBooksSession {
             } catch {
                 guard !Task.isCancelled else { return }
                 let problem: ReadwiseBooksProblem = switch error as? ReadwiseError {
-                // With no key there was only a sign-in, whose renewal was refused.
-                case .refused: key == nil || model?.readwiseRefused(key) == true ? .signedOut : .tokenRefused
+                case .refused: model?.hasReadwiseToken == true ? .tokenRefused : .signedOut
                 case .noBooks: .noBooks
                 case .notReachable: .notReachable
                 case .busy: .busy

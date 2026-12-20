@@ -98,6 +98,24 @@ public enum ShelfCondition: Codable, Equatable, Hashable, Sendable {
     indirect case not(ShelfCondition)
 }
 
+/// Something a shelf's rules call by its name, and the name it was given instead.
+enum ShelfRename {
+    case genre(from: String, to: String)
+    case author(from: String, to: String)
+    case narrator(from: String, to: String)
+}
+
+/// A shelf's rule as it was stored before an operation and after it. Undo puts the first
+/// back where the second still stands; a shelf changed since keeps its change, and only
+/// what the operation wrote in it goes back.
+struct ShelfRuleChange: Codable, Equatable, Sendable {
+    var shelfId: Int64
+    var before: String
+    var after: String
+
+    var undone: ShelfRuleChange { .init(shelfId: shelfId, before: after, after: before) }
+}
+
 /// A saved set of conditions. The books on it are worked out when it is looked at.
 public struct SmartShelf: Codable, Equatable, Identifiable, Sendable {
     public var id: Int64?
@@ -105,6 +123,11 @@ public struct SmartShelf: Codable, Equatable, Identifiable, Sendable {
     /// True when a book must meet every condition; false when any one will do.
     public var matchesAll: Bool
     public var conditions: [ShelfCondition]
+    /// True when its rule was made by a later version and cannot be read here: it is
+    /// shown with no conditions and holds nothing, and is not saved over.
+    public var isUnreadable = false
+
+    private enum CodingKeys: String, CodingKey { case id, name, matchesAll, conditions }
 
     public init(id: Int64? = nil, name: String, matchesAll: Bool = true, conditions: [ShelfCondition]) {
         self.id = id
@@ -208,6 +231,19 @@ extension ShelfCondition {
             // A rule on a field that is gone is met by no book, turned round or not:
             // deleting a field never widens a shelf to the whole library.
             return !inner.namesGoneField(for: item) && !inner.isMet(by: item, now: now)
+        }
+    }
+
+    /// The condition after a genre or a person was given another name: one that names them,
+    /// turned round or not, names them as they are called now.
+    func following(_ rename: ShelfRename) -> ShelfCondition {
+        switch (self, rename) {
+        case (.genre(let name), .genre(let from, let to)) where GenreName.same(name.trimmingCharacters(in: .whitespaces), from):
+            return .genre(to)
+        case (.author(let name), .author(let from, let to)) where LibraryService.samePerson(name, from): return .author(to)
+        case (.narrator(let name), .narrator(let from, let to)) where LibraryService.samePerson(name, from): return .narrator(to)
+        case (.not(let inner), _): return .not(inner.following(rename))
+        default: return self
         }
     }
 

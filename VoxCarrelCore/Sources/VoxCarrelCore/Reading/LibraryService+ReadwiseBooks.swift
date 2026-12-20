@@ -53,6 +53,8 @@ public struct ReadwiseBooksReport: Equatable, Sendable {
     /// What was read: books not deleted there, and sessions not deleted.
     public var books = 0
     public var sessions = 0
+    /// How many entries, or days in them, could not be read.
+    public var unread = 0
 
     public init() {}
 
@@ -110,15 +112,20 @@ extension LibraryService {
         let holder = try store.bookHolding()
         let keptSessions = Dictionary(
             try store.storedSessions(from: ReadingSession.readwise).map { ($0.sourceId, $0) }, uniquingKeysWith: { first, _ in first })
-        let keptAnswers = Dictionary(try store.readwiseAnswers().map { ($0.readwiseId, $0.bookId) }, uniquingKeysWith: { first, _ in first })
+        let remembered = try store.readwiseAnswers()
+        let keptAnswers = Dictionary(remembered.map { ($0.readwiseId, $0.bookId) }, uniquingKeysWith: { first, _ in first })
+        let keptTaken = Dictionary(remembered.compactMap { kept in kept.taken.map { (kept.readwiseId, $0) } }, uniquingKeysWith: { first, _ in first })
         let sessionsOfBook = Dictionary(grouping: read.sessions, by: \.bookId)
         var writes = ReadwiseWrites()
         /// The books there that each plan is made of, and those of them to be remembered.
         var sourcesOfPlan: [Int: [ReadwiseBooksReport.Choice]] = [:]
         var rememberedOfPlan: [Int: [String]] = [:]
+        /// What Readwise says now of each book that is taken as one here.
+        var takenNow: [String: ReadwiseTaken] = [:]
         /// The books there that only the owner's other answers, or none, were about.
         var leftOutIds: Set<String> = []
 
+        report.unread = read.unread
         report.sessions = read.sessions.filter { !$0.isDeleted }.count
         for theirs in read.books where theirs.shelf != "deleted" {
             report.books += 1
@@ -175,7 +182,19 @@ extension LibraryService {
 
             guard let id = book.id else { continue }
             let at = planner.plan(for: book, id: id)
-            let wasNew = theirs.shelf == "paused" ? false : planner.plans[at].take(item, list: ReadingSession.readwise)
+            let now = ReadwiseTaken(theirs)
+            takenNow[theirs.id] = now
+            let wasNew: Bool
+            if theirs.shelf == "paused" {
+                wasNew = false
+            } else if let taken = keptTaken[theirs.id], kept == .some(id), taken.isSameReading(as: now) {
+                // Brought in before, and Readwise says the same of it: what the owner has
+                // changed since is theirs. Only a rating given there since is new.
+                planner.plans[at].keep(item)
+                wasNew = taken.rating != now.rating && planner.plans[at].take(rating: item.rating)
+            } else {
+                wasNew = planner.plans[at].take(item, list: ReadingSession.readwise)
+            }
             let changes = Self.take(sessions, of: id, kept: keptSessions, holder: holder, into: &writes)
             planner.plans[at].sessionsAdded += changes.added
             planner.plans[at].sessionsUpdated += changes.updated
@@ -211,12 +230,21 @@ extension LibraryService {
         guard apply, !report.changesNothing else { return report }
 
         // Which book each was brought in as is remembered, so that a new title or a merge
-        // here does not make it another book the next time.
-        for (at, sources) in rememberedOfPlan where planner.plans[at].changed {
+        // here does not make it another book the next time; also of a book that had it all.
+        for (at, sources) in rememberedOfPlan {
             writes.answers += sources.map { ReadwiseAnswer(readwiseId: $0, bookId: planner.plans[at].book.id) }
         }
+        // And so is what was brought in of each, with those remembered before.
+        let stored = try store.storedReadwiseAnswers()
+        let answering = Set(writes.answers.map(\.readwiseId))
+        writes.answers += stored.filter { kept in
+            !answering.contains(kept.readwiseId) && kept.bookId != nil && takenNow[kept.readwiseId].map { $0 != kept.taken } ?? false
+        }
+        for index in writes.answers.indices where writes.answers[index].bookId != nil {
+            writes.answers[index].taken = takenNow[writes.answers[index].readwiseId]
+        }
         let answered = Set(writes.answers.map(\.readwiseId))
-        writes.answersBefore = try store.storedReadwiseAnswers().filter { answered.contains($0.readwiseId) }
+        writes.answersBefore = stored.filter { answered.contains($0.readwiseId) }
         var operation = try historyOperation(planner.plans, from: ReadingSession.readwise)
         operation.restoresReading = true
         operation.readwise = writes
@@ -276,7 +304,7 @@ extension LibraryService {
         default: return nil
         }
         // Quarters of a star become whole ones; a rating given is never none.
-        let rating = book.rating.map { $0 > 0 ? min(5, max(1, Int($0.rounded(.toNearestOrAwayFromZero)))) : 0 } ?? 0
+        let rating = book.rating.map { $0 > 0 ? max(1, Int(min(5, $0).rounded(.toNearestOrAwayFromZero))) : 0 } ?? 0
         return ReadingHistoryItem(
             title: book.title, authors: book.authors, isbn: book.isbn, shelf: shelf, readOn: days.map { readwiseDay($0) },
             started: book.started.map { readwiseDay($0) }, rating: rating)

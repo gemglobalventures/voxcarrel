@@ -136,6 +136,8 @@ public struct LibraryChange: Sendable {
 
     /// Sessions and answers of Readwise Books. Those an undone operation wrote go first.
     var readwise = ReadwiseWrites()
+    /// Rules of shelves, each written where it still reads as it did.
+    var shelfRules: [ShelfRuleChange] = []
 
     /// The order a book's parts are put in: its bookmarks and marks by time go with them.
     var partsMove: PartsMove?
@@ -359,6 +361,7 @@ extension LibraryStore {
             }
             try Self.record(events, batchId: batchId, in: db)
             try Self.write(change.readwise, batchId: batchId, in: db)
+            try Self.write(change.shelfRules, in: db)
             return (books, batchId)
         }
     }

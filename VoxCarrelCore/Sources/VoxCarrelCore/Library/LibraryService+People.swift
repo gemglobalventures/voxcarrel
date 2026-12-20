@@ -41,7 +41,8 @@ extension LibraryService {
             }
         }
         guard !edits.isEmpty else { return 0 }
-        let outcomes = try save(edits, named: "Rename \(old)")
+        let outcomes = try save(
+            edits, named: "Rename \(old)", following: field == .authors ? .author(from: old, to: new) : .narrator(from: old, to: new))
         return outcomes.filter { if case .saved = $0 { true } else { false } }.count
     }
 
