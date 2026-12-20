@@ -63,7 +63,7 @@ extension LibraryService {
             books = try commit(operation, label: label(count, title))
             if operation.partsOrder != nil {
                 try partsOrderCheckpoint?(.committed)
-                removePartsOrderIntent()
+                if !operation.leftPartsOut { removePartsOrderIntent() }
             }
         } else if operation.partsOrder == nil {
             // E12: nothing to commit; the journal and earlier undo data stay as they were.

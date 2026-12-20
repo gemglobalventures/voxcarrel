@@ -1089,6 +1089,11 @@ public final class LibraryService {
         /// The record of the order of a book's parts that this operation makes, while it is on
         /// the disk (`PartsOrderIntent`).
         var partsOrder: PartsOrderIntent?
+        /// True when that order could be neither made nor taken back: the book is not among
+        /// those written, and the record stays, whatever becomes of the others.
+        var leftPartsOut: Bool {
+            partsOrder.map { order in !snapshots.contains { $0.bookId == order.bookId } } ?? false
+        }
         var writes: [LibraryChange.BookWrite] = []
         /// One per write, in the same order. `bookId` is filled in at commit for new books.
         var snapshots: [BookSnapshot] = []
@@ -1209,7 +1214,7 @@ public final class LibraryService {
     func rollBack(_ operation: PendingOperation) -> [String] {
         let fm = FileManager.default
         var stranded: [String] = []
-        var mayBePutBack = false
+        var mayBePutBack = operation.leftPartsOut
         for index in operation.writes.indices.reversed() {
             let records = operation.itemRecords[index]
             let states = operation.snapshots[index].fileStates

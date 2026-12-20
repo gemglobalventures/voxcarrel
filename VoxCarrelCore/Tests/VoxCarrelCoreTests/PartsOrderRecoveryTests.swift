@@ -152,6 +152,31 @@ private final class MovesEnd: FileManager, @unchecked Sendable {
         try isSettled(f, id)
     }
 
+    /// The other book of the same save is written, or is not: the parts are still out of place.
+    @Test(arguments: [true, false]) func AM69p_anotherBookOfTheSaveDoesNotEndTheRecord(commits: Bool) throws {
+        let files = MovesEnd()
+        let f = try F(organiser: Organiser(fileManager: files))
+        let id = try parts.filed(f, tracks: ["3", "1", "2"]), other = try parts.filed(f, "Other", tracks: ["1", "2"])
+        let was = try state(f, id)
+        var order = BookEdit(book: try #require(try f.store.book(id: id)))
+        order.audioOrder = was.ids.reversed()
+        var rating = BookEdit(book: try #require(try f.store.book(id: other)))
+        rating.rating = 4
+        files.left = 1
+        if commits {
+            _ = try f.service.save([order, rating])
+            #expect(try f.store.book(id: other)?.rating == 4)
+        } else {
+            f.service.beforeCommit = { throw Boom() }
+            #expect(throws: (any Error).self) { try f.service.save([order, rating]) }
+            f.service.beforeCommit = nil
+        }
+        #expect(f.service.hasInterruptedPartsOrder)
+        #expect(try reopened(f).reconcile().partsOrderPutBack == "Parts")
+        #expect(try parts.sounds(f, id) == was.sounds && parts.tracks(f, id) == was.tracks && f.libraryTree() == was.tree)
+        #expect(try (f.store.book(id: other)?.rating == 4) == commits)
+    }
+
     @Test func AM69e_whereItIsNotCertainNothingIsMovedAndTheBookIsNamed() throws {
         let f = try F()
         let id = try parts.filed(f, tracks: ["2", "1"])
