@@ -272,6 +272,11 @@ extension BookDetail {
 
     public var showsMendAll: Bool { safeMends.reduce(0) { $0 + $1.kinds.count } >= 2 }
 
+    /// With the dots of a button that asks first, where it will show chapters.
+    public var mendAllTitle: String {
+        MendText.mendAll + (safeMends.contains { $0.kinds.contains(.chapters) } ? "…" : "")
+    }
+
     /// Why the book has no buttons although something in it can be mended; nil when it has them.
     public func mendNote(unlocked: Bool) -> MendNote? {
         let canBeMended = files.contains { file in

@@ -56,6 +56,19 @@ public enum TidyCheck: String, CaseIterable, Sendable {
         }
     }
 
+    /// The name in the sidebar, where a long one is cut off at its end: without the words
+    /// that several begin with. The list itself is headed by `title`.
+    public var sidebarTitle: String {
+        switch self {
+        case .audioNoChapters: "No Chapters"
+        case .ebookFaults: "Ebook Faults"
+        case .audioFaults: "Audiobook Faults"
+        case .audioDamaged: "Damaged Sound"
+        case .audioWorthReplacing: "Worth Replacing"
+        default: title
+        }
+    }
+
     /// What it means and what can be done, in a sentence or two.
     public var explanation: String {
         switch self {

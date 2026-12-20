@@ -450,6 +450,7 @@ import VoxCarrelFixtures
     @Test func AM36c_mendAllShowsTheChaptersBeforeItWritesThem() async throws {
         let h = try await library([("Broken", [broken])])
         let before = try Data(contentsOf: try url(h))
+        #expect(h.detail?.mendAllTitle == "Mend All…")
         await h.model.mendAll()
         let sheet = try #require(h.model.mendChapters)
         #expect(sheet.heading == "Mend All" && sheet.writeTitle == "Mend All" && sheet.note.contains("chapters"))

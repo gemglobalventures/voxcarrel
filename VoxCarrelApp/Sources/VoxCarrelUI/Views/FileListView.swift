@@ -14,7 +14,7 @@ struct FileListView: View {
                 FileItem(file: file)
             }
             if detail.showsMendAll {
-                Button(MendText.mendAll) { Task { await model.mendAll() } }
+                Button(detail.mendAllTitle) { Task { await model.mendAll() } }
                     .controlSize(.small)
                     .disabled(!model.canMend)
                     .help(MendText.mendAllHelp)

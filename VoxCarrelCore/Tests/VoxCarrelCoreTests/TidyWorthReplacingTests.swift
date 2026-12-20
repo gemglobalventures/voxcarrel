@@ -20,6 +20,12 @@ import VoxCarrelFixtures
         return try #require(try f.store.insert(Book(metadata: F.meta(title, "Ann Author")), files: files).id)
     }
 
+    @Test func theSidebarNamesOfTheChecksDifferFromTheirFirstWord() {
+        let first = TidyCheck.allCases.map { String($0.sidebarTitle.prefix(12)) }
+        #expect(Set(first).count == first.count)
+        #expect(TidyCheck.audioDamaged.sidebarTitle == "Damaged Sound")
+    }
+
     @Test func AM42_aBookWorthReplacingIsListed() throws {
         let f = try F()
         let worn = try add(f, "Worn", [true])
