@@ -751,6 +751,7 @@ import VoxCarrelFixtures
         #expect(result.problems.contains { $0.title == "4.m4a" && $0.detail.contains("beside") })
         let kept = try #require(result.problems.first { $0.title == "2.before-bookmend.m4a" })
         #expect(kept.detail.contains(h.root.lastPathComponent) && kept.detail.contains("library folder") && h.model.alert == nil)
+        #expect(kept.detail.hasSuffix("Listen to the book before you delete it yourself."))
         #expect(!result.problems.contains { $0.detail.contains("in the Trash") && $0 != kept })
     }
 

@@ -19,7 +19,7 @@ public enum FileCheckText {
     static let startingLabel = "Checking files…"
 
     public static let repairTitle = "Repair"
-    public static let repairHelp = "Mends what can be mended without changing anything a reader sees. The file as it is now goes to the Trash."
+    public static let repairHelp = "Mends what can be mended without changing anything a reader sees. The file as it is now goes to the Trash, or stays beside the new one where the drive has none."
     static let repairingLabel = "Repairing the ebook…"
 
     /// What is said when one ebook has been mended.

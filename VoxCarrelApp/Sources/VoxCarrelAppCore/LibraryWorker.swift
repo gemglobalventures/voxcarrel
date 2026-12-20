@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 import VoxCarrelCore
@@ -928,6 +929,21 @@ public actor LibraryWorker {
 
     public func discardInterruptedMend() throws {
         try service.discardInterruptedMend()
+    }
+
+    /// Notes that the owner is told of these files from before a re-encode, which are all there
+    /// are now, and gives those not told of before. Each is noted by a short digest of its
+    /// place, as there can be thousands.
+    func tellOriginals(_ urls: [URL]) throws -> [URL] {
+        let key = "toldReencodeOriginals"
+        let known = try store.note(key) ?? ""
+        let told = Set(known.split(separator: " ").map(String.init))
+        let digests = urls.map { url in
+            SHA256.hash(data: Data(store.storedPath(for: url).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        }
+        let now = Set(digests).sorted().joined(separator: " ")
+        if now != known { try store.setNote(key, to: now.isEmpty ? nil : now) }
+        return zip(urls, digests).filter { !told.contains($1) }.map(\.0)
     }
 
     /// The same two for an order of parts that was interrupted.

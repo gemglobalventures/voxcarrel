@@ -177,7 +177,9 @@ import VoxCarrelFixtures
         #expect(one.stranded == nil)
         let section = try #require(one.mendCopies)
         #expect(section.heading == "1 hidden copy was left by a mend")
-        #expect(!section.detail.contains("move was") && section.detail.contains("you can move it to the Trash"))
+        #expect(!section.detail.contains("move was") && section.detail.contains("you can delete it."))
+        // A network drive has no Trash.
+        #expect(!section.detail.contains("Trash"))
         #expect(section.detail.contains("give it that file's name") && section.lines.first?.url == copies[0])
         #expect(try summary { $0.mendCopies = copies }.mendCopies?.heading == "2 hidden copies were left by mends")
     }
@@ -202,14 +204,15 @@ import VoxCarrelFixtures
         #expect(one.untracked == nil && one.mendCopies == nil)
         let section = try #require(one.reencodeOriginals)
         #expect(section.heading == "1 file from before a re-encode is still in the library folder")
-        #expect(section.detail.contains("you can move this one to the Trash") && section.detail.contains("not part of any book"))
+        #expect(section.detail.contains("you can delete this one") && !section.detail.contains("to the Trash.") && section.detail.contains("not part of any book"))
         // One left because the book's own file was changed is told of truly too.
         #expect(section.detail.contains("the book's own file was changed meanwhile") && section.detail.contains("\"changed\""))
         #expect(section.lines.first?.url == files[0])
         #expect(try summary { $0.reencodeOriginals = files }.reencodeOriginals?.heading
             == "2 files from before a re-encode are still in the library folder")
         #expect(MendText.reencodeQuestion == "Re-encode the parts that differ? This loses a little quality and cannot be undone. "
-            + "The files as they are now go to the Trash, so you can put one back if you prefer its sound.")
+            + "The files as they are now go to the Trash, or stay beside the new ones where the drive has none, "
+            + "so you can put one back if you prefer its sound.")
         #expect(MendText.reencodeButton == "Re-encode" && MendText.reencodeCancel == "Cancel")
     }
 
@@ -237,7 +240,36 @@ import VoxCarrelFixtures
         #expect(await readsAgain())
         #expect(h.model.libraryCheck?.reencodesRecorded == 1)
         #expect(await !readsAgain())
-        #expect(h.model.libraryCheck?.reencodesRecorded == 0 && h.model.libraryCheck?.reencodeOriginals.count == 1)
+        #expect(h.model.libraryCheck == nil)
+    }
+
+    /// On a drive with no Trash every original stays: its owner knows after one telling.
+    @Test func AM70_aKeptOriginalIsToldOfOnceAndFoundWhenAskedFor() async throws {
+        let root = try makeTempDir(), folder = root.appendingPathComponent("Ann Author/Mixed")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func keep(_ name: String) throws { try MediaFixtures.makeAAC(at: folder.appendingPathComponent(name), seconds: 1) }
+        try keep("1.before-bookmend.m4a")
+        let h = try Harness(root: root)
+        /// What is told as the library opens, or when the check is asked for.
+        func told(asked: Bool = false) async throws -> [String]? {
+            let worker = try LibraryWorker(libraryRoot: root)
+            h.model.worker = worker
+            await h.model.runLibraryCheck(with: worker, asked: asked)
+            return h.model.libraryCheckSummary?.reencodeOriginals?.lines.map { ($0.text as NSString).lastPathComponent }
+        }
+        #expect(try await told() == ["1.before-bookmend.m4a"])
+        #expect(h.model.libraryCheckSummary?.reencodeOriginals?.detail.contains(AppModel.checkNowTitle) == true)
+        #expect(try await told() == nil && h.model.libraryCheck == nil)
+        // Only the new one.
+        try keep("2.before-bookmend.m4a")
+        #expect(try await told() == ["2.before-bookmend.m4a"])
+        #expect(try await told() == nil)
+        #expect(try await told(asked: true) == ["1.before-bookmend.m4a", "2.before-bookmend.m4a"])
+        // One that went and came again is another.
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("1.before-bookmend.m4a"))
+        #expect(try await told() == nil)
+        try keep("1.before-bookmend.m4a")
+        #expect(try await told() == ["1.before-bookmend.m4a"])
     }
 
     @Test func copiesMovedToTheTrashAreSaidToBeThere() throws {

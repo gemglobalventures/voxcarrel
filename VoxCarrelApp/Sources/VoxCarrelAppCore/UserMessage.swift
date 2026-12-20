@@ -420,7 +420,7 @@ public enum UserMessage {
             ResultSummary.Line(
                 title: url.lastPathComponent,
                 detail: "This file from before the re-encode is still in the library folder, and not in the Trash: \(url.path). "
-                    + "Listen to the book before you move it to the Trash yourself.")
+                    + "Listen to the book before you delete it yourself.")
         }
         if made == 0, problems.isEmpty {
             problems = [.init(title: "Nothing was left to re-encode", detail: MendText.noLongerFound)]

@@ -90,7 +90,7 @@ extension AppModel {
     func runLibraryCheck(with worker: LibraryWorker, reloads: Bool = true, asked: Bool = false) async {
         libraryCheckWasAsked = asked
         do {
-            let report = try await worker.reconcile()
+            var report = try await worker.reconcile()
             // Another library was opened meanwhile: what was found is not about it.
             guard self.worker === worker else { return }
             // FL12: set before the check is shown, so that nothing is offered that is off.
@@ -102,6 +102,12 @@ extension AppModel {
             partsOrderRecoveryIsUnresolved = report.partsOrderProblem != nil
             layoutChangeIsUnresolved = report.layoutChangeProblem != nil || mergeRecoveryIsUnresolved
                 || mendRecoveryIsUnresolved || partsOrderRecoveryIsUnresolved
+            // On a drive with no Trash every file from before a re-encode stays, which its owner
+            // knows after one telling. Nothing was looked for while something is to be put right.
+            if !layoutChangeIsUnresolved {
+                let new = try await worker.tellOriginals(report.reencodeOriginals)
+                if !asked { report.reencodeOriginals = new }
+            }
             // The check flags books with missing files and clears the flag of books that are whole
             // again, corrects the length of books whose files stated the wrong one, and marks
             // files it finds to state the wrong length.
@@ -340,7 +346,7 @@ extension AppModel {
                     + " the same sound. If an audio file is missing from the folder, "
                     + (one ? "this" : "a copy")
                     + " may be all there is of it: give it that file's name. If the files there are whole and play well, "
-                    + (one ? "you can move it to the Trash. It is" : "you can move them to the Trash. They are")
+                    + (one ? "you can delete it. It is" : "you can delete them. They are")
                     + " hidden in the Finder: press ⌘⇧. (Command-Shift-full stop) there to show hidden files.",
                 lines: strandedLines(check.mendCopies))
         }
@@ -373,11 +379,13 @@ extension AppModel {
                     + (one ? "It is" : "They are")
                     + " not part of any book. If the book's own file beside "
                     + (one ? "it" : "each")
-                    + " plays well, you can move "
+                    + " plays well, you can delete "
                     + (one ? "this one" : "the one from before")
-                    + " to the Trash. If that file is missing, or you prefer the sound from before, play "
+                    + ". If that file is missing, or you prefer the sound from before, play "
                     + (one ? "this one" : "the one from before")
-                    + " to its end first, as an interrupted copy can be cut short, and then give it that file's name.",
+                    + " to its end first, as an interrupted copy can be cut short, and then give it that file's name. "
+                    + "VoxCarrel says this once as the library opens: \(Self.checkNowTitle), in the Library menu, lists "
+                    + (one ? "it" : "them") + " again.",
                 lines: fileLines(check.reencodeOriginals))
         }
 
