@@ -311,6 +311,24 @@ final class RawConnection: @unchecked Sendable {
         }
     }
 
+    /// Sends `text`, reads nothing until nothing listens on the port any more, and then reads
+    /// until the other side closes. All of it is done on one thread of its own, as in
+    /// `exchange`: the system gives up a connection that was closed a minute ago and whose
+    /// other side has every byte, and whoever reads after that has the bytes and finds the
+    /// connection cut. A test that waits its turn in between can be later than that.
+    func exchangeReadingOnceNothingListens(_ text: String) async -> RawAnswer {
+        let descriptor = descriptor
+        let port = port
+        return await onWorkQueue {
+            _ = Self.send(Array(text.utf8), on: descriptor)
+            let clock = ContinuousClock()
+            let end = clock.now + .seconds(Self.limitSeconds)
+            while clock.now < end, RawConnection(port: port) != nil { Thread.sleep(forTimeInterval: 0.02) }
+            let read = Self.read(upTo: .max, on: descriptor, port: port)
+            return RawAnswer(read.bytes, closedCleanly: read.closedCleanly)
+        }
+    }
+
     @discardableResult
     func send(_ text: String) async -> Bool {
         await send(Array(text.utf8))
