@@ -83,4 +83,26 @@ import Testing
         sheets.didDismiss(wanted: Sheet(id: "check"))
         #expect(sheets.presented == Sheet(id: "check"))
     }
+
+    /// The defect: a message set just before the progress sheet fell due was taken down
+    /// by it, and was gone for good.
+    @Test func aSheetWaitsWhileAMessageIsUp() {
+        var sheets = SheetPresentation<Sheet>()
+        sheets.want(Sheet(id: "progress"), messageIsUp: true)
+        #expect(sheets.presented == nil)
+        #expect(sheets.isIdle)
+        // The message has been read: what is wanted by then is shown.
+        sheets.want(Sheet(id: "result"), messageIsUp: false)
+        #expect(sheets.presented == Sheet(id: "result"))
+    }
+
+    /// A message for a sheet that is up is shown over it.
+    @Test func aMessageDoesNotTouchTheSheetThatIsUp() {
+        var sheets = SheetPresentation<Sheet>()
+        sheets.want(Sheet(id: "merge", text: "one"))
+        sheets.want(Sheet(id: "merge", text: "two"), messageIsUp: true)
+        #expect(sheets.presented == Sheet(id: "merge", text: "two"))
+        sheets.want(nil, messageIsUp: true)
+        #expect(sheets.presented == nil && !sheets.isIdle)
+    }
 }

@@ -21,11 +21,15 @@ public struct SheetPresentation<Sheet: Identifiable> {
     }
 
     /// The model wants this sheet shown now; nil for none.
-    public mutating func want(_ wanted: Sheet?) {
+    ///
+    /// A message that is up on the window is not taken down by a sheet: a sheet wanted
+    /// meanwhile waits until the message has been read. Taken down, it would be gone for
+    /// good, and it may be an error.
+    public mutating func want(_ wanted: Sheet?, messageIsUp: Bool = false) {
         // Whatever is wanted when the sheet has closed is shown then.
         if isClosing { return }
         guard let presented else {
-            self.presented = wanted
+            if !messageIsUp { self.presented = wanted }
             return
         }
         if let wanted, wanted.id == presented.id {
