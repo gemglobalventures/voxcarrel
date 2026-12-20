@@ -728,8 +728,9 @@ public final class LibraryService {
     /// folder: `moved-back.begun`, there before anything moves, has the size and date of each
     /// file, and `moved-back` says that all of them are back (`noteMovedBack`).
     ///
-    /// With `moved-back` there nothing is moved. With `moved-back.begun` alone, each file that
-    /// is not back yet is moved from where it is (`placesNow`).
+    /// With `moved-back` there nothing is moved, unless the files plainly have their new names
+    /// again (`movesInForce`): then it begins afresh. With `moved-back.begun` alone, each file
+    /// that is not back yet is moved from where it is (`placesNow`).
     /// - Throws: `LibraryError.undoCutShort` when files may be back that the catalogue does not
     ///   know of. With any other error every file is where it was.
     private func moveBackNoting(_ records: [MoveRecord], token: String) throws {
@@ -741,20 +742,38 @@ public final class LibraryService {
             error as? LibraryError ?? .undoCutShort(Self.describe(error), canTryAgain: true)
         }
 
-        let isBegun: Bool
+        var files: [FileToMoveBack]?
+        var afresh = records
         do {
-            if try Self.stampNow(done) != nil { return }
-            isBegun = try Self.stampNow(begun) != nil
+            if try Self.stampNow(done) != nil {
+                // Someone can have given the files their new names again since.
+                let again = Set(try movesInForce(moves).map(\.to))
+                if again.isEmpty { return }
+                afresh = records.filter { $0.wasCopy || again.contains($0.to) }
+            } else if try Self.stampNow(begun) != nil {
+                let data = Result { try Data(contentsOf: begun) }
+                files = (try? data.get()).flatMap { try? JSONDecoder().decode([FileToMoveBack].self, from: $0) }
+                // A note that cannot be read is no hindrance where nothing was moved yet.
+                if files == nil, try movesInForce(moves).count < moves.count {
+                    _ = try data.get()
+                    throw Self.cannotTell(moves, temporary: [])
+                }
+            }
         } catch { throw cutShort(error) }
 
-        guard isBegun else {
-            let files = try moves.compactMap { record in
+        guard let files else {
+            let files = try afresh.filter { !$0.wasCopy }.compactMap { record in
                 try Self.stampNow(URL(fileURLWithPath: record.to)).map { FileToMoveBack(record: record, stamp: $0) }
             }
+            let wasNoted = fm.fileExists(atPath: done.path)
             do {
                 try fm.createDirectory(at: undoFolder(token), withIntermediateDirectories: true)
                 try JSONEncoder().encode(files).write(to: begun, options: .atomic)
-                try organiser.undo(records, pruneRoot: layout.root)
+                if wasNoted { try fm.removeItem(at: done) }
+                // The disk is to have the notes so before anything moves, whatever happens then.
+                Self.forceToDisk(begun)
+                Self.forceToDisk(undoFolder(token))
+                try organiser.undo(afresh, pruneRoot: layout.root)
             } catch {
                 // All or nothing: the note goes, so that it cannot hinder the next attempt. But
                 // not where a file is elsewhere: one could not be taken forward again, or was
@@ -764,6 +783,8 @@ public final class LibraryService {
                 }
                 if case OrganiserError.rollbackIncomplete = error { throw cutShort(error) }
                 guard isAsItWas else { throw cutShort(error) }
+                // `moved-back` is still true of files that swapped names beside these.
+                if wasNoted, (try? Data().write(to: done)) == nil { throw error }
                 try? fm.removeItem(at: begun)
                 throw error
             }
@@ -772,10 +793,6 @@ public final class LibraryService {
         }
 
         do {
-            let data = try Data(contentsOf: begun)
-            guard let files = try? JSONDecoder().decode([FileToMoveBack].self, from: data) else {
-                throw Self.cannotTell(moves, temporary: [])
-            }
             let places = try placesNow(of: files)
             let left = zip(files, places).filter { $0.record.from != $1 }.map {
                 MoveRecord(from: $0.record.from, to: $1, wasCopy: false)
@@ -786,6 +803,38 @@ public final class LibraryService {
             try? organiser.undo(emptied, pruneRoot: layout.root)
             noteMovedBack(token)
         } catch { throw cutShort(error) }
+    }
+
+    /// The moves among these whose files plainly are where the operation put them, by the names
+    /// alone; empty when that is not plain. It is where each name that only had a file before
+    /// the operation is free, and every name the operation gave has a file: one that is missing
+    /// may be on its way back under a temporary name.
+    ///
+    /// Files that exchanged their names among themselves are never among them: all of those
+    /// names have a file either way.
+    /// - Throws: When a name cannot be looked at now.
+    private func movesInForce(_ moves: [MoveRecord]) throws -> [MoveRecord] {
+        let given = Set(moves.map(\.to))
+        let onlyBefore = moves.filter { !given.contains($0.from) }
+        // Free names first: a file found in the library after that shows that its drive was there.
+        for move in onlyBefore {
+            let url = URL(fileURLWithPath: move.from)
+            guard try Self.stampNow(url) == nil else { return [] }
+            // A name elsewhere looks free while its drive is away, but then so does its folder.
+            if layout.relativeComponents(of: url) == nil, try Self.stampNow(url.deletingLastPathComponent()) == nil { return [] }
+        }
+        // From each of those names on, what took whose name.
+        var byName = Dictionary(moves.map { ($0.from, $0) }, uniquingKeysWith: { first, _ in first })
+        var inForce: [MoveRecord] = []
+        for start in onlyBefore {
+            var next: MoveRecord? = start
+            while let move = next {
+                guard try Self.stampNow(URL(fileURLWithPath: move.to)) != nil else { return [] }
+                inForce.append(move)
+                next = byName.removeValue(forKey: move.to)
+            }
+        }
+        return inForce
     }
 
     /// Notes that the files are back, unless that is noted. Where it cannot be, the undo goes
