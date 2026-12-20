@@ -1126,6 +1126,22 @@ private final class WatchedFileManager: FileManager, @unchecked Sendable {
             try FileManager.default.createDirectory(at: urls[to].deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: urls[from], to: urls[to])
         }
+        /// Gives each of the three files, wherever it is, the name at that place in `titles`.
+        func arrange(_ places: [Int]) throws {
+            let now = sounds(), aside = f.base.appendingPathComponent("Aside")
+            try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
+            for file in 0..<3 {
+                let url = urls[try #require(now.firstIndex(of: was[file]))]
+                try FileManager.default.moveItem(at: url, to: aside.appendingPathComponent("\(file)"))
+                let folder = url.deletingLastPathComponent()
+                if try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty { try FileManager.default.removeItem(at: folder) }
+            }
+            for file in 0..<3 {
+                let url = urls[places[file]]
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: aside.appendingPathComponent("\(file)"), to: url)
+            }
+        }
         /// Every book has its title and its file again, with its tags, and nothing is left over.
         func expectUndone(sourceLocation: SourceLocation = #_sourceLocation) throws {
             #expect(sounds() == was && f.libraryTree() == tree, sourceLocation: sourceLocation)
@@ -1169,17 +1185,71 @@ private final class WatchedFileManager: FileManager, @unchecked Sendable {
         try c.expectUndone()
     }
 
-    /// The same cut short at each move, and then finished.
-    @Test(arguments: 1...3) func puttingThoseBackCanBeCutShortToo(move: Int) throws {
+    /// The same cut short at each move, and then finished: also where a file was given a name that
+    /// is neither its own nor the one the operation gave it.
+    @Test(arguments: [([0, 2, 3], 3), ([3, 2, 1], 5), ([1, 2, 0], 6)].flatMap { places, moves in (1...moves).map { (places, $0) } })
+    func puttingThoseBackCanBeCutShortToo(places: [Int], move: Int) throws {
         let c = try Chain()
         try c.failsToWriteTheCatalogue()
-        for (from, to) in [(2, 3), (1, 2)] { try c.rename(from, to) }
+        try c.arrange(places)
         c.files.moves = 0
         c.files.willMove = { if $0 >= move { throw CocoaError(.fileWriteUnknown) } }
         #expect(throws: LibraryError.self) { try c.f.service.undoLast() }
         c.files.willMove = { _ in }
         try c.f.service.undoLast()
         try c.expectUndone()
+    }
+
+    /// Where a try cannot tell the files apart, what it finds at each name is not noted as the
+    /// file that belongs there, or the next one would undo a right repair by hand. Here it
+    /// leaves the files as they are, or moves them by their names alone.
+    @Test(arguments: [[0, 2, 3], [3, 2, 1]], 0..<3) func whatWasOnlyGuessedIsNotNoted(places: [Int], changed: Int) throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        try c.arrange(places)
+        try Self.setDate(1_000_000, of: c.urls[places[changed]])
+        c.f.service.beforeCommit = { throw Boom() }
+        #expect(throws: Boom.self) { try c.f.service.undoLast() }
+        c.f.service.beforeCommit = nil
+        try c.arrange([0, 1, 2])
+        try c.f.service.undoLast()
+        try c.expectUndone()
+    }
+
+    /// The same where the try that goes by the names is cut short, and the one that finishes it
+    /// cannot write the catalogue.
+    @Test(arguments: 2...5) func whatWasGuessedBeforeItWasCutShortIsNotNotedEither(move: Int) throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        try c.arrange([3, 2, 1])
+        try Self.setDate(1_000_000, of: c.urls[3])
+        c.files.moves = 0
+        c.files.willMove = { if $0 >= move { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: LibraryError.self) { try c.f.service.undoLast() }
+        c.files.willMove = { _ in }
+        c.f.service.beforeCommit = { throw Boom() }
+        #expect(throws: Boom.self) { try c.f.service.undoLast() }
+        c.f.service.beforeCommit = nil
+        try c.arrange([0, 1, 2])
+        try c.f.service.undoLast()
+        try c.expectUndone()
+    }
+
+    /// A swap made again by hand, with one file changed, and put right by hand after a try.
+    @Test(arguments: [false, true]) func whatWasOnlyGuessedOfASwapIsNotNoted(firstChanged: Bool) throws {
+        let s = try Swapped()
+        func swap() throws {
+            let aside = s.f.lib("A/aside.txt")
+            for (from, to) in [(s.one, aside), (s.two, s.one), (aside, s.two)] { try FileManager.default.moveItem(at: from, to: to) }
+        }
+        try s.undo()
+        try swap()
+        try Self.setDate(1_000_000, of: firstChanged ? s.two : s.one)
+        try s.undo()
+        #expect(try s.isSwapped())
+        try swap()
+        try s.undo()
+        #expect(try s.isBack() && s.tree() == ["A", "A/one.txt", "A/two.txt"])
     }
 
     /// One was given the last name and changed by another program: that is not known for it any

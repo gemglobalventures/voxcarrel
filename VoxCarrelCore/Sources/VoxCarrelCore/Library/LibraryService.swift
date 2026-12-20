@@ -846,13 +846,17 @@ public final class LibraryService {
         /// Where it was right before, when not where the operation put it: a file that was back
         /// can have been given any of the operation's names by hand since.
         var place: String?
+        /// True where only its name said which file it was.
+        var isByName: Bool?
     }
 
     /// Moves files back that took each other's names. What is at each name does not show
     /// whether an earlier attempt at the undo did that, so it is noted in the operation's undo
     /// folder: `moved-back.begun`, there before anything moves, has the size and date of each
     /// file, and `moved-back` says that all of them are back (`noteMovedBack`), with the size
-    /// and date each has once its tags are (`noteAllBack`).
+    /// and date each has once its tags are (`noteAllBack`). Only what is known is noted so:
+    /// what was found at a name once the sizes and dates did not settle it may be another of
+    /// the files, and the next attempt would take a right repair by hand for a wrong one.
     ///
     /// With `moved-back` there a file is moved only where someone has given it another name
     /// since. Its size and date show that (`placesSince`). Where they do not settle it for
@@ -860,10 +864,11 @@ public final class LibraryService {
     /// (`movesInForce`): with those it begins afresh. With `moved-back.begun` alone, each file
     /// that is not back yet is moved from where it is (`placesNow`).
     /// - Returns: What each file was before it was moved, by the path the operation gave it;
-    ///   nothing for a file that `moved-back` says was back already.
+    ///   nothing for a file that `moved-back` says was back already. And whether it is known
+    ///   that each file is back at its own name.
     /// - Throws: `LibraryError.undoCutShort` when files may be back that the catalogue does not
     ///   know of. With any other error every file is where it was.
-    private func moveBackNoting(_ records: [MoveRecord], token: String) throws -> [String: FileStamp] {
+    private func moveBackNoting(_ records: [MoveRecord], token: String) throws -> (before: [String: FileStamp], isKnown: Bool) {
         let fm = FileManager.default
         let done = undoFolder(token).appendingPathComponent("moved-back")
         let begun = undoFolder(token).appendingPathComponent("moved-back.begun")
@@ -880,36 +885,47 @@ public final class LibraryService {
         // What `moved-back` says, where it is there, and the files in it where they are now.
         var noted: Data?
         var renamed: [FileToMoveBack]?
+        var isByName = false
         do {
             if try Self.stampNow(done) != nil {
                 let data = try Data(contentsOf: done)
                 noted = data
-                // One that could not be written in full, or by 1.2, has no files in it.
-                let back = (try? JSONDecoder().decode([FileToMoveBack].self, from: data)) ?? []
+                // One that could not be written in full has no files in it. One by 1.2, or from
+                // before the tags were back, has the sizes and dates from before them: a file
+                // whose tags were written since is not recognised by it.
+                var back = (try? JSONDecoder().decode([FileToMoveBack].self, from: data)) ?? []
+                if back.contains(where: { $0.isByName == true }) { back = [] }
                 let places = try placesSince(back)
                 let areBack = zip(back, places).filter { $0.record.from == $1 }.map(\.0.record.to)
                 if !back.isEmpty, !places.contains(nil) {
-                    if areBack.count == back.count { return [:] }
+                    if areBack.count == back.count { return ([:], true) }
                     renamed = zip(back, places).map { FileToMoveBack(record: $0.record, stamp: $0.stamp, place: $1) }
                 } else {
                     let again = Set(try movesInForce(moves, knownBack: Set(areBack)).map(\.to))
-                    if again.isEmpty { return [:] }
+                    // The note stays as it is, and true of the files it can recognise.
+                    if again.isEmpty { return ([:], false) }
+                    isByName = true
                     afresh = records.filter { $0.wasCopy || again.contains($0.to) }
                 }
             } else if try Self.stampNow(begun) != nil {
                 let data = Result { try Data(contentsOf: begun) }
                 files = (try? data.get()).flatMap { try? JSONDecoder().decode([FileToMoveBack].self, from: $0) }
                 // A note that cannot be read is no hindrance where nothing was moved yet.
-                if files == nil, try movesInForce(moves).count < moves.count {
-                    _ = try data.get()
-                    throw Self.cannotTell(moves, temporary: [])
+                if files == nil {
+                    guard try movesInForce(moves).count == moves.count else {
+                        _ = try data.get()
+                        throw Self.cannotTell(moves, temporary: [])
+                    }
+                    isByName = true
                 }
             }
         } catch { throw cutShort(error) }
 
         guard let files else {
             let files = try renamed ?? afresh.filter { !$0.wasCopy }.compactMap { record in
-                try Self.stampNow(URL(fileURLWithPath: record.to)).map { FileToMoveBack(record: record, stamp: $0) }
+                try Self.stampNow(URL(fileURLWithPath: record.to)).map {
+                    FileToMoveBack(record: record, stamp: $0, isByName: isByName ? true : nil)
+                }
             }
             // The copies are gone already where the files were back.
             let back = renamed.map(Self.movesLeft) ?? afresh
@@ -937,7 +953,7 @@ public final class LibraryService {
                 throw error
             }
             noteMovedBack(token)
-            return stampsBefore(files)
+            return (stampsBefore(files), !isByName)
         }
 
         do {
@@ -949,7 +965,7 @@ public final class LibraryService {
             let emptied = moves.filter { !fm.fileExists(atPath: $0.to) }
             try? organiser.undo(emptied, pruneRoot: layout.root)
             noteMovedBack(token)
-            return stampsBefore(files)
+            return (stampsBefore(files), !files.contains { $0.isByName == true })
         } catch { throw cutShort(error) }
     }
 
@@ -1187,10 +1203,12 @@ public final class LibraryService {
         var before = stamps { $0 }
         let left = Set(records.map(\.from))
         let isNoted = notingMoves && !token.isEmpty && records.contains { left.contains($0.to) }
+        var areKnown = false
         if isNoted {
             // What is at a name now can be another of the files, put back by an earlier attempt.
             let moved = try moveBackNoting(records, token: token)
-            for record in records where !record.wasCopy { before[record.to] = moved[record.to] }
+            areKnown = moved.isKnown
+            for record in records where !record.wasCopy { before[record.to] = moved.before[record.to] }
         } else {
             try organiser.undo(records, pruneRoot: layout.root)
         }
@@ -1205,7 +1223,7 @@ public final class LibraryService {
                 try restoreFile(state, at: path, token: token, moved: moved)
             }.rewrite
         }
-        if isNoted { noteAllBack(records, token: token) }
+        if areKnown { noteAllBack(records, token: token) }
         return rewritten
     }
 
