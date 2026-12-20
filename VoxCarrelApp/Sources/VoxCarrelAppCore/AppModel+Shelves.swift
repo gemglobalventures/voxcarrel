@@ -116,6 +116,11 @@ extension AppModel {
     /// Opens the editor on the stored shelf with this id. Does nothing when there is none.
     public func beginEditShelf(_ id: Int64) {
         guard canBeginShelf, let shelf = sidebar.shelves.first(where: { $0.id == id }) else { return }
+        // With no conditions to show it would look empty, and be saved so.
+        guard !shelf.isUnreadable else {
+            alert = ShelfText.unreadable(shelf.name)
+            return
+        }
         shelfEditor = ShelfEditor(model: self, shelf: shelf)
     }
 

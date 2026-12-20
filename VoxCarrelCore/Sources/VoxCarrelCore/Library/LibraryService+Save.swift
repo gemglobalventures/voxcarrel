@@ -20,13 +20,31 @@ extension LibraryService {
         try save(edits) { _, _ in name }
     }
 
+    /// As `save(_:named:)` for a rename: the shelves whose rules say the old name follow
+    /// it, in the same operation. When some book could not be given the new one, those
+    /// that leave the old name out leave out both.
+    func save(_ edits: [BookEdit], named name: String, following rename: ShelfRename) throws -> [SaveOutcome] {
+        try save(edits, following: rename) { _, _ in name }
+    }
+
     /// As `save(_:)`, recorded under the name `label` gives it: from the number of
     /// books written and the title of the last of them.
     ///
     /// While the folder the books are in cannot be reached the edits are held
     /// (`saveHeld`): the catalogue changes now, and the files when the drive is back.
-    func save(_ edits: [BookEdit], label: (_ count: Int, _ title: String) -> String) throws -> [SaveOutcome] {
-        if !store.booksAreReachable { return try saveHeld(edits) }
+    func save(
+        _ edits: [BookEdit], following rename: ShelfRename? = nil, label: (_ count: Int, _ title: String) -> String
+    ) throws -> [SaveOutcome] {
+        func rules(_ allSaved: Bool) throws -> [ShelfRuleChange] {
+            guard let rename else { return [] }
+            return try store.shelfRules(following: [rename], someKeepTheOldName: !allSaved)
+        }
+        if !store.booksAreReachable {
+            let outcomes = try saveHeld(edits)
+            let saved = outcomes.filter { if case .saved = $0 { true } else { false } }.count
+            if saved > 0 { try store.write(rules(saved == outcomes.count)) }
+            return outcomes
+        }
         try refuseWhileLayoutChangeIsInterrupted()
         let askedCount = edits.count
         let pattern = try folderPattern()
@@ -59,6 +77,7 @@ extension LibraryService {
         var books: [Book] = []
         let count = operation.writes.count
         if count > 0 {
+            operation.shelfRules = try rules(prepared.allSatisfy { if case .failed = $0 { false } else { true } })
             books = try commit(operation, label: label(count, title))
         } else {
             // E12: nothing to commit; the journal and earlier undo data stay as they were.

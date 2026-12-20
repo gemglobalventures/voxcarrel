@@ -174,7 +174,7 @@ extension LibraryService {
             }
             // A change to the list of genres touched no file, and is undone its own way.
             if let saved = data?.genreList {
-                return try undoGenreListChange(recorded, saved)
+                return try undoGenreListChange(recorded, saved, shelfRules: data?.shelfRules ?? [])
             }
             batch = recorded
             snapshot = data
@@ -278,6 +278,8 @@ extension LibraryService {
         // Sessions and answers it changed or took away are as they were.
         change.readwise.sessions = snapshot?.sessionsBefore ?? []
         change.readwise.answers = snapshot?.answersBefore ?? []
+        // Rules that followed a person to another name go back with them.
+        change.shelfRules = (snapshot?.shelfRules ?? []).map(\.undone)
         // The entries a merge removed come back under their own ids, with their file
         // rows, their collections and their sent records; and the kept book leaves the
         // collections the merge put it in.

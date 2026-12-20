@@ -66,6 +66,10 @@ struct OperationSnapshot: Codable, Equatable {
     var sessionsBefore: [ReadingSession] = []
     var answersBefore: [ReadwiseAnswer] = []
 
+    /// The rules of shelves that followed a genre or a person to another name. Older code
+    /// ignores them, and leaves the new name in them.
+    var shelfRules: [ShelfRuleChange] = []
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -86,6 +90,7 @@ struct OperationSnapshot: Codable, Equatable {
         upNextRemoved = try c.decodeIfPresent([Int64].self, forKey: .upNextRemoved) ?? []
         sessionsBefore = try c.decodeIfPresent([ReadingSession].self, forKey: .sessionsBefore) ?? []
         answersBefore = try c.decodeIfPresent([ReadwiseAnswer].self, forKey: .answersBefore) ?? []
+        shelfRules = try c.decodeIfPresent([ShelfRuleChange].self, forKey: .shelfRules) ?? []
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.
