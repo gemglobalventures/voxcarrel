@@ -28,7 +28,8 @@ extension LibraryService {
 
     /// Opens every audio file and EPUB of the library, or of the books named, and
     /// records what is wrong with each (`BookFile.checked`). A file read before and
-    /// not changed since is not read again unless `again` is true. Nothing is changed
+    /// not changed since is not read again unless `again` is true or what was found is
+    /// `isOutOfDate`. Nothing is changed
     /// but that record; the files are only read.
     ///
     /// What was found is kept a file at a time, so a pass that is stopped loses
@@ -68,7 +69,7 @@ extension LibraryService {
                 report.away += 1
                 continue
             }
-            if !again, let known = file.checked, known.describes(fileAt: url) {
+            if !again, let known = file.checked, known.describes(fileAt: url), !known.isOutOfDate {
                 report.unchanged += 1
                 note(file, known)
                 continue
