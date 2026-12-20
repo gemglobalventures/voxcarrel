@@ -1,10 +1,10 @@
 import Foundation
 
-/// Things worth noticing about what someone has read, as Gleeman has them: the nine of
+/// Things worth noticing about what someone has read, as Gleeman has them: the eleven of
 /// Gleeman's that readings can earn. The rest need a player, which VoxCarrel has not got.
 public enum Badge: String, CaseIterable, Codable, Sendable {
     case firstBook, tenBooks, longHaul, wholeSeries, hundredHours, goalMet, marginalia
-    case manyVoices, newYear
+    case manyVoices, newYear, christmas, reReader
 
     public var name: String {
         switch self {
@@ -17,6 +17,8 @@ public enum Badge: String, CaseIterable, Codable, Sendable {
         case .marginalia: "Marginalia"
         case .manyVoices: "Many Voices"
         case .newYear: "New Year"
+        case .christmas: "Christmas"
+        case .reReader: "Re-reader"
         }
     }
 
@@ -32,11 +34,13 @@ public enum Badge: String, CaseIterable, Codable, Sendable {
         case .marginalia: "100 highlights or notes"
         case .manyVoices: "5 narrators, finished"
         case .newYear: "Finished on 1 January"
+        case .christmas: "Finished on 25 December"
+        case .reReader: "The same book, twice"
         }
     }
 
     /// Not shown until earned.
-    public var hidden: Bool { self == .manyVoices || self == .newYear }
+    public var hidden: Bool { self == .manyVoices || self == .newYear || self == .christmas }
 }
 
 /// A badge someone has, and what earned it.
@@ -44,7 +48,7 @@ public struct EarnedBadge: Equatable, Sendable {
     public var badge: Badge
     /// The day of the reading or mark that earned it; nil when that one has no date.
     public var on: Date?
-    /// The book that earned it, for First Book and Long Haul.
+    /// The book that earned it, for First Book, Long Haul and Re-reader.
     public var bookId: Int64?
     /// The series, for Whole Series.
     public var series: String?
@@ -87,6 +91,8 @@ public enum Badges {
     static let hundredHours = 100.0
     static let marginalia = 100
     static let manyVoices = 5
+    /// Closer together than this, two readings of a book are one finish that two apps dated apart.
+    static let daysBetweenReadings = 7
 
     /// The badges `who` has, from their readings (counted as the reading figures count
     /// them), the books, and the dates of their marks. `books` is the whole library:
@@ -104,6 +110,7 @@ public enum Badges {
         var perYear: [Int: Int] = [:]
         var hours = 0.0
         var narrators: Set<String> = []
+        var firstFinish: [Int64: Date] = [:]
         for reading in ordered {
             guard let book = books[reading.bookId] else { continue }
             give(.firstBook, reading.finished, book: reading.bookId)
@@ -114,6 +121,13 @@ public enum Badges {
                 if let goal, year >= goal.since, goal.books > 0, perYear[year] == goal.books { give(.goalMet, finished) }
                 let parts = calendar.dateComponents([.month, .day], from: finished)
                 if parts.month == 1, parts.day == 1 { give(.newYear, finished) }
+                if parts.month == 12, parts.day == 25 { give(.christmas, finished) }
+                if let before = firstFinish[reading.bookId] {
+                    let days = calendar.dateComponents([.day], from: before, to: finished).day ?? 0
+                    if days >= daysBetweenReadings { give(.reReader, finished, book: reading.bookId) }
+                } else {
+                    firstFinish[reading.bookId] = finished
+                }
             }
             if let length = audioHours(of: book, audioBookIds) {
                 if length >= longHaulHours { give(.longHaul, reading.finished, book: reading.bookId) }

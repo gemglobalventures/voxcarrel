@@ -28,7 +28,9 @@ enum QuillArt {
 
     @ViewBuilder static func medal(_ badge: Badge, earned: Bool = true) -> some View {
         if let image = image(earned ? badge.rawValue : "\(badge.rawValue)-grey") {
+            // The border is white, so it is lifted off a light page.
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1)
         } else {
             Image(systemName: "medal.fill").resizable().scaledToFit().padding(6)
                 .foregroundStyle(earned ? Color.accentColor : Color.secondary.opacity(0.4))
@@ -128,7 +130,7 @@ struct QuillCard: View {
     }
 }
 
-/// The Badges page: Quill, the goal of the person picked and all nine badges.
+/// The Badges page: Quill, the goal of the person picked and every badge.
 struct BadgesView: View {
     @Environment(AppModel.self) private var model
     let stats: StatisticsModel
@@ -211,8 +213,10 @@ struct BadgesView: View {
                 } else {
                     QuillArt.medal(badge, earned: got != nil)
                     if got == nil, let progress = stats.progress[badge] {
-                        GoalRingView(fraction: progress.fraction, line: 3, track: .clear,
-                                     fill: AnyShapeStyle(Color.secondary.opacity(0.7)))
+                        // On the medal's white border.
+                        GoalRingView(fraction: progress.fraction, line: 2.7, track: .black.opacity(0.08),
+                                     fill: AnyShapeStyle(Color(red: 0.373, green: 0.58, blue: 0.533)))
+                            .padding(0.7)
                     }
                 }
             }
@@ -236,7 +240,7 @@ struct BadgesView: View {
     private func detail(_ badge: Badge, _ got: EarnedBadge?) -> String? {
         if let got {
             if let series = got.series { return series }
-            if badge == .longHaul, let id = got.bookId, let title = stats.title(of: id) { return title }
+            if badge == .longHaul || badge == .reReader, let id = got.bookId, let title = stats.title(of: id) { return title }
             return got.on?.formatted(date: .long, time: .omitted)
         }
         guard !badge.hidden, let progress = stats.progress[badge], badge != .firstBook else { return nil }

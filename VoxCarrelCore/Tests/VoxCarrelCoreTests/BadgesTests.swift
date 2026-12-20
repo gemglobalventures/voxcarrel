@@ -49,12 +49,12 @@ import Testing
             audioBookIds: audio, markDates: marks, goal: goal, of: .owner, year: year, calendar: calendar)
     }
 
-    @Test func theNineAreGleemansThatReadingsCanEarn() {
+    @Test func theElevenAreGleemansThatReadingsCanEarn() {
         #expect(Badge.allCases.map(\.name) == [
             "First Book", "Ten Books", "Long Haul", "Whole Series", "100 Hours", "Goal Met", "Marginalia",
-            "Many Voices", "New Year",
+            "Many Voices", "New Year", "Christmas", "Re-reader",
         ])
-        #expect(Badge.allCases.filter(\.hidden) == [.manyVoices, .newYear])
+        #expect(Badge.allCases.filter(\.hidden) == [.manyVoices, .newYear, .christmas])
         #expect(Badge.marginalia.line == "100 highlights or notes")
     }
 
@@ -138,6 +138,25 @@ import Testing
     @Test func newYearIsABookFinishedOnTheFirstOfJanuary() throws {
         #expect(earned([reading(1, book: 1, day(2026, 1, 2))], [book(1)])[.newYear] == nil)
         #expect(try #require(earned([reading(1, book: 1, day(2026, 1, 1))], [book(1)])[.newYear]).on == day(2026, 1, 1))
+    }
+
+    @Test func christmasIsABookFinishedOnThe25thOfDecember() throws {
+        #expect(earned([reading(1, book: 1, day(2025, 12, 24))], [book(1)])[.christmas] == nil)
+        #expect(earned([reading(1, book: 1, day(2025, 11, 25))], [book(1)])[.christmas] == nil)
+        #expect(try #require(earned([reading(1, book: 1, day(2025, 12, 25))], [book(1)])[.christmas]).on == day(2025, 12, 25))
+    }
+
+    @Test func reReaderIsTheSameBookFinishedTwice() throws {
+        let books = [book(1), book(2)]
+        let first = reading(1, book: 1, day(2024, 1, 1))
+        #expect(earned([first, reading(2, book: 2, day(2025, 1, 1))], books)[.reReader] == nil)
+        // Two apps that date one finish a day apart, or one with no date, are not a second time.
+        #expect(earned([first, reading(2, book: 1, day(2024, 1, 2)), reading(3, book: 1, nil)], books)[.reReader] == nil)
+        // Someone else's reading is theirs.
+        #expect(earned([first, reading(2, book: 1, day(2025, 1, 1), by: 7)], books)[.reReader] == nil)
+        let again = try #require(earned([first, reading(2, book: 1, day(2024, 1, 2)), reading(3, book: 1, day(2025, 6, 1))], books)[.reReader])
+        #expect(again.on == day(2025, 6, 1))
+        #expect(again.bookId == 1)
     }
 
     @Test func goalMetCountsFromTheYearTheGoalWasSet() throws {

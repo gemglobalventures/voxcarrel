@@ -128,7 +128,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **Did not finish:** A fourth status beside Unread, In Progress and Finished. A book you gave up on leaves Up Next, and nothing after it in its series is suggested.
 - **Statistics:** A year or all time at a glance: books read and listened to, the longest and shortest, five-star books, books by month, by genre, author, narrator and form, and your library as it stands. Every figure opens the books behind it. Worked out on your Mac, and can be turned off in Settings.
 - **Library card:** **File ▸ Make a Library Card…** draws a 1600 × 900 PNG of your year or your library, with a few figures and five covers, to copy, save or share.
-- **Quill, badges & a goal:** Quill, the raven from Gleeman, tells you an odd fact about your year. Nine badges to earn, and a goal of books a year with a ring that counts toward it.
+- **Quill, badges & a goal:** Quill, the raven from Gleeman, tells you an odd fact about your year. Eleven badges to earn, and a goal of books a year with a ring that counts toward it.
 - **People:** **Settings ▸ People** adds everyone who reads or listens from the library. Each reading belongs to someone, a history can be imported for someone else without touching your own books, and Statistics, the card, badges and goal can be shown for each person or for everyone. Nothing about a person leaves your Mac.
 
 ### Highlights, Sync & Devices

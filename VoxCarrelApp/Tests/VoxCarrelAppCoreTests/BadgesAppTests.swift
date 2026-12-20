@@ -23,7 +23,7 @@ import VoxCarrelFixtures
         await h.model.reloadAll()
         #expect(h.model.newBadges == nil)
         #expect(try h.store().announcedBadges(for: .owner)?.contains(.firstBook) == true)
-        #expect(h.model.badgeCountText == "\(h.model.earnedBadgeCount) of 9")
+        #expect(h.model.badgeCountText == "\(h.model.earnedBadgeCount) of 11")
         #expect(h.model.earnedBadgeCount >= 1)
     }
 
