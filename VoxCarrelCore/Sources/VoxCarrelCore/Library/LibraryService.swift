@@ -857,9 +857,8 @@ public final class LibraryService {
     /// With `moved-back` there a file is moved only where someone has given it another name
     /// since. Its size and date show that (`placesSince`). Where they do not settle it for
     /// every file, nothing is moved but files that plainly have their new names again
-    /// (`movesInForce`): with those it begins afresh. With
-    /// `moved-back.begun` alone, each file that is not back yet is moved from where it is
-    /// (`placesNow`).
+    /// (`movesInForce`): with those it begins afresh. With `moved-back.begun` alone, each file
+    /// that is not back yet is moved from where it is (`placesNow`).
     /// - Returns: What each file was before it was moved, by the path the operation gave it;
     ///   nothing for a file that `moved-back` says was back already.
     /// - Throws: `LibraryError.undoCutShort` when files may be back that the catalogue does not
@@ -1054,8 +1053,9 @@ public final class LibraryService {
         }
     }
 
-    /// Where each of these files is now, after an undo that was cut short: where the operation
-    /// put it or it was otherwise, back where it was, or beside that under the temporary name it has on the way.
+    /// Where each of these files is now, after an undo that was cut short: where it was when
+    /// that began, back where it belongs, or beside that under the temporary name it has on
+    /// the way.
     /// A file is known by its size and date, and each is at a place of its own: where one can
     /// only be at one place, the others are not there.
     /// - Throws: When that does not settle it for every file, or a file cannot be looked at now.
