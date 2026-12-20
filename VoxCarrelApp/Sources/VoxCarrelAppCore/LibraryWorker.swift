@@ -198,6 +198,7 @@ public actor LibraryWorker {
 
     /// Everything the Statistics page works its figures out of, read in one go. Readings
     /// and books are those of the books that are not hidden. The figures themselves leave out what they do not count.
+    /// The sizes are those known so far: the disk is asked behind the list, never here.
     public func statisticsRead() throws -> StatisticsRead {
         try BookScope.readingOnce {
             try BookScope.visible {
@@ -212,7 +213,7 @@ public actor LibraryWorker {
                 for file in try store.allFiles() {
                     guard let id = file.bookId else { continue }
                     if file.role != .extra { read.formats[id, default: []].insert(file.format.rawValue) }
-                    read.bytes[id, default: 0] += size(of: file)
+                    read.bytes[id, default: 0] += keptSizes[file.path] ?? 0
                 }
                 read.patrons = try store.patrons()
                 try addBadgeSettings(to: &read)
@@ -558,7 +559,7 @@ public actor LibraryWorker {
         keptSizes = keptSizes.filter { paths.contains($0.key) }
         awayPaths.formIntersection(paths)
         return files.compactMap { file in
-            guard let id = file.id, !wasAsked(file) || (outsideAgain && file.path.hasPrefix("/"))
+            guard let id = file.id, !wasAsked(file) || (outsideAgain && (file.path.hasPrefix("/") || awayPaths.contains(file.path)))
             else { return nil }
             return FileToLookAt(id: id, path: file.path, url: store.url(for: file))
         }
@@ -571,26 +572,20 @@ public actor LibraryWorker {
             if let size = look.size {
                 keep(size: size, ofFile: look.id, at: look.path)
             } else {
+                // Asked all the same: it is not asked about again after every change.
+                askedFiles[look.id] = look.path
                 awayPaths.insert(look.path)
             }
         }
         let bytes = try BookScope.visible { knownBytes(of: try store.allFiles()) }
-        let away = awayPaths.isEmpty ? [] : try store.allFiles().filter { $0.path.hasPrefix("/") && isKnownAway($0) }
+        // Read again only when a file outside the library is away: no other marks a book.
+        let away = awayPaths.contains { $0.hasPrefix("/") }
+            ? try store.allFiles().filter { $0.path.hasPrefix("/") && isKnownAway($0) } : []
         return FilesOnDisk(bytes: bytes, outOfReach: Set(away.compactMap(\.bookId)))
     }
 
     private func isKnownAway(_ file: BookFile) -> Bool {
         awayPaths.contains(file.path)
-    }
-
-    /// One file's size on disk, asked once and kept for as long as the file is at the
-    /// same place. A file that only changed inside (its tags rewritten) keeps the size it had.
-    private func size(of file: BookFile) -> Int64 {
-        if wasAsked(file), let known = keptSizes[file.path] { return known }
-        // A file not there to ask (a drive away) counts as nothing now, and is asked again.
-        guard let found = askFile(store.url(for: file)) else { return 0 }
-        if let id = file.id { keep(size: found, ofFile: id, at: file.path) }
-        return found
     }
 
     // MARK: Genres

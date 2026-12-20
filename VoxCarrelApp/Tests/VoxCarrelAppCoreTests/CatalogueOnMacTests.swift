@@ -127,4 +127,28 @@ import VoxCarrelFixtures
         let file = try #require(h.model.rows.first { $0.id == salt }?.book.folderPath)
         #expect(file.contains("The Salt Road"))
     }
+
+    /// The library is opened afresh when its drive is back, which takes every message
+    /// down: one that has not been read yet is waited for.
+    @Test func aMessageNotYetReadIsNotTakenDownByTheDriveComingBack() async throws {
+        AppModel.awayPollNanoseconds = 50_000_000
+        defer { AppModel.awayPollNanoseconds = 4_000_000_000 }
+        let h = try await Harness.demo()
+        let root = try #require(h.model.libraryFolder)
+        await h.model.moveCatalogue(toMac: true)
+        await h.model.settle()
+        h.model.alert = nil
+        let parked = root.deletingLastPathComponent().appendingPathComponent("Unplugged-\(UUID().uuidString)")
+        try FileManager.default.moveItem(at: root, to: parked)
+        await h.model.openLibrary()
+        await h.model.settle()
+        #expect(h.model.libraryIsAway)
+        h.model.alert = "That could not be done."
+        try FileManager.default.moveItem(at: parked, to: root)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(h.model.alert == "That could not be done.")
+        h.model.alert = nil
+        for _ in 0..<500 where h.model.libraryIsAway { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(!h.model.libraryIsAway)
+    }
 }

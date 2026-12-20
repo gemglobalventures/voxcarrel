@@ -168,4 +168,67 @@ private final class SlowDrive: @unchecked Sendable {
         // But it is asked about again: the file may have been written anew.
         #expect(try await worker.filesToLookAt(outsideAgain: false).count == 1)
     }
+
+    /// The sizes of the files come from the look behind the list: Statistics does not ask
+    /// the drive itself, which held every click back until the last file had answered.
+    @Test func statisticsDoesNotWaitForTheDrive() async throws {
+        let h = try await Harness.demo(start: false)
+        let drive = SlowDrive()
+        h.model.askFile = drive.ask
+        let opening = Task { await h.model.start() }
+        #expect(try await becomes { !h.model.rows.isEmpty && h.model.busyLabel == nil && drive.asked > 0 })
+        h.model.sidebarSelection = .statistics
+        let reading = Task { await h.model.statistics.reload() }
+        #expect(try await becomes { h.model.statistics.library.books > 0 })
+        // No size is made up, and only the look itself has asked the drive.
+        #expect(h.model.statistics.library.bytes == 0 && drive.asked == 1)
+        drive.letAnswer()
+        await reading.value
+        await opening.value
+        await h.model.settle()
+        #expect(h.model.statistics.library.bytes > 0 && h.model.statistics.library.bytes == h.model.sidebar.diskBytes)
+    }
+
+    /// A file that is not there was asked about after every change, twice, and the whole
+    /// list of files read five times for it.
+    @Test func aMissingFileDoesNotHaveTheDriveAskedAfterEveryChange() async throws {
+        let h = try await Harness.demo()
+        await h.model.settle()
+        let whole = await WholeLibraryReads.counted {
+            await h.model.reloadAll()
+            await h.model.settle()
+        }
+        let store = try h.store()
+        let file = try #require(try store.allFiles().first { !$0.path.hasPrefix("/") })
+        try FileManager.default.removeItem(at: store.url(for: file))
+        let drive = SlowDrive()
+        drive.letAnswer()
+        h.model.askFile = drive.ask
+        h.model.lookAgainAfter = .zero
+        await h.model.start()
+        await h.model.settle()
+        let before = drive.asked
+        let missing = await WholeLibraryReads.counted {
+            await h.model.reloadAll()
+            await h.model.settle()
+        }
+        #expect(drive.asked == before)
+        #expect(missing == whole)
+    }
+
+    /// The sizes that come with the second asking reach Statistics too.
+    @Test func statisticsHasTheSizesOfADriveSlowToWake() async throws {
+        let h = try await Harness.demo(start: false)
+        let asked = OSAllocatedUnfairLock(initialState: Set<URL>())
+        h.model.askFile = { url in
+            asked.withLock { $0.insert(url).inserted } ? nil : LibraryWorker.sizeOnDisk(url)
+        }
+        h.model.lookAgainAfter = .milliseconds(200)
+        let opening = Task { await h.model.start() }
+        #expect(try await becomes { !h.model.rows.isEmpty && h.model.busyLabel == nil })
+        h.model.sidebarSelection = .statistics
+        await opening.value
+        await h.model.settle()
+        #expect(h.model.sidebar.diskBytes > 0 && h.model.statistics.library.bytes == h.model.sidebar.diskBytes)
+    }
 }
