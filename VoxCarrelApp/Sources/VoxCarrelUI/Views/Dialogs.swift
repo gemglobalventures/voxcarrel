@@ -42,7 +42,11 @@ struct Dialogs: ViewModifier {
                 if !Task.isCancelled { progressDue = true }
             }
             .onChange(of: wanted, initial: true) {
-                sheets.want(wanted)
+                sheets.want(wanted, messageIsUp: model.alert != nil)
+            }
+            // The message has been read: a sheet that waited for it is shown.
+            .onChange(of: model.alert != nil) {
+                sheets.want(wanted, messageIsUp: model.alert != nil)
             }
             // A book added by hand, held elsewhere: open only while nothing else is.
             .sheet(isPresented: Binding(get: { model.isAddingHeldBook }, set: { if !$0 { model.cancelAddHeldBook() } })) {
@@ -142,8 +146,9 @@ struct Dialogs: ViewModifier {
                         .modifier(Questions(isActive: true))
                 }
             }
-            // While a sheet is up, or about to be, the sheet shows them.
-            .modifier(Questions(isActive: sheets.isIdle && wanted == nil))
+            // While a sheet is up, or about to be, the sheet shows them. A sheet that waits
+            // for a message to be read is not about to be.
+            .modifier(Questions(isActive: sheets.isIdle && (wanted == nil || model.alert != nil)))
     }
 }
 
