@@ -27,6 +27,7 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 - [ ] Several libraries, with a switcher
 - [ ] Export to a calibre library or a plain folder
 - [ ] Chapters read from a cue sheet that comes with an audiobook
+- [ ] Shorten the long silences in an MP3 or M4B audiobook, as a copy, with its chapters kept in place
 
 ---
 
