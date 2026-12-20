@@ -185,6 +185,11 @@ public enum UserMessage {
                 "Undo could not put the files back, so nothing was changed.", sentence(reason),
                 "Once that is sorted out, you can try Undo again.",
             ])
+        case .undoCutShort(let reason, let canTryAgain):
+            joined([
+                "Undo could not put all the files back, and some of them may be back already.", sentence(reason),
+                canTryAgain ? "Once that is sorted out, you can try Undo again." : "",
+            ])
         case .rollbackIncomplete(let cause, let stranded):
             listed(
                 [

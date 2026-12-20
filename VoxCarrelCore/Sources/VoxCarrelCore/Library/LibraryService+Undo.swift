@@ -149,7 +149,8 @@ extension LibraryService {
     ///   recorded cannot be undone by this code (it is then forgotten);
     ///   `LibraryError.undoBlocked` when the files could not be put back, in which case
     ///   nothing at all has been changed (files, tags, database, journal) and the call can
-    ///   simply be made again once the obstacle is gone. If the database commit itself
+    ///   simply be made again once the obstacle is gone; `LibraryError.undoCutShort` when some
+    ///   of the files may be back and others not. If the database commit itself
     ///   fails its error is thrown; the files are then already back, and the call can be
     ///   retried.
     @discardableResult
@@ -182,7 +183,13 @@ extension LibraryService {
         // U3, U4: files back first, all or nothing, then their tags (best effort).
         do {
             try undoFiles(
-                batch.moves, states: snapshot?.books.flatMap(\.fileStates) ?? [], token: snapshot?.token ?? "")
+                batch.moves, states: snapshot?.books.flatMap(\.fileStates) ?? [], token: snapshot?.token ?? "",
+                notingMoves: true)
+        } catch let error as LibraryError {
+            throw error
+        } catch OrganiserError.rollbackIncomplete(let cause, let outstanding) {
+            throw LibraryError.undoCutShort(
+                Self.describe(OrganiserError.rollbackIncomplete(cause: cause, outstanding: outstanding)), canTryAgain: true)
         } catch {
             throw LibraryError.undoBlocked(Self.describe(error))
         }

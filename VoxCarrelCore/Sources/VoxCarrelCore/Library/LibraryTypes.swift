@@ -274,6 +274,10 @@ public enum LibraryError: Error, Equatable {
     /// Undo could not put files back. Nothing was changed: not the files, not the tags
     /// inside them, not the database. Safe to retry once the obstacle is gone.
     case undoBlocked(String)
+    /// Undo moved some of the files back and not all, now or at an earlier attempt: why. The
+    /// operation is kept. With `canTryAgain` the call can be made again once the obstacle is
+    /// gone; without, it would come to the same, and the reason says what can be done.
+    case undoCutShort(String, canTryAgain: Bool)
     /// An operation could not be committed (`cause`), and when its file moves were
     /// reversed some files could not be put back. `stranded` names each file still in the
     /// library and where it came from, as "<where it is> (from <where it was>)". Nothing
