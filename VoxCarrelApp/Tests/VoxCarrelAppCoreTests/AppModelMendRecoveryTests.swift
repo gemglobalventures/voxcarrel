@@ -85,6 +85,70 @@ import VoxCarrelFixtures
         #expect(try Data(contentsOf: file) != before)
     }
 
+    /// A book of two parts, whose order was stopped dead once each had the other's name.
+    private func interruptedOrder() throws -> (h: Harness, files: [URL], before: [Data]) {
+        let h = try Harness(root: try makeTempDir())
+        let inbox = try makeTempDir()
+        let parts = try (1...2).map { number -> URL in
+            let url = inbox.appendingPathComponent("\(number).m4a")
+            try MediaFixtures.makeAAC(at: url, seconds: Double(number))
+            return url
+        }
+        let store = try LibraryStore(libraryRoot: h.root)
+        let service = LibraryService(store: store)
+        let files = parts.map { CandidateFile(url: $0, role: .audio) }
+        let candidate = CandidateBook(files: files, metadata: BookMetadata(title: "Parts", authors: ["An Author"]))
+        _ = try service.importItems([ImportItem(candidate: candidate)], options: ImportOptions())
+        let id = try #require(try store.books().first?.id)
+        let rows = try store.files(bookId: id)
+        let urls = rows.map { store.url(for: $0) }, before = try urls.map { try Data(contentsOf: $0) }
+        var edit = BookEdit(book: try #require(try store.book(id: id)))
+        edit.audioOrder = rows.compactMap(\.id).reversed()
+        service.partsOrderCheckpoint = { if $0 == .written { throw Stopped() } }
+        #expect(throws: Stopped.self) { try service.save([edit]) }
+        #expect(try urls.map { try Data(contentsOf: $0) } != before)
+        return (h, urls, before)
+    }
+
+    @Test func AM69l_anOrderOfPartsThatWasInterruptedIsTakenBackAndTold() async throws {
+        let (h, files, _) = try interruptedOrder()
+        await h.model.start()
+        let summary = try #require(h.model.libraryCheckSummary)
+        #expect(summary.recoveredLayout == "Putting the parts of \"Parts\" in order was interrupted. "
+            + "Its files are as they were before, and the order was not changed.")
+        #expect(summary.intro == "VoxCarrel looked over the library folder as it opened.")
+        #expect(summary.layoutProblem == nil && !h.model.layoutChangeIsUnresolved && h.model.canImport)
+        #expect(ContentPrint.of(files[0]) != ContentPrint.of(files[1]))
+    }
+
+    @Test func AM69m_oneThatCannotBeTakenBackNamesTheBookAndCanBeGivenUp() async throws {
+        let (h, files, _) = try interruptedOrder()
+        try FileManager.default.removeItem(at: files[0])
+        try MediaFixtures.makeAAC(at: files[0], seconds: 4)
+        let held = try files.map { try Data(contentsOf: $0) }
+        await h.model.start()
+        #expect(h.model.layoutChangeIsUnresolved && !h.model.canImport)
+        let problem = try #require(h.model.libraryCheckSummary?.layoutProblem)
+        #expect(problem.section.heading == "Putting parts in order was interrupted" && problem.stopTitle == "Stop Trying…")
+        #expect(problem.section.detail.contains("\"Parts\"") && problem.section.detail.contains("Stop Trying. Nothing was deleted."))
+        #expect(problem.section.lines.map(\.url) == files)
+        let report = DiagnosticsText.check(h.model.libraryCheck, includingTitles: false)
+        #expect(report.contains("An order of parts could not be put right: yes"))
+
+        h.model.requestStopLayoutRecovery()
+        #expect(h.model.prompt?.message.hasPrefix("VoxCarrel will stop trying to put the parts back") == true)
+        #expect(h.model.prompt?.stopLayoutRecoveryTitle == "Stop Trying")
+        await h.model.confirmStopLayoutRecovery()
+        #expect(h.model.alert == nil && !h.model.layoutChangeIsUnresolved && h.model.canImport)
+        #expect(try files.map { try Data(contentsOf: $0) } == held)
+    }
+
+    @Test func AM69n_whatIsRefusedMeanwhileSaysWhy() {
+        #expect(UserMessage.text(for: LibraryError.partsOrderInterrupted)
+            == "Putting the parts of a book in order was interrupted and has not been put right yet, so nothing else can be "
+            + "changed for now. Close the library and open it again: VoxCarrel will try once more to put every file back.")
+    }
+
     private func summary(_ change: (inout ReconcileReport) -> Void) throws -> LibraryCheckSummary {
         let h = try Harness(root: try makeTempDir())
         var report = ReconcileReport()

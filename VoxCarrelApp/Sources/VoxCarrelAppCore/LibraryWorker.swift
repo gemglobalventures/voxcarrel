@@ -930,6 +930,15 @@ public actor LibraryWorker {
         try service.discardInterruptedMend()
     }
 
+    /// The same two for an order of parts that was interrupted.
+    public func hasInterruptedPartsOrder() -> Bool {
+        service.hasInterruptedPartsOrder
+    }
+
+    public func discardInterruptedPartsOrder() throws {
+        try service.discardInterruptedPartsOrder()
+    }
+
     private func books(for item: SidebarItem) throws -> [Book] {
         switch item {
         case .allBooks: try store.books()

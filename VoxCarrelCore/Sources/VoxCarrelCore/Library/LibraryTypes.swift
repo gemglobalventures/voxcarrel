@@ -257,6 +257,15 @@ public struct ReconcileReport: Equatable, Sendable {
     public var mendProblem: String?
     /// The files that stopped an interrupted mend being put right.
     public var mendFilesOutOfReach: [URL] = []
+    /// The title of a book whose parts were being put in order when that was cut short, and
+    /// whose files are now all as they were before: the order was not changed. Said once.
+    public var partsOrderPutBack: String?
+    /// Set when the files of such a book could not be put back: why, as a sentence. The files
+    /// are `partsOrderFiles`. Every operation that changes the library is refused until a
+    /// later check succeeds.
+    public var partsOrderProblem: String?
+    /// The files that stopped it being put right, each where it is now. None was moved.
+    public var partsOrderFiles: [URL] = []
     /// Books whose recorded length was wrong because an MP3 of theirs states the wrong
     /// length, now corrected to the measured one.
     public var correctedLengths: Int
@@ -353,4 +362,9 @@ public enum LibraryError: Error, Equatable {
     /// of. Nothing was changed. `recoverInterruptedMend`, which the launch check calls,
     /// puts it right or says why it cannot.
     case mendInterrupted
+    /// Putting the parts of a book in order was cut short (by a crash, a loss of power or a
+    /// drive that went) and has not been put right yet: files may be at each other's names.
+    /// Nothing was changed. `recoverInterruptedPartsOrder`, which the launch check calls,
+    /// puts it right or says why it cannot.
+    case partsOrderInterrupted
 }

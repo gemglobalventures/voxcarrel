@@ -180,11 +180,14 @@ public enum DiagnosticsText {
             "A merge could not be put right: \(report.mergeProblem == nil ? "no" : "yes")",
             "A mend was put back: \(report.recoveredMend ? "yes" : "no")",
             "A mend could not be put right: \(report.mendProblem == nil ? "no" : "yes")",
+            "An order of parts was put back: \(report.partsOrderPutBack == nil ? "no" : "yes")",
+            "An order of parts could not be put right: \(report.partsOrderProblem == nil ? "no" : "yes")",
         ]
         if includingTitles {
             if let reason = report.layoutChangeProblem { lines.append("  Layout: \(reason)") }
             if let reason = report.mergeProblem { lines.append("  Merge: \(reason)") }
             if let reason = report.mendProblem { lines.append("  Mend: \(reason)") }
+            if let reason = report.partsOrderProblem { lines.append("  Order of parts: \(reason)") }
         }
         return lines.joined(separator: "\n") + "\n"
     }

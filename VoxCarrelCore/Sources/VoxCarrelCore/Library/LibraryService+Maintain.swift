@@ -378,7 +378,8 @@ extension LibraryService {
     /// `layoutChangeProblem` say what came of that. Then a merge of entries that was
     /// cut short is put right (`recoverInterruptedMerge`): `recoveredMerge` and
     /// `mergeProblem`. Then the same for a mend of audio files (`recoverInterruptedMend`):
-    /// `recoveredMend`, `mendFilesLeft` and `mendProblem`.
+    /// `recoveredMend`, `mendFilesLeft` and `mendProblem`. And for an order of parts
+    /// (`recoverInterruptedPartsOrder`): `partsOrderPutBack` and `partsOrderProblem`.
     ///
     /// Looks only at names, sizes and whether files exist. No file is opened, except for
     /// what `checkLengths` does: the audio files of a book whose recorded length cannot
@@ -386,7 +387,8 @@ extension LibraryService {
     /// length, are read; and once in the life of a library, a few small reads are made
     /// of every MP3 to look at its length header; and where a re-encode left a file as it
     /// was beside the new one, a few bytes of it are read for its length, and the sound of
-    /// both only when it is the file the catalogue knows (`recordInterruptedReencodes`).
+    /// both only when it is the file the catalogue knows (`recordInterruptedReencodes`); and
+    /// what putting parts back needs.
     /// Records nothing in the journal, and
     /// changes no file other than deleting working copies left by an interrupted tag
     /// write or mend (one of BookMend's is read through first, with the files beside it),
@@ -430,6 +432,12 @@ extension LibraryService {
         report.mendCopiesTrashed = mend.copiesTrashed
         report.mendCopies = mend.copiesLeft
         if mend.problem != nil { return report }
+        // And for an order of parts.
+        let order = try recoverInterruptedPartsOrder()
+        report.partsOrderPutBack = order.putBack
+        report.partsOrderProblem = order.problem
+        report.partsOrderFiles = order.unresolved
+        if order.problem != nil { return report }
 
         // R1, R2
         let pattern = try folderPattern()

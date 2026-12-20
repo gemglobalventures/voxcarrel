@@ -47,6 +47,8 @@ public enum PendingPrompt: Equatable {
     case stopMergeRecovery
     /// The same for a mend of audio files that was interrupted and cannot be put right.
     case stopMendRecovery
+    /// The same for an order of parts that was interrupted and cannot be put right.
+    case stopPartsOrderRecovery
     /// Whether to delete a smart shelf. Answered with `AppModel.confirmDeleteShelf`, or
     /// dismissed by setting `prompt` to nil.
     case deleteShelf(id: Int64, name: String)
@@ -425,6 +427,7 @@ public final class AppModel {
         layoutChangeIsUnresolved = false
         mergeRecoveryIsUnresolved = false
         mendRecoveryIsUnresolved = false
+        partsOrderRecoveryIsUnresolved = false
         libraryPattern = .standard
         layoutPatternRead = false
         layoutStoredIsUnreadable = false
@@ -497,12 +500,13 @@ public final class AppModel {
         // The list first: a large library takes a few seconds to check against the
         // disk, and its books are there to be looked at meanwhile. What the owner
         // begins before the check is over waits its turn behind it, as the library
-        // does one thing at a time. Not when a change of folders, a merge or a mend
-        // was cut short: then the check puts the library right before anything is offered.
+        // does one thing at a time. Not when a change of folders, a merge, a mend
+        // or an order of parts was cut short: then the check puts the library right before anything is offered.
         let layoutCutShort = await worker.hasInterruptedLayoutChange()
         let mergeCutShort = await worker.hasInterruptedMerge()
         let mendCutShort = await worker.hasInterruptedMend()
-        let mustPutRightFirst = layoutCutShort || mergeCutShort || mendCutShort
+        let orderCutShort = await worker.hasInterruptedPartsOrder()
+        let mustPutRightFirst = layoutCutShort || mergeCutShort || mendCutShort || orderCutShort
         if !mustPutRightFirst {
             isOpening = false
             busyLabel = nil
@@ -1323,6 +1327,8 @@ public final class AppModel {
     public internal(set) var mergeRecoveryIsUnresolved = false
     /// True while what is unresolved is a mend of audio files that was interrupted.
     public internal(set) var mendRecoveryIsUnresolved = false
+    /// True while what is unresolved is an order of parts that was interrupted.
+    public internal(set) var partsOrderRecoveryIsUnresolved = false
 
     /// True while there is a question or a message for the user: the window that shows
     /// them must be brought in front of whatever else is open (Settings, say), and

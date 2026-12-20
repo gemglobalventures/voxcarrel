@@ -98,8 +98,10 @@ extension AppModel {
             mergeRecoveryIsUnresolved = report.mergeProblem != nil
             // And for a mend of audio files.
             mendRecoveryIsUnresolved = report.mendProblem != nil
+            // And for an order of parts.
+            partsOrderRecoveryIsUnresolved = report.partsOrderProblem != nil
             layoutChangeIsUnresolved = report.layoutChangeProblem != nil || mergeRecoveryIsUnresolved
-                || mendRecoveryIsUnresolved
+                || mendRecoveryIsUnresolved || partsOrderRecoveryIsUnresolved
             // The check flags books with missing files and clears the flag of books that are whole
             // again, corrects the length of books whose files stated the wrong one, and marks
             // files it finds to state the wrong length.
@@ -122,6 +124,7 @@ extension AppModel {
                 || report.recoveredMerge || report.mergeProblem != nil
                 || report.recoveredMend || report.mendProblem != nil || !report.mendFilesLeft.isEmpty
                 || report.mendCopiesTrashed > 0
+                || report.partsOrderPutBack != nil || report.partsOrderProblem != nil
             var titles: [String] = []
             if !report.booksWithMissingFiles.isEmpty {
                 // Q10: named now, so that the check can list them whatever the window shows later.
@@ -143,8 +146,9 @@ extension AppModel {
             // FL12: the check said nothing, so the library is asked.
             mergeRecoveryIsUnresolved = await worker.hasInterruptedMerge()
             mendRecoveryIsUnresolved = await worker.hasInterruptedMend()
+            partsOrderRecoveryIsUnresolved = await worker.hasInterruptedPartsOrder()
             layoutChangeIsUnresolved = await worker.hasInterruptedLayoutChange() || mergeRecoveryIsUnresolved
-                || mendRecoveryIsUnresolved
+                || mendRecoveryIsUnresolved || partsOrderRecoveryIsUnresolved
         }
     }
 
@@ -177,7 +181,8 @@ extension AppModel {
         guard layoutChangeIsUnresolved, busyLabel == nil, worker != nil else { return }
         raise(
             mergeRecoveryIsUnresolved ? .stopMergeRecovery
-                : mendRecoveryIsUnresolved ? .stopMendRecovery : .stopLayoutRecovery)
+                : mendRecoveryIsUnresolved ? .stopMendRecovery
+                : partsOrderRecoveryIsUnresolved ? .stopPartsOrderRecovery : .stopLayoutRecovery)
     }
 
     /// FL13: the answer "stop trying" to `.stopLayoutRecovery`. The record of the
@@ -192,6 +197,7 @@ extension AppModel {
             try await worker.discardInterruptedLayoutChange()
             try await worker.discardInterruptedMerge()
             try await worker.discardInterruptedMend()
+            try await worker.discardInterruptedPartsOrder()
             await runLibraryCheck(with: worker, reloads: false)
         } catch {
             show(error)
@@ -229,6 +235,14 @@ extension AppModel {
                     detail: Self.sentence(reason) + " Nothing was deleted. "
                         + "Importing, saving and other changes are off until this is resolved.",
                     lines: fileLines(check.mendFilesOutOfReach)),
+                retryTitle: "Try Again", stopTitle: "Stop Trying…")
+        } else if let reason = check.partsOrderProblem {
+            summary.layoutProblem = LibraryCheckSummary.LayoutProblem(
+                section: LibraryCheckSummary.Section(
+                    heading: "Putting parts in order was interrupted",
+                    detail: Self.sentence(reason) + " Nothing was deleted. "
+                        + "Importing, saving and other changes are off until this is resolved.",
+                    lines: fileLines(check.partsOrderFiles)),
                 retryTitle: "Try Again", stopTitle: "Stop Trying…")
         } else if !check.strandedFolders.isEmpty {
             // FL13: folders that were set aside when the change was given up on.
@@ -272,6 +286,11 @@ extension AppModel {
                         : "\(check.mendCopiesTrashed) hidden copies left by the mend were moved to the Trash.")
             }
             summary.recoveredLayout = texts.joined(separator: " ")
+        }
+        if let title = check.partsOrderPutBack {
+            let text = "Putting the parts of \(title.isEmpty ? "a book" : "\"\(title)\"") in order was interrupted. "
+                + "Its files are as they were before, and the order was not changed."
+            summary.recoveredLayout = [summary.recoveredLayout, text].compactMap { $0 }.joined(separator: " ")
         }
 
         let missing = check.booksWithMissingFiles.count
@@ -378,7 +397,7 @@ extension AppModel {
                 + " marked with a warning, and the inspector says what is wrong and whether it can be repaired."
         }
 
-        if check.recoveredMend || check.mendCopiesTrashed > 0 { summary.intro = LibraryCheckSummary.filesPutBack }
+        if check.recoveredMend || check.mendCopiesTrashed > 0 || check.partsOrderPutBack != nil { summary.intro = LibraryCheckSummary.filesPutBack }
         let isEmpty = summary.missing == nil && summary.untracked == nil && summary.stranded == nil
             && summary.mendCopies == nil && summary.spareCopies == nil
             && summary.reencodeOriginals == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil

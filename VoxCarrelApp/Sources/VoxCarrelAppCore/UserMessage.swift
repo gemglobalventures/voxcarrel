@@ -225,6 +225,10 @@ public enum UserMessage {
             "Mending audio files was interrupted and has not been put right yet, so nothing else can be changed "
                 + "for now. Close the library and open it again: VoxCarrel will try once more to put every "
                 + "file back."
+        case .partsOrderInterrupted:
+            "Putting the parts of a book in order was interrupted and has not been put right yet, so nothing else can "
+                + "be changed for now. Close the library and open it again: VoxCarrel will try once more to put every "
+                + "file back."
         case .layoutChangeFailed(let book, let reason):
             joined([
                 "The folder of \(book) could not be moved, so the folder layout was not changed.", sentence(reason),

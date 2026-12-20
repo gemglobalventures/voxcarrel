@@ -37,6 +37,8 @@ public enum MergeBlocker: Equatable, Sendable {
     case mergeInterrupted
     /// A mend of audio files was cut short and has not been put right.
     case mendInterrupted
+    /// Putting the parts of a book in order was cut short and has not been put right.
+    case partsOrderInterrupted
 }
 
 /// Why the kept book will still need attention when the entries have been merged.
@@ -340,6 +342,7 @@ extension LibraryService {
         if hasInterruptedLayoutChange { work.blockers.append(.layoutChangeInterrupted) }
         if hasInterruptedMerge { work.blockers.append(.mergeInterrupted) }
         if hasInterruptedMend { work.blockers.append(.mendInterrupted) }
+        if hasInterruptedPartsOrder { work.blockers.append(.partsOrderInterrupted) }
         let withAudio = entries.filter(\.hasAudio).compactMap(\.book.id)
         if withAudio.count > 1 { work.blockers.append(.bothHaveAudio(withAudio)) }
         for file in work.files where !file.isOnDisk {
@@ -490,6 +493,7 @@ extension LibraryService {
             case .layoutChangeInterrupted: throw LibraryError.layoutChangeInterrupted
             case .mergeInterrupted: throw LibraryError.mergeInterrupted
             case .mendInterrupted: throw LibraryError.mendInterrupted
+            case .partsOrderInterrupted: throw LibraryError.partsOrderInterrupted
             default: throw LibraryError.mergeRefused(blocker)
             }
         }

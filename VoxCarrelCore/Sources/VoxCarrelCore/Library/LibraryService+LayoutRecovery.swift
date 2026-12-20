@@ -75,7 +75,8 @@ extension LibraryService {
     /// Throws `LibraryError.layoutChangeInterrupted` while a change of folder layout
     /// that was cut short has not been put right, and `LibraryError.mergeInterrupted`
     /// while a merge of entries that was cut short has not been, and
-    /// `LibraryError.mendInterrupted` while a mend of audio files has not been.
+    /// `LibraryError.mendInterrupted` while a mend of audio files has not been, and
+    /// `LibraryError.partsOrderInterrupted` while an order of parts has not been.
     ///
     /// And `LibraryError.booksNotReachable` while the books' folder cannot be reached:
     /// everything that begins here moves or writes files.
@@ -84,6 +85,7 @@ extension LibraryService {
         if hasInterruptedLayoutChange { throw LibraryError.layoutChangeInterrupted }
         if hasInterruptedMerge { throw LibraryError.mergeInterrupted }
         if hasInterruptedMend { throw LibraryError.mendInterrupted }
+        if hasInterruptedPartsOrder { throw LibraryError.partsOrderInterrupted }
     }
 
     // MARK: The record

@@ -36,8 +36,9 @@ public enum ContentPrint {
 
     /// The whole print of an audio file: nil only when the file is not put together as
     /// its name says. A read that fails is thrown, as it says nothing about the file.
-    static func ofAudio(_ url: URL) throws -> String? {
-        switch FileFormat(url: url) {
+    /// `format`: where the file's name does not say it, as on its way to another name.
+    static func ofAudio(_ url: URL, as format: FileFormat? = nil) throws -> String? {
+        switch format ?? FileFormat(url: url) {
         case .mp3: try mp3Key(url)?.reading()
         case .m4b, .m4a: try mp4Key(url)?.reading()
         default: nil

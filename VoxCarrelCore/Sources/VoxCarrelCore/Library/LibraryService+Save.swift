@@ -41,11 +41,11 @@ extension LibraryService {
         // this same operation. Those that are only renamed come after the edits asked for.
         let edits = namingEditions(in: edits)
         let asked = edits.prefix(askedCount)
-        let prepared = edits.map { edit -> PreparedEdit in
+        let prepared = try edits.map { edit -> PreparedEdit in
             guard !handled.contains(edit.bookId) else {
                 return .failed("Another edit in the same save already changes that book")
             }
-            let result = prepareEdit(edit, pattern: pattern, owners: &owners, into: &operation)
+            let result = try prepareEdit(edit, pattern: pattern, owners: &owners, into: &operation)
             switch result {
             case .failed: break
             case .unchanged: handled.insert(edit.bookId)
@@ -59,8 +59,13 @@ extension LibraryService {
         var books: [Book] = []
         let count = operation.writes.count
         if count > 0 {
+            if operation.partsOrder != nil { try partsOrderCheckpoint?(.written) }
             books = try commit(operation, label: label(count, title))
-        } else {
+            if operation.partsOrder != nil {
+                try partsOrderCheckpoint?(.committed)
+                removePartsOrderIntent()
+            }
+        } else if operation.partsOrder == nil {
             // E12: nothing to commit; the journal and earlier undo data stay as they were.
             removeUndoData(token: operation.token)
         }
@@ -87,10 +92,11 @@ extension LibraryService {
         case saved(writeIndex: Int, refiled: Bool, problems: [FileProblem])
     }
 
+    /// - Throws: Only what `partsOrderCheckpoint` throws.
     private func prepareEdit(
         _ edit: BookEdit, pattern: FolderPattern, owners: inout FolderOwners?,
         into operation: inout PendingOperation
-    ) -> PreparedEdit {
+    ) throws -> PreparedEdit {
         let book: Book
         let rows: [BookFile]
         do {
@@ -116,6 +122,8 @@ extension LibraryService {
             guard !book.keptOutside || bringingIn.contains(edit.bookId) else {
                 return .failed(MendReason.partsKeptOutside)
             }
+            // There is one record of an order in progress.
+            guard operation.partsOrder == nil else { return .failed("The parts of one book at a time can be put in order") }
             guard let inOrder = Self.rows(rows, audioOrder: order) else { return .failed(MendReason.partsChanged) }
             ordered = inOrder
         }
@@ -204,14 +212,36 @@ extension LibraryService {
             return .failed(Self.reason(for: error))
         }
 
+        let partsBefore = Dictionary(
+            zip(rows.map(\.id), Self.partPositions(for: rows.map(\.role))), uniquingKeysWith: { first, _ in first })
+        if edit.audioOrder != nil {
+            // The parts take each other's names: cut short, nothing would look missing.
+            do {
+                let intent = try partsOrderIntent(
+                    of: edit.bookId, files, moves: moves.map { ($0.index, $0.move.to) }, written: written, token: operation.token,
+                    states: files.indices.map { (partsBefore[ordered[$0].id] ?? nil, coversBefore[$0]) })
+                try writePartsOrderIntent(intent)
+                operation.partsOrder = intent
+            } catch {
+                return .failed(Self.reason(for: error))
+            }
+            try partsOrderCheckpoint?(.recorded)
+        }
+
         // E6
         let records: [MoveRecord]
         do {
             records = try organiser.transfer(moves.map(\.move), mode: saveTransferMode, pruneRoot: layout.root)
         } catch {
+            // Every file is where it was, or the record stays to say where it belongs.
+            if edit.audioOrder != nil, !Self.leftFilesOut(error) {
+                removePartsOrderIntent()
+                operation.partsOrder = nil
+            }
             return .failed(Self.reason(for: error))
         }
         for (index, move) in moves { files[index].url = move.to }
+        if edit.audioOrder != nil { try partsOrderCheckpoint?(.moved) }
         // The folder is this book's from here on, for the edits of this call that follow.
         if folderPath != book.folderPath, let folderPath, let id = book.id {
             owners?.set(folderKey(store.url(forFolder: folderPath)), for: id, kind: BookKind(of: current))
@@ -221,13 +251,12 @@ extension LibraryService {
         var updated = book
         if !written.isEmpty {
             let parts = Self.partPositions(for: files.map(\.role))
-            let partsBefore = Dictionary(
-                zip(rows.map(\.id), Self.partPositions(for: rows.map(\.role))), uniquingKeysWith: { first, _ in first })
             for index in files.indices where written.contains(index) {
                 writeTags(
                     metadata, cover: edit.cover, part: parts[index], to: &files[index],
                     restorePart: partsBefore[ordered[index].id] ?? nil, coverBefore: coversBefore[index],
                     token: operation.token)
+                if edit.audioOrder != nil { try partsOrderCheckpoint?(.tagged(files.filter(\.wasWritten).count)) }
             }
             // E9: from what the writes really stored.
             let hasStoredCover: Bool

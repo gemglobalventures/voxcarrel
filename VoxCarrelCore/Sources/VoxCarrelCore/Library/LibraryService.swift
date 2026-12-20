@@ -150,6 +150,9 @@ public final class LibraryService {
     /// Test seam: called at each stage of a mend, as `mergeCheckpoint` is of a merge.
     var mendCheckpoint: ((MendCheckpoint) throws -> Void)?
 
+    /// Test seam: the same, for putting the parts of a book in order.
+    var partsOrderCheckpoint: ((PartsOrderCheckpoint) throws -> Void)?
+
     /// Test seam: told of each place a record or the catalogue names, right before the disk is
     /// asked about it while an interrupted mend is put right.
     var willAskDisk: ((String) -> Void)?
@@ -321,7 +324,7 @@ public final class LibraryService {
     @discardableResult
     public func fillInContentPrints(limit: Int = 25) throws -> Int {
         // A file may be mended now that is put back later: its print would be another's.
-        guard !hasInterruptedMend else { return 0 }
+        guard !hasInterruptedMend, !hasInterruptedPartsOrder else { return 0 }
         var done = 0
         // More are fetched than asked for, so that files that must wait do not stall the rest.
         for file in try store.filesLackingContentPrint(limit: limit * 4) {
@@ -695,7 +698,12 @@ public final class LibraryService {
             guard let snapshot = OperationSnapshot.usable(from: data) else { return }
             kept.insert(snapshot.token)
         }
-        // Nor what would put right a mend that was cut short.
+        // Nor what would put right an order of parts that was cut short.
+        if hasInterruptedPartsOrder {
+            guard let order = readPartsOrderIntent() else { return }
+            kept.insert(order.token)
+        }
+        // Nor a mend.
         let settled = settledMends
         for name in names where !kept.contains(name) && (!holdsMendIntent(name) || settled.contains(name)) {
             try? fm.removeItem(at: layout.undoFolder.appendingPathComponent(name))
@@ -949,19 +957,7 @@ public final class LibraryService {
             }
             return places
         }
-        var mayBeAt: [String: [Int]] = [:]
-        for (index, places) in possible.enumerated() { for place in places { mayBeAt[place, default: []].append(index) } }
-
-        var left = possible
-        var places = [String?](repeating: nil, count: files.count)
-        var sure = left.indices.filter { left[$0].count == 1 }
-        while let index = sure.popLast() {
-            guard let place = left[index].first else { continue }
-            places[index] = place
-            for other in mayBeAt[place] ?? [] where other != index && left[other].remove(place) != nil {
-                if left[other].count == 1 { sure.append(other) }
-            }
-        }
+        let places = Self.onePlaceEach(possible)
         let settled = places.compactMap { $0 }
         guard settled.count < files.count else { return settled }
         // Those that are not settled, and those that took a place one of them may be at.
@@ -973,9 +969,28 @@ public final class LibraryService {
         throw Self.cannotTell(unclear.map { files[$0].record }, temporary: temporaryNames.sorted())
     }
 
+    /// Which of the places it may be at each file is at, each at one of its own: where one can
+    /// only be at one place, the others are not there. Nil for a file that is not settled so.
+    static func onePlaceEach(_ possible: [Set<String>]) -> [String?] {
+        var mayBeAt: [String: [Int]] = [:]
+        for (index, places) in possible.enumerated() { for place in places { mayBeAt[place, default: []].append(index) } }
+
+        var left = possible
+        var places = [String?](repeating: nil, count: possible.count)
+        var sure = left.indices.filter { left[$0].count == 1 }
+        while let index = sure.popLast() {
+            guard let place = left[index].first else { continue }
+            places[index] = place
+            for other in mayBeAt[place] ?? [] where other != index && left[other].remove(place) != nil {
+                if left[other].count == 1 { sure.append(other) }
+            }
+        }
+        return places
+    }
+
     /// The size and date of what is at `url`, and nil where there is nothing.
     /// - Throws: When that cannot be told now.
-    private static func stampNow(_ url: URL) throws -> FileStamp? {
+    static func stampNow(_ url: URL) throws -> FileStamp? {
         if let stamp = FileStamp(fileAt: url) { return stamp }
         guard errno == ENOENT || errno == ENOTDIR else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return nil
@@ -1070,6 +1085,9 @@ public final class LibraryService {
     struct PendingOperation {
         /// Names this operation's undo data folder.
         var token = UUID().uuidString
+        /// The record of the order of a book's parts that this operation makes, while it is on
+        /// the disk (`PartsOrderIntent`).
+        var partsOrder: PartsOrderIntent?
         var writes: [LibraryChange.BookWrite] = []
         /// One per write, in the same order. `bookId` is filled in at commit for new books.
         var snapshots: [BookSnapshot] = []
@@ -1213,6 +1231,8 @@ public final class LibraryService {
             do {
                 try undoFiles(records, states: states, token: operation.token)
             } catch {
+                // Parts that took each other's names are put back when the library is next opened.
+                if operation.partsOrder != nil { mayBePutBack = true }
                 // The book's files stay where the operation put them, but get their
                 // earlier tags back all the same (a copy has an untouched original).
                 let copies = Set(records.filter(\.wasCopy).map(\.to))
@@ -1223,8 +1243,11 @@ public final class LibraryService {
                 stranded += records.filter { fm.fileExists(atPath: $0.to) }.map { "\($0.to) (from \($0.from))" }
             }
         }
-        // What would still put a mended file back is not thrown away here.
-        if !mayBePutBack { removeUndoData(token: operation.token) }
+        // What would still put a file back is not thrown away here.
+        if !mayBePutBack {
+            if operation.partsOrder != nil { removePartsOrderIntent() }
+            removeUndoData(token: operation.token)
+        }
         return stranded
     }
 
@@ -1294,6 +1317,9 @@ public final class LibraryService {
             case .mendInterrupted:
                 return "Mending audio files was interrupted and has not been put right yet, so nothing else can be "
                     + "changed"
+            case .partsOrderInterrupted:
+                return "Putting the parts of a book in order was interrupted and has not been put right yet, so "
+                    + "nothing else can be changed"
             }
         default:
             return error.localizedDescription
@@ -1317,6 +1343,8 @@ public final class LibraryService {
             return describe(LibraryError.mergeInterrupted)
         case .mendInterrupted:
             return describe(LibraryError.mendInterrupted)
+        case .partsOrderInterrupted:
+            return describe(LibraryError.partsOrderInterrupted)
         }
     }
 }
