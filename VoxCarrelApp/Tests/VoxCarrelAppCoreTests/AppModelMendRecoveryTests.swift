@@ -249,6 +249,7 @@ import VoxCarrelFixtures
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         func keep(_ name: String) throws { try MediaFixtures.makeAAC(at: folder.appendingPathComponent(name), seconds: 1) }
         try keep("1.before-bookmend.m4a")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(".voxcarrel"), withIntermediateDirectories: true)
         let h = try Harness(root: root)
         /// What is told as the library opens, or when the check is asked for.
         func told(asked: Bool = false) async throws -> [String]? {
@@ -265,6 +266,12 @@ import VoxCarrelFixtures
         #expect(try await told() == ["2.before-bookmend.m4a"])
         #expect(try await told() == nil)
         #expect(try await told(asked: true) == ["1.before-bookmend.m4a", "2.before-bookmend.m4a"])
+        // A check that stops at something to be put right looks for none, and forgets none.
+        let record = root.appendingPathComponent(".voxcarrel/parts-order.json")
+        try Data("{".utf8).write(to: record)
+        #expect(try await told() == nil && h.model.layoutChangeIsUnresolved)
+        try FileManager.default.removeItem(at: record)
+        #expect(try await told() == nil)
         // One that went and came again is another.
         try FileManager.default.removeItem(at: folder.appendingPathComponent("1.before-bookmend.m4a"))
         #expect(try await told() == nil)
