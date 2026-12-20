@@ -149,6 +149,14 @@ private struct FileItem: View {
                         .accessibilityIdentifier("inspector.file.\(file.id).mend.\(button.fault.rawValue)")
                 }
             }
+            if let filled = file.filledWithSilenceText {
+                Label(filled, systemImage: "speaker.slash")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("inspector.file.\(file.id).filledWithSilence")
+            }
             if let away = file.mends.away {
                 mendNote(away, id: "mendAway")
             }

@@ -329,6 +329,8 @@ extension LibraryService {
         var made: (outcome: MendOutcome, rewrite: FileRewrite?)?
         var attempts = 0
         var hadChanged = false
+        // The print of the file right before, and the damage that is filled with silence.
+        var printBefore: String?, lost: FileFinding?
         var isBegun = false
         while made == nil {
             var heard: (listen: FileListen, result: ListenResult)?
@@ -358,12 +360,14 @@ extension LibraryService {
                     if let print = row.contentPrint, !print.isEmpty, let now = try ContentPrint.ofAudio(url) {
                         // One it was before, put back by hand, is no other file.
                         hadChanged = now != print && !row.earlierPrints.contains(now)
+                        printBefore = now
                     }
                     // Reading all of its sound takes a while: it may have changed meanwhile.
                     if let stamp, QuickFileStamp(of: url) != stamp { throw ChangedMeanwhile() }
                     return try audioMender(url, only, heard?.result, undoFile)
                 }
                 made = noted.value.map { ($0, noted.rewrite) }
+                lost = heard?.listen.findings.first { $0.fault == .soundDamaged }
             } catch is ChangedMeanwhile {
                 report.refused.append((id, MendReason.keepsChanging))
                 return
@@ -391,7 +395,15 @@ extension LibraryService {
         report.mended.append((id, AudioMendKind.allCases.filter(mended.contains)))
         if mended.contains(.length) { work.lengthWasSet = true }
         guard let rewrite = made.rewrite else { throw CocoaError(.fileReadUnknown) }
-        try noteMended(index, of: &work, silenced: mended.contains(.silence), hadChanged: hadChanged, rewrite: rewrite)
+        // What was filled before is in the file still, if it is the file it was filled in.
+        var filled = work.rows[index].filled(in: rewrite.before, print: printBefore)
+        if mended.contains(.silence), var lost {
+            // Its pieces are places in the file as it was.
+            lost.spans = lost.spans?.map { FileSpan(start: $0.start, end: $0.end) }
+            filled = FilledDamage(damage: lost)
+        }
+        try noteMended(
+            index, of: &work, silenced: mended.contains(.silence), filled: filled, hadChanged: hadChanged, rewrite: rewrite)
     }
 
     /// What a mend with silence of one file rests on: the listen that is kept, where it
@@ -420,8 +432,8 @@ extension LibraryService {
             guard !Self.isReadFailure(error), let why = Self.whyNotListened(error) else { throw error }
             return .refused(why)
         }
-        guard try keep(listen, of: row, inBook: work.id) != nil else { return .refused(ListenText.changed) }
-        work.rows[index].checked = .keeping(listen, with: row.checked)
+        guard let keptId = try keep(listen, of: row, inBook: work.id) else { return .refused(ListenText.changed) }
+        work.rows[index].checked = try store.file(id: keptId)?.checked ?? .keeping(listen, with: row.checked)
         work.newRows[index].checked = work.rows[index].checked
         guard listen.hasDamage else { return .refused(MendReason.soundNow) }
         if let why = listen.silenceRefused { return .refused(why) }
@@ -429,17 +441,17 @@ extension LibraryService {
     }
 
     /// Brings a mended file's row up to date: its print, and what is still wrong with it, by
-    /// asking the quick check again. Any mend can give a file another print: that of the
+    /// asking the quick check again. `filled`: the damage that is silence in it now. Any mend can give a file another print: that of the
     /// chapters adds their titles as it adds sound.
     private func noteMended(
-        _ index: Int, of work: inout MendingBook, silenced: Bool, hadChanged: Bool, rewrite: FileRewrite
+        _ index: Int, of work: inout MendingBook, silenced: Bool, filled: FilledDamage?, hadChanged: Bool, rewrite: FileRewrite
     ) throws {
         var row = work.rows[index]
         let url = store.url(for: row)
         let known = row.checked
-        if !hadChanged, let old = row.contentPrint, !old.isEmpty, let print = try ContentPrint.ofAudio(url), print != old {
-            row.replacePrint(with: print)
-        }
+        let old = hadChanged ? "" : row.contentPrint ?? ""
+        let print = old.isEmpty && filled == nil ? nil : try ContentPrint.ofAudio(url)
+        if !old.isEmpty, let print, print != old { row.replacePrint(with: print) }
         let alone = work.rows.filter { $0.role == .audio }.count == 1
         var checked = FileChecked(
             size: rewrite.after.size, modified: rewrite.after.modified,
@@ -450,6 +462,7 @@ extension LibraryService {
         // What comparing the book's files found stays until they are compared again.
         checked.setParts(known?.findings.filter { $0.fault.isFoundAcrossParts } ?? [], key: known?.partsKey)
         checked.listen = known?.listen.map { $0.afterMend(silenced: silenced, rewrite) }
+        checked.filled = filled?.adding(print)
         row.checked = checked
         work.newRows[index] = row
     }
@@ -874,7 +887,7 @@ extension LibraryService {
 
 extension FileListen {
     /// The listen as it stands for the file once it was mended. Where the damage was
-    /// replaced with silence, none is left. No other mend touches the sound, so what was
+    /// replaced with silence, none is left; `FileChecked.filled` says what there was. No other mend touches the sound, so what was
     /// heard goes on with the file; but only where it was heard of the very file that was mended.
     fileprivate func afterMend(silenced: Bool, _ rewrite: FileRewrite) -> FileListen {
         guard describes(rewrite.before) else { return self }

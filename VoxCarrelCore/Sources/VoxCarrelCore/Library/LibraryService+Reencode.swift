@@ -344,7 +344,7 @@ extension LibraryService {
                 unknown.append(file)
                 continue
             }
-            rows[index].noteReencoded(from: found.printBefore, to: found.print)
+            rows[index].noteReencoded(from: found.printBefore, to: found.print, stamp: found.stamp)
             recorded.append(found)
         }
         guard !recorded.isEmpty else { return ([], unknown) }
@@ -462,13 +462,24 @@ extension LibraryService {
 
 extension BookFile {
     /// The row of a file that was re-encoded. What reading and hearing it found is of the
-    /// file it was, and so is its measured length; its print then joins its earlier ones.
+    /// file it was, and so is its measured length; its print then joins its earlier ones. Only
+    /// what was filled with silence goes over.
     ///
     /// - Parameters:
     ///   - before: The print of the file as it was right before; nil when it could not be read.
     ///   - now: The print of the new file; nil when it is still to be worked out.
-    fileprivate mutating func noteReencoded(from before: String?, to now: String?) {
+    ///   - stamp: The size and date of the new file.
+    fileprivate mutating func noteReencoded(from before: String?, to now: String?, stamp: QuickFileStamp?) {
+        // The words that silence stands for are lost in the new file too, at the same times. A
+        // file that could not be read is not known to be another.
+        let filled = before == nil ? checked?.filled : filled(in: nil, print: before)
         checked = nil
+        if let filled {
+            // Nothing else is known of it: it has still to be read.
+            var known = FileChecked(size: stamp?.size ?? 0, modified: stamp?.modified ?? 0, findings: [])
+            known.filled = filled.adding(now)
+            checked = known
+        }
         lengthMeasured = nil
         if let before, !before.isEmpty, before != contentPrint {
             // An original put back by hand, that no check has met yet; or no print was kept.

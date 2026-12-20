@@ -200,7 +200,21 @@ extension LibraryService {
         guard let row = rows.first(where: { $0.id == file.id }) ?? rows.first(where: { $0.path == file.path }),
               let id = row.id, listen.describes(fileAt: store.url(for: row))
         else { return nil }
-        try store.changeChecked(ofFiles: [id]) { _, checked in checked = .keeping(listen, with: checked) }
+        let filled = filledStill(row, QuickFileStamp(of: store.url(for: row)))
+        try store.changeChecked(ofFiles: [id]) { _, checked in
+            checked = .keeping(listen, with: checked)
+            checked?.filled = filled
+        }
         return id
+    }
+
+    /// The damage that was filled with silence in a file, where the file there now is still that
+    /// one (`BookFile.filled(in:print:)`). Its print is worked out only where nothing else tells.
+    /// - Parameter print: That of the file now, where the caller knows it.
+    func filledStill(_ row: BookFile, _ stamp: QuickFileStamp?, print: String? = nil) -> FilledDamage? {
+        guard let filled = row.checked?.filled else { return nil }
+        if let known = row.filled(in: stamp, print: print) { return known }
+        // One that cannot be read now is not known to be another.
+        do { return row.filled(in: nil, print: try ContentPrint.ofAudio(store.url(for: row))) } catch { return filled }
     }
 }

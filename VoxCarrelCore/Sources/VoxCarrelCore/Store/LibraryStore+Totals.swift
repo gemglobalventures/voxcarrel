@@ -43,8 +43,8 @@ extension LibraryStore {
         }
     }
 
-    /// The books that have a file with earlier prints or a listen, in one query that reads
-    /// no row whole: what an undo must not take back with the rest of a row.
+    /// The books that have a file with earlier prints, a listen, or sound that was filled with
+    /// silence, in one query that reads no row whole: what an undo must not take back with the rest of a row.
     func booksHoldingPrintsOrListens() throws -> Set<Int64> {
         try dbQueue.read { db in
             Set(try Int64.fetchAll(
@@ -52,7 +52,8 @@ extension LibraryStore {
                     SELECT DISTINCT bookId FROM bookFile
                     WHERE bookId IS NOT NULL AND (
                         (earlierPrints IS NOT NULL AND earlierPrints NOT IN ('', '[]', 'null'))
-                        OR CASE WHEN json_valid(checked) THEN json_extract(checked, '$.listen') IS NOT NULL ELSE 0 END)
+                        OR CASE WHEN json_valid(checked) THEN json_extract(checked, '$.listen') IS NOT NULL
+                                OR json_extract(checked, '$.filled') IS NOT NULL ELSE 0 END)
                     """))
         }
     }

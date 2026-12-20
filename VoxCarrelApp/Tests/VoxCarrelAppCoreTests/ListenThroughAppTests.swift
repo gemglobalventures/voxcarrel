@@ -94,6 +94,31 @@ import VoxCarrelCore
         #expect(row.checkFindingTexts.count == 1 && row.checkFindingTexts[0].contains("in The Storm"))
     }
 
+    /// How much is lost goes on being said once it is silence.
+    @Test func AM19c_whatWasFilledWithSilenceIsSaid() {
+        let chapters = [Chapter(start: 0, title: "Opening"), Chapter(start: 3600, title: "The Storm")]
+        func said(_ spans: [FileSpan]?, worth: Bool? = false, _ chapters: [Chapter] = []) -> String {
+            FileCheckText.filledWithSilence(
+                FileFinding(fault: .soundDamaged, spans: spans, worthReplacing: worth), chapters: chapters)
+        }
+        let one = FileSpan(start: 3723.4, end: 3725.2)
+        #expect(said([one], chapters)
+            == "About 2 seconds of damaged sound at 1:02:03, in The Storm, were filled with silence. A few words are lost.")
+        #expect(said([FileSpan(start: 5, end: 5.3)])
+            == "Less than a second of damaged sound at 0:00:05 was filled with silence. A few words are lost.")
+        #expect(said([one, FileSpan(start: 3800, end: 3810)], chapters)
+            == "About 12 seconds of damaged sound at 1:02:03, in The Storm, and in 1 other place were filled with silence. "
+            + "A sentence or more is lost, so another copy would be better.")
+        #expect(said([FileSpan(start: 10, end: 80)], worth: true)
+            == "About 70 seconds of damaged sound at 0:00:10 were filled with silence. "
+            + "A sentence or more is lost, so another copy would be better: this one is worth replacing.")
+        // Short, but in many places.
+        #expect(said((0..<4).map { FileSpan(start: Double($0) * 60, end: Double($0) * 60 + 0.5) }, worth: true)
+            == "About 2 seconds of damaged sound at 0:00:00 and in 3 other places were filled with silence. "
+            + "A few words are lost in each, so another copy would be better: this one is worth replacing.")
+        #expect(said(nil, worth: nil) == "Some damaged sound in this file was filled with silence.")
+    }
+
     @Test func AM19b_whatIsSaidWhenAListenEnds() {
         var report = ListenReport()
         report.files = 2

@@ -174,8 +174,8 @@ extension LibraryService {
     }
 
     /// What every row `undoLast` writes back keeps of what is known now: its earlier
-    /// prints, and what a listen found, where the listen describes the file as it is before
-    /// the undo. One of each for each row of each book of the snapshot, and for each file
+    /// prints, what was filled with silence, and what a listen found, where the listen
+    /// describes the file as it is before the undo. One of each for each row of each book of the snapshot, and for each file
     /// of each entry a merge removed (in order, flattened). Read before any file is touched.
     /// A book none of whose current rows holds either has nothing to join, and no file or
     /// path is looked at for it, unless its files were mended.
@@ -212,6 +212,10 @@ extension LibraryService {
                     let now = found.count == 1 ? found[0] : nil
                     return KeptOfFile(
                         earlierPrints: prints, listen: now.flatMap { listens[$0] },
+                        now: now.map { current[$0] }.flatMap { row in
+                            let url = store.url(for: row)
+                            return mended.contains(url.path) || paths.isCopyToDelete(url) ? nil : row
+                        },
                         mended: now.map { current[$0] }.flatMap { mended.contains(store.url(for: $0).path) ? $0 : nil })
                 }
             } else {
@@ -228,6 +232,11 @@ extension LibraryService {
     /// date it had, and the listen keeps its own.
     private func putBack(_ kept: KeptOfFile, to row: inout BookFile, rewritten: [String: FileRewrite]) {
         row.earlierPrints = kept.earlierPrints
+        if let now = kept.now?.checked, now.filled != row.checked?.filled {
+            // A row that was not known of keeps nothing else: the file has still to be read.
+            if row.checked == nil { row.checked = FileChecked(size: now.size, modified: now.modified, findings: []) }
+            row.checked?.filled = now.filled
+        }
         guard let listen = kept.listen else { return }
         let carried = rewritten[store.url(for: row).path].map { listen.carried(over: $0) } ?? listen
         row.checked = .keeping(carried, with: row.checked)
@@ -625,6 +634,9 @@ struct KeptOfFile {
     var earlierPrints: [String]
     /// What a listen found, where it describes the file as it was just before the undo.
     var listen: FileListen?
+    /// The row as it is now, where it is of the very file that is written back and that file
+    /// was not mended by the operation: what is silence in it since stays so.
+    var now: BookFile?
     /// For a file the operation mended: its row as it is now.
     var mended: BookFile?
 }

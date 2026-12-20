@@ -104,19 +104,55 @@ public enum FileCheckText {
 
     /// Where a file's sound is damaged, and how much of it.
     private static func soundDamaged(_ finding: FileFinding, chapters: [Chapter]) -> String {
-        guard let spans = finding.spans, let first = spans.first else {
+        guard let damage = DamageInWords(finding, chapters: chapters) else {
             return "Some of the sound in this file is damaged. Players may freeze or stop there."
         }
-        let length = finding.allSeconds ?? spans.reduce(0) { $0 + $1.end - $1.start }
-        let whole = Int(length.rounded())
-        let seconds = length < 1 ? "Less than a second" : whole == 1 ? "About 1 second" : "About \(whole) seconds"
-        let start = Int(max(0, first.start))
-        let time = String(format: "%d:%02d:%02d", start / 3600, start % 3600 / 60, start % 60)
-        let chapter = chapters.lastIndex { $0.start <= first.start }.map { ", in \(ChapterLine.lines(chapters)[$0].title)" }
-        let others = (finding.allStretches ?? spans.count) - 1
-        let more = others == 0 ? "" : others == 1 ? " and in 1 other place" : " and in \(others) other places"
-        return "\(seconds) of sound \(whole <= 1 ? "is" : "are") damaged at \(time)\(chapter ?? "")\(more). Players may freeze or stop there."
+        return "\(damage.seconds) of sound \(damage.isOne ? "is" : "are") damaged at \(damage.time)\(damage.chapter.map { ", in \($0)" } ?? "")"
+            + "\(damage.others.map { " and in \($0)" } ?? ""). Players may freeze or stop there."
             + (finding.worthReplacing == true ? " So much is damaged that this copy is worth replacing." : "")
+    }
+
+    /// What is said of damaged sound that is silence now, with nothing left to mend: where it is,
+    /// and that its words are still lost.
+    public static func filledWithSilence(_ finding: FileFinding, chapters: [Chapter] = []) -> String {
+        guard let damage = DamageInWords(finding, chapters: chapters) else {
+            return "Some damaged sound in this file was filled with silence."
+        }
+        let place = damage.time + (damage.chapter.map { ", in \($0)," } ?? "") + (damage.others.map { " and in \($0)" } ?? "")
+        let worth = finding.worthReplacing == true
+        // Under 5 seconds in all is a few words, as BookMend counts it.
+        let isShort = damage.length < 5
+        return "\(damage.seconds) of damaged sound at \(place) \(damage.isOne ? "was" : "were") filled with silence. "
+            + (isShort ? "A few words are lost" : "A sentence or more is lost")
+            + (isShort && worth ? " in each" : "")
+            + (isShort && !worth ? "." : ", so another copy would be better" + (worth ? ": this one is worth replacing." : "."))
+    }
+
+    /// How much sound is damaged and where, in the words both of the above are made of.
+    private struct DamageInWords {
+        var length: Double
+        /// "Less than a second", "About 12 seconds"
+        var seconds: String
+        var isOne: Bool
+        /// Where the first of it is, and the chapter that is in, where that is known.
+        var time: String
+        var chapter: String?
+        /// "1 other place", "2 other places"; nil where there is no other.
+        var others: String?
+
+        /// Nil for damage that says no places.
+        init?(_ finding: FileFinding, chapters: [Chapter]) {
+            guard let spans = finding.spans, let first = spans.first else { return nil }
+            length = finding.allSeconds ?? spans.reduce(0) { $0 + $1.end - $1.start }
+            let whole = Int(length.rounded())
+            isOne = whole <= 1
+            seconds = length < 1 ? "Less than a second" : whole == 1 ? "About 1 second" : "About \(whole) seconds"
+            let start = Int(max(0, first.start))
+            time = String(format: "%d:%02d:%02d", start / 3600, start % 3600 / 60, start % 60)
+            chapter = chapters.lastIndex { $0.start <= first.start }.map { ChapterLine.lines(chapters)[$0].title }
+            let more = (finding.allStretches ?? spans.count) - 1
+            others = more == 0 ? nil : more == 1 ? "1 other place" : "\(more) other places"
+        }
     }
 
     /// A finding as a sentence: what is wrong, and what it breaks.

@@ -80,7 +80,7 @@ public enum TidyCheck: String, CaseIterable, Sendable {
         case .ebookFaults: "Check Files found something about how each of these EPUBs is put together that some readers and shops trip over: a cover or contents list declared wrongly, files missing from its own list, details every EPUB must state. They may open here and fail elsewhere. The book's details say what was found."
         case .audioFaults: "Check Files found something about how the files of each of these audiobooks are put together that makes some players show the wrong time or chapters, go silent, or play the parts out of order. The book's details say what was found."
         case .audioDamaged: "Listening through these audiobooks found stretches of sound that cannot be played. Players may freeze or stop there. The book's details say where."
-        case .audioWorthReplacing: "Listening through these audiobooks found their sound damaged in so many places, or for so long, that another copy is the better remedy: filling it with silence lets a book play on, and does not bring back the words that are lost. The book's details say where."
+        case .audioWorthReplacing: "Listening through these audiobooks found their sound damaged in so many places, or for so long, that another copy is the better remedy: filling it with silence lets a book play on, and does not bring back the words that are lost, so a book stays here after that until its file is replaced. The book's details say where."
         case .oldFormat: "These books have an ebook in an older format (MOBI, AZW3 and the like) and no EPUB. Convert to EPUB adds one beside it."
         }
     }
@@ -127,6 +127,8 @@ extension LibraryService {
                 }
                 if fault.isEbookFault { fileFaults[.ebookFaults, default: []].insert(id) }
             }
+            // Silence lets it play, and the words are still lost.
+            if file.checked?.filled?.damage.worthReplacing == true { fileFaults[.audioWorthReplacing, default: []].insert(id) }
         }
         let allCovers = covers.all()
         let withCover = Set(allCovers.keys)

@@ -1749,6 +1749,37 @@ extension LibraryServiceMendTests {
         }
     }
 
+    /// The words that were lost before it are lost in the new file too, at the same times.
+    @Test func AM28o_whatWasFilledWithSilenceIsStillToldOfAfterAReencode() async throws {
+        let f = try F()
+        let id = try parts(f, [44_100, 44_100, 22_050], seconds: [4, 5, 6])
+        let file = try urls(f, id)[2]
+        try L.damage(file, packets: try L.middle(file))
+        let first = try Data(contentsOf: file), third = try #require(try rows(f, id)[2].id)
+        try f.store.setContentPrint(try #require(Content.of(file)), forFile: third)
+        try f.service.listenThrough(bookId: id)
+        #expect(try f.service.mendAudio(fileIds: [third], kinds: [.silence]).mended.count == 1)
+        let filled = try #require(try rows(f, id)[2].checked?.filled)
+        _ = trashing(f)
+        #expect(try await reencode(f, id).reencoded.count == 1)
+        func now() throws -> FileFinding? { try rows(f, id)[2].checked?.filled?.damage }
+        #expect(try now() == filled.damage && rows(f, id)[2].checked?.listen == nil)
+        for other in 0...1 { #expect(try rows(f, id)[other].checked?.filled == nil) }
+        try f.service.checkFiles()
+        #expect(try now() == filled.damage && faults(f, id).isEmpty)
+        // The file from the Trash is the filled one, and is known again by its print.
+        func putBack(_ bytes: Data) throws {
+            try FileManager.default.removeItem(at: file)
+            try bytes.write(to: file)
+            try f.service.checkFiles()
+        }
+        try putBack(try Data(contentsOf: trash(f).appendingPathComponent("3.before-bookmend.m4a")))
+        #expect(try now() == filled.damage && !faults(f, id).contains(.changed))
+        // One from before it was filled has its damage again.
+        try putBack(first)
+        #expect(try now() == nil && !faults(f, id).contains(.changed))
+    }
+
     @Test func AM28c_aSingleFileOfTwoFormatsIsReencodedWhole() async throws {
         let f = try F()
         let id = try book(f) { try describeTwice($0) }

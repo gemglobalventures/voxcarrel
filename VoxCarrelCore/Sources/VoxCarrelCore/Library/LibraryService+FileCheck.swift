@@ -130,6 +130,8 @@ extension LibraryService {
                     checked.setParts(before.findings.filter { $0.fault.isFoundAcrossParts }, key: before.partsKey)
                     // What a listen found stays while the file is the one listened to.
                     if let listen = before.listen, listen.describes(stamp) { checked.listen = listen }
+                    // And what was filled with silence, while that is in the file.
+                    checked.filled = filledStill(file, stamp)
                 }
                 known[fileId] = checked
                 report.read += 1

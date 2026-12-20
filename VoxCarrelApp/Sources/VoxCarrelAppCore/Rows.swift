@@ -202,6 +202,11 @@ public struct FileRow: Identifiable, Equatable, Sendable {
         (file.checked?.allFindings ?? []).map { FileCheckText.sentence($0, chapters: chapters) }
     }
 
+    /// What is said of damaged sound in the file that was filled with silence; nil when none was.
+    public var filledWithSilenceText: String? {
+        file.checked?.filled.map { FileCheckText.filledWithSilence($0.damage, chapters: chapters) }
+    }
+
     /// Whether Check Files found something in this EPUB that can be mended without
     /// changing anything a reader sees.
     public var canBeRepaired: Bool {

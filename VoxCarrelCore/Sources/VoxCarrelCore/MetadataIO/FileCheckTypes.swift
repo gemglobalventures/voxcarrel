@@ -266,6 +266,43 @@ struct FileRewrite: Equatable {
     }
 }
 
+/// Damaged sound that was filled with silence: the book plays on, and the words are still
+/// lost. It is no fault any longer, and stays with the file until another takes its place.
+public struct FilledDamage: Codable, Equatable, Sendable {
+    /// What was damaged: where, how much, and whether another copy is better.
+    public var damage: FileFinding
+    /// The content prints the file has had with that silence in it, newest first: what tells
+    /// it from any other file, and from what it was before. At most `BookFile.mostEarlierPrints`.
+    var prints: [String]
+
+    init(damage: FileFinding, prints: [String] = []) {
+        self.damage = damage
+        self.prints = prints
+    }
+
+    /// The same, for the file once a mend or a re-encode gave it another print.
+    func adding(_ print: String?) -> FilledDamage {
+        guard let print, !print.isEmpty, !prints.contains(print) else { return self }
+        return FilledDamage(damage: damage, prints: Array(([print] + prints).prefix(BookFile.mostEarlierPrints)))
+    }
+}
+
+extension BookFile {
+    /// The damage that was filled with silence in this file, as far as it is still true of the
+    /// file now at its name: one with the size and date it was last known by, or with the
+    /// silence in it. One put back from before it was filled has its damage again, and another
+    /// file has none of it.
+    ///
+    /// - Parameters:
+    ///   - stamp: The size and date of the file now; nil when they are not known.
+    ///   - now: The content print of the file now; nil when it is not known.
+    func filled(in stamp: QuickFileStamp?, print now: String?) -> FilledDamage? {
+        guard let checked, let filled = checked.filled else { return nil }
+        if let stamp, checked.describes(stamp) || checked.listen?.describes(stamp) == true { return filled }
+        return now.map(filled.prints.contains) == true ? filled : nil
+    }
+}
+
 /// What reading a file through found, with the size and date of the file as it was
 /// then: so that the same file is not read through again at every check, and one
 /// that has changed since is.
@@ -279,6 +316,8 @@ public struct FileChecked: Codable, Equatable, Sendable {
     /// On a book's first audio file: what the book's files were when they were last
     /// compared as its parts (`LibraryService.partsKey`). Nil where they have not been.
     public var partsKey: String?
+    /// The damage in the file's sound that was filled with silence; nil when none was.
+    public internal(set) var filled: FilledDamage?
     /// The listen as it is stored, as text: every list of the library's books reads every
     /// file's row, and a listen is only taken apart when it is asked for.
     private var listenText: String?
@@ -286,7 +325,7 @@ public struct FileChecked: Codable, Equatable, Sendable {
     private var listenFound: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case size, modified, findings, audioChecks, partsKey, listenFound
+        case size, modified, findings, audioChecks, partsKey, filled, listenFound
         case listenText = "listen"
     }
 
@@ -346,6 +385,7 @@ public struct FileChecked: Codable, Equatable, Sendable {
         findings = FileFinding.readable(in: &list)
         audioChecks = try c.decodeIfPresent(Int.self, forKey: .audioChecks)
         partsKey = try? c.decodeIfPresent(String.self, forKey: .partsKey)
+        filled = try? c.decodeIfPresent(FilledDamage.self, forKey: .filled)
         listenText = try? c.decodeIfPresent(String.self, forKey: .listenText)
         listenFound = try? c.decodeIfPresent(Bool.self, forKey: .listenFound)
     }

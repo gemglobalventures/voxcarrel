@@ -137,6 +137,22 @@ import VoxCarrelFixtures
         #expect(h.detail?.files.dropFirst().allSatisfy(\.mendButtons.isEmpty) == true && h.detail?.showsMendAll == false)
     }
 
+    @Test func AM34n_whatWasFilledWithSilenceIsToldOfWithNoButton() async throws {
+        let h = try await library([("Broken", [part("a.m4b", seconds: 6)])])
+        try damage(try url(h))
+        await h.model.listenThrough(for: [try h.id("Broken")])
+        await h.model.settle()
+        #expect(buttons(h) == ["Fill with Silence"] && h.detail?.files.first?.filledWithSilenceText == nil)
+        try await press(h, "Fill with Silence")
+        let file = try #require(h.detail?.files.first)
+        #expect(file.filledWithSilenceText?.contains("filled with silence. A few words are lost.") == true)
+        #expect(file.mendButtons.isEmpty && h.detail?.mendNote(unlocked: true) == nil && h.detail?.mendNote(unlocked: false) == nil)
+        #expect(!file.checkFindingTexts.contains { $0.contains("damaged") })
+        await h.model.undo()
+        await h.model.settle()
+        #expect(h.detail?.files.first?.filledWithSilenceText == nil && buttons(h) == ["Fill with Silence"])
+    }
+
     @Test func AM34e_nothingIsReadAgainForAFileThatHasNotChanged() async throws {
         let h = try await library([
             ("Index", [indexAtEnd("a.m4b")]), ("Mixed", [part("1.m4a"), part("2.m4a", rate: 22_050)]), ("Fine", [part("a.m4b")]),
