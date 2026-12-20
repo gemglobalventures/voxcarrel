@@ -149,6 +149,9 @@ private struct CutShort: Error {
     let error: Error
 }
 
+/// A file is no longer the one it was right before its mend.
+private struct ChangedMeanwhile: Error {}
+
 /// What is known of the damage in a file that is to be mended with silence.
 private enum DamageHeard {
     /// The listen it rests on, whose stamp the file must still have, and what was found.
@@ -173,7 +176,8 @@ extension LibraryService {
     /// Silence rests on a listen of the very file there is now (`FileListen.result(for:)`).
     /// Where damage was found but the file has changed since, or had more damage than is
     /// kept, it is listened to again first, and that listen is recorded and used. Right
-    /// before BookMend is called the file is compared with the listen once more.
+    /// before BookMend is called the file is compared with the listen once more; one that
+    /// changed while its print was worked out is refused.
     ///
     /// A file that is refused is named in the answer with why, and the others go on. An
     /// error ends the call: the files mended before it are put back, nothing is recorded
@@ -350,13 +354,19 @@ extension LibraryService {
                 let noted = try FileRewrite.noting(url) { () -> MendOutcome? in
                     // The damaged pieces are places in the file listened to, and in no other.
                     if let heard, !heard.listen.describes(fileAt: url) { return nil }
+                    let stamp = QuickFileStamp(of: url)
                     if let print = row.contentPrint, !print.isEmpty, let now = try ContentPrint.ofAudio(url) {
                         // One it was before, put back by hand, is no other file.
                         hadChanged = now != print && !row.earlierPrints.contains(now)
                     }
+                    // Reading all of its sound takes a while: it may have changed meanwhile.
+                    if let stamp, QuickFileStamp(of: url) != stamp { throw ChangedMeanwhile() }
                     return try audioMender(url, only, heard?.result, undoFile)
                 }
                 made = noted.value.map { ($0, noted.rewrite) }
+            } catch is ChangedMeanwhile {
+                report.refused.append((id, MendReason.keepsChanging))
+                return
             } catch SafeUpdateError.swapUncertain(let place, let reason) {
                 // The mended file is whole, but under another name, and nothing is at its own.
                 work.noteChanged(index, at: url, undoFile: undoName, hadChanged: hadChanged)

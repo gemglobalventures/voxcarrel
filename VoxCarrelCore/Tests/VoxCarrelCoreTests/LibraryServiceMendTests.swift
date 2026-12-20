@@ -102,6 +102,24 @@ import VoxCarrelFixtures
 
     // MARK: Each mend, and its undo
 
+    /// Between the listen and the mend the whole sound is read for its print, which takes a
+    /// while on a network drive. A file changed in that time is not mended by the old listen.
+    @Test(arguments: [AudioMendKind.silence, .index]) func AM20g_aFileChangedRightBeforeItsMendIsRefused(kind: AudioMendKind) throws {
+        let f = try F()
+        let id = try heardBook(f)
+        let file = try url(f, id), before = try row(f, id), asked = watching(f)
+        final class Once { var hash: String? }
+        let once = Once()
+        let report = try ContentPrint.$willRead.withValue({ _, _ in
+            guard once.hash == nil else { return }
+            try L.damage(file, packets: [20])
+            once.hash = try sha(file)
+        }) { try mend(f, [id], [kind]) }
+        #expect(report.mended.isEmpty && report.refused.map(\.0) == [before.id] && report.refused.map(\.1) == [MendReason.keepsChanging])
+        #expect(asked.only.isEmpty)
+        #expect(try sha(file) == #require(once.hash) && row(f, id) == before && kept(f, "").isEmpty)
+    }
+
     @Test func AM20_silenceMendsTheDamageAndUndoPutsItBack() throws {
         let f = try F()
         let id = try heardBook(f)
