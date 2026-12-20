@@ -42,6 +42,28 @@ import VoxCarrelFixtures
         #expect(summary.layoutProblem == nil && !h.model.layoutChangeIsUnresolved && h.model.canImport)
     }
 
+    /// On a network drive that is slow to answer, the mend is put right and the books are shown
+    /// without waiting for the size of every file. The size is then that of the file put back.
+    @Test func aMendIsPutBackBeforeASlowDriveHasAnswered() async throws {
+        let (h, file, before) = try interrupted()
+        let drive = SlowDrive()
+        h.model.askFile = drive.ask
+        let opening = Task { await h.model.start() }
+        for _ in 0..<500 where h.model.rows.isEmpty || h.model.busyLabel != nil || h.model.libraryCheckSummary == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!h.model.rows.isEmpty && h.model.busyLabel == nil)
+        #expect(h.model.libraryCheckSummary?.recoveredLayout?.contains("put back") == true)
+        #expect(try Data(contentsOf: file) == before)
+        #expect(h.model.sidebar.diskBytes == 0)
+        drive.letAnswer()
+        await opening.value
+        await h.model.settle()
+        let store = try LibraryStore(libraryRoot: h.root)
+        let sizes = try store.allFiles().map { LibraryWorker.sizeOnDisk(store.url(for: $0)) ?? 0 }
+        #expect(h.model.sidebar.diskBytes == sizes.reduce(0, +))
+    }
+
     @Test func aFileOfTheMendThatChangedSinceIsNamed() async throws {
         let (h, file, _) = try interrupted()
         let handle = try FileHandle(forWritingTo: file)

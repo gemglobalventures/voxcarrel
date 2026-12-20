@@ -26,6 +26,22 @@ import VoxCarrelFixtures
         return m
     }
 
+    /// Where a file is comes from the catalogue alone. A URL made without saying that it
+    /// is a file asks the disk which it is, for each file of every list: over a network
+    /// drive that held the list back for seconds (20 Dec). A folder put where the file
+    /// should be shows whether the disk was asked.
+    @Test func aFilesPlaceIsGivenWithoutAskingTheDisk() throws {
+        let store = try makeStore()
+        let outside = try makeTempDir()
+        for path in [outside.appendingPathComponent("A.m4b").path, "Author/Title/A.m4b"] {
+            let whole = path.hasPrefix("/") ? path : store.libraryRoot.path + "/" + path
+            try FileManager.default.createDirectory(atPath: whole, withIntermediateDirectories: true)
+            let url = store.url(for: BookFile(path: path, format: .m4b, role: .audio, position: 0))
+            #expect(!url.hasDirectoryPath)
+            #expect(url.path == whole)
+        }
+    }
+
     @Test func databaseFileIsCreatedInsideTheLibrary() throws {
         let root = try makeTempDir()
         _ = try LibraryStore(libraryRoot: root)
