@@ -1122,6 +1122,10 @@ private final class WatchedFileManager: FileManager, @unchecked Sendable {
                 try FileManager.default.removeItem(at: urls[index].deletingLastPathComponent())
             }
         }
+        func rename(_ from: Int, _ to: Int) throws {
+            try FileManager.default.createDirectory(at: urls[to].deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: urls[from], to: urls[to])
+        }
         /// Every book has its title and its file again, with its tags, and nothing is left over.
         func expectUndone(sourceLocation: SourceLocation = #_sourceLocation) throws {
             #expect(sounds() == was && f.libraryTree() == tree, sourceLocation: sourceLocation)
@@ -1145,6 +1149,60 @@ private final class WatchedFileManager: FileManager, @unchecked Sendable {
         try c.giveTheNewNamesByHand()
         try Self.service(c.f, openedAnew: openedAnew).undoLast()
         try c.expectUndone()
+    }
+
+    /// What a person did by hand in the Finder once the files were back and the catalogue was not,
+    /// as which of the names each file was given, in order.
+    private static let byHand: [[(Int, Int)]] = [
+        [(0, 3)],  // The app misses Four, and One is a file no book has: by names, all are forward.
+        [(2, 3), (1, 2)],  // One is left where it is.
+        [(2, 3)],
+        [(2, 3), (1, 2), (0, 1)],
+    ]
+
+    /// Each file is known by its size and date, whatever name it was given.
+    @Test(arguments: 0..<4, [false, true]) func filesNamedByHandEachGoBackToTheirOwnName(hand: Int, openedAnew: Bool) throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        for (from, to) in Self.byHand[hand] { try c.rename(from, to) }
+        try Self.service(c.f, openedAnew: openedAnew).undoLast()
+        try c.expectUndone()
+    }
+
+    /// The same cut short at each move, and then finished.
+    @Test(arguments: 1...3) func puttingThoseBackCanBeCutShortToo(move: Int) throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        for (from, to) in [(2, 3), (1, 2)] { try c.rename(from, to) }
+        c.files.moves = 0
+        c.files.willMove = { if $0 >= move { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: LibraryError.self) { try c.f.service.undoLast() }
+        c.files.willMove = { _ in }
+        try c.f.service.undoLast()
+        try c.expectUndone()
+    }
+
+    /// One was given the last name and changed by another program: that is not known for it any
+    /// more, but the other two are seen to be where they belong, and are not moved.
+    @Test func aChangedFileDoesNotMakeTheOthersMove() throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        try c.rename(0, 3)
+        try Data("changed".utf8).write(to: c.urls[3])
+        c.files.moves = 0
+        try c.f.service.undoLast()
+        #expect(c.sounds()[1...2] == c.was[1...2] && c.files.moves == 0)
+    }
+
+    /// A pure swap, whose names say nothing, swapped again by hand.
+    @Test func aSwapMadeAgainByHandIsPutBack() throws {
+        let s = try Swapped()
+        try s.undo()
+        let aside = s.f.lib("A/aside.txt")
+        for (from, to) in [(s.one, aside), (s.two, s.one), (aside, s.two)] { try FileManager.default.moveItem(at: from, to: to) }
+        #expect(try s.isSwapped())
+        try s.undo()
+        #expect(try s.isBack() && s.tree() == ["A", "A/one.txt", "A/two.txt"])
     }
 
     /// The same, where that attempt fails at once, or is cut short, and the next one finishes it.
