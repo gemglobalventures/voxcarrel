@@ -787,44 +787,70 @@ extension LibraryService {
         })
     }
 
-    /// How the times in a book change when its parts go from the order of `rows` to that of
-    /// `files`, which are the same ones where they are now. No move where the parts stay in
-    /// order, or the book has no bookmark or mark by time: no file is read then.
+    /// What an order of a book's parts means for its marks.
+    struct MarksOfOrder {
+        /// How their times change.
+        var move: PartsMove?
+        /// The order alone, of a book that has no bookmark or mark by time: no file is read then.
+        var unmarked: PartsOrdered?
+        /// Which of the files has no length to go by. Nothing is moved then: with a guess the
+        /// marks would be at other sound, and nothing would show it.
+        var withoutLength: Int?
+    }
+
+    /// For parts that go from the order of `rows` to that of `files`, which are the same ones
+    /// where they are now. Empty where they stay in order.
     ///
     /// - Parameter written: Which of `files` are to have their tags written.
-    /// - Returns: No move either where a part has no length to go by, and then which of `files`
-    ///   that is: with a guess the marks would be at other sound, and nothing would show it.
-    func partsMove(
+    func marksOfOrder(
         of bookId: Int64, from rows: [BookFile], to files: [WorkingFile], written: Set<Int>
-    ) throws -> (move: PartsMove?, withoutLength: Int?) {
+    ) throws -> MarksOfOrder {
         let before = rows.filter { $0.role == .audio }.compactMap(\.id)
         let parts = files.indices.filter { files[$0].role == .audio }
         let order = parts.compactMap { files[$0].existing?.id }.compactMap(before.firstIndex(of:))
-        guard order.count == before.count, order != Array(before.indices), try store.hasMarksByTime(bookId: bookId)
-        else { return (nil, nil) }
+        guard order.count == before.count, order != Array(before.indices) else { return MarksOfOrder() }
+        guard try store.hasMarksByTime(bookId: bookId) else {
+            return MarksOfOrder(unmarked: PartsOrdered(bookId: bookId, order: order))
+        }
         var seconds = [Double](repeating: 0, count: before.count)
         for (part, index) in zip(order, parts) {
-            guard let length = partLength(files[index], isWritten: written.contains(index)) else { return (nil, index) }
+            let file = files[index]
+            // Read by this save already, where its tags are to be written.
+            let length = written.contains(index)
+                ? Self.usableLength(file.before?.metadata.durationSeconds) : partLength(file.existing, at: file.url)
+            guard let length else { return MarksOfOrder(withoutLength: index) }
             seconds[part] = length
         }
-        return (PartsMove(bookId: bookId, seconds: seconds, order: order), nil)
+        return MarksOfOrder(move: PartsMove(bookId: bookId, seconds: seconds, order: order))
+    }
+
+    /// The move an order was whose lengths were not read when it was made, once every part is
+    /// back where `rows`, those from before it, have it.
+    /// - Returns: No move where a part has no length to go by, and then the name of that part.
+    func partsMove(_ ordered: PartsOrdered, rows: [BookFile]) -> (move: PartsMove?, withoutLength: String?) {
+        var seconds: [Double] = []
+        for row in rows where row.role == .audio {
+            let url = store.url(for: row)
+            guard let length = partLength(row, at: url) else { return (nil, url.lastPathComponent) }
+            seconds.append(length)
+        }
+        return (PartsMove(bookId: ordered.bookId, seconds: seconds, order: ordered.order), nil)
     }
 
     /// The length a player is told a part has (`FileMetadataIO.read`), from what is known of the
     /// file where that will do. Nil when there is none to go by.
-    private func partLength(_ file: WorkingFile, isWritten: Bool) -> Double? {
-        func known() -> Double? {
-            // Read by this save already, as its tags are to be written.
-            if isWritten { return file.before?.metadata.durationSeconds }
-            if let problem = file.existing?.lengthProblem { return problem.trueSeconds }
-            if let unmeasured = file.existing?.lengthUnmeasured, unmeasured.describes(fileAt: file.url) {
-                return unmeasured.statedSeconds
-            }
-            if let measured = file.existing?.lengthMeasured, measured.describes(fileAt: file.url) { return measured.seconds }
-            if let readPartLength { return try? readPartLength(file.url) }
-            return try? metadataIO.read(file.url).metadata.durationSeconds
+    private func partLength(_ row: BookFile?, at url: URL) -> Double? {
+        if let problem = row?.lengthProblem { return Self.usableLength(problem.trueSeconds) }
+        if let unmeasured = row?.lengthUnmeasured, unmeasured.describes(fileAt: url) {
+            return Self.usableLength(unmeasured.statedSeconds)
         }
-        return known().flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        if let measured = row?.lengthMeasured, measured.describes(fileAt: url) { return Self.usableLength(measured.seconds) }
+        if let readPartLength { return Self.usableLength(try? readPartLength(url)) }
+        return Self.usableLength(try? metadataIO.read(url).metadata.durationSeconds)
+    }
+
+    private static func usableLength(_ seconds: Double?) -> Double? {
+        seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
     /// The numbers in the tags of a book's parts.

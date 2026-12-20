@@ -1356,6 +1356,7 @@ public final class AppModel {
         await perform("Undoing…") { worker in
             let report = try await worker.undoLast()
             if !report.leftMended.isEmpty { self.alert = UserMessage.leftMended(report) }
+            if let part = report.marksLeft { self.alert = UserMessage.marksLeft(part) }
             // GH27: what is not saved yet goes back with the list, before it is read again.
             if let undone { self.returnUnsavedGenres(undone) }
         }

@@ -76,6 +76,10 @@ struct OperationSnapshot: Codable, Equatable {
         didSet { if marksMoved != nil { version = max(version, 6) } }
     }
 
+    /// Set when the operation put a book's parts in order and the book had no marks to go with
+    /// them. Older code ignores it, and leaves marks made since at the times they have.
+    var partsOrdered: PartsOrdered?
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -97,6 +101,7 @@ struct OperationSnapshot: Codable, Equatable {
         sessionsBefore = try c.decodeIfPresent([ReadingSession].self, forKey: .sessionsBefore) ?? []
         answersBefore = try c.decodeIfPresent([ReadwiseAnswer].self, forKey: .answersBefore) ?? []
         marksMoved = try c.decodeIfPresent(MarksMoved.self, forKey: .marksMoved)
+        partsOrdered = try c.decodeIfPresent(PartsOrdered.self, forKey: .partsOrdered)
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.

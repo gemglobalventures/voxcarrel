@@ -475,6 +475,12 @@ public enum UserMessage {
         return said.joined(separator: " ")
     }
 
+    /// Said when Undo put the parts of a book back and its marks could not go with them.
+    static func marksLeft(_ part: String) -> String {
+        "The length of \"\(part)\" could not be read, so the bookmarks and marks made since the parts were put in order "
+            + "were left at the times they have, and may now be at another spot. Everything else was undone."
+    }
+
     // MARK: Field names
 
     public static func fieldName(_ field: MetadataField) -> String {

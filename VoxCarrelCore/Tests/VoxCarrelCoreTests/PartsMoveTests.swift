@@ -423,4 +423,166 @@ import VoxCarrelFixtures
             #expect(plan.contains { "\($0)".contains("USING INDEX") && "\($0)".contains("bookId") }, "\(sql)")
         }
     }
+
+    // MARK: Marks made after an order
+
+    /// A book with no marks, its parts put in order without any of them being written.
+    func orderedUnmarked(_ f: F) throws -> (id: Int64, lengths: [Double], sounds: [String?]) {
+        let id = try parts.filed(f, tracks: ["3/3", "1/3", "2/3"]), lengths = try seconds(f, id), was = try parts.sounds(f, id)
+        try order(f, id)
+        return (id, lengths, was)
+    }
+
+    /// A player's bookmark in the part that is the first now and a passage of another person's in
+    /// the last, at the times they have in the new order.
+    func markSince(_ f: F, _ id: Int64, _ lengths: [Double]) throws {
+        let now = starts(lengths, [1, 2, 0])
+        try keep(f, [mark(id, .player, "since", now[1] + 0.25)])
+        try keepOther(f, id, "theirs", now[0] + 0.375, end: now[0] + 0.625)
+    }
+
+    func sinceAreBack(_ f: F, _ lengths: [Double]) throws -> Bool {
+        let was = starts(lengths, [0, 1, 2]), marks = try kept(f)
+        return isNear(marks.at("since")?.location, was[1] + 0.25) && isNear(marks.others.first?.location, was[0] + 0.375)
+            && isNear(marks.others.first?.endLocation, was[0] + 0.625)
+    }
+
+    @Test func AM73_aMarkMadeAfterAnOrderOfABookWithNoneIsTakenBack() throws {
+        let f = try F()
+        var read = 0
+        f.service.readPartLength = { [io = f.io] url in
+            read += 1
+            return try io.read(url).metadata.durationSeconds
+        }
+        let (id, lengths, was) = try orderedUnmarked(f)
+        #expect(try read == 0 && f.store.partsMoves().isEmpty)
+        // 1.2 can undo it, as the order of any book with no marks.
+        #expect(try f.snapshot().version == 4 && f.snapshot().partsOrdered == PartsOrdered(bookId: id, order: [1, 2, 0]))
+        try markSince(f, id, lengths)
+        let since = try kept(f)
+
+        #expect(try f.service.undoLastReporting().marksLeft == nil)
+        #expect(try sinceAreBack(f, lengths) && parts.sounds(f, id) == was && read == 3)
+        // Whoever keeps the same marks at the same times follows the one move to the same places.
+        let listed = try f.store.partsMoves()
+        #expect(listed.map(\.order) == [[2, 0, 1]] && listed.first?.bookId == id)
+        let time = try #require(since.at("since")?.location)
+        #expect(try listed.reduce(time) { $1.moved($0) } == kept(f).at("since")?.location)
+        #expect(try f.store.keptLibraryId() != nil)
+    }
+
+    @Test func AM73b_withNoMarkByThenNothingIsReadOrListed() throws {
+        let f = try F()
+        var read = 0
+        f.service.readPartLength = { _ in read += 1; return nil }
+        let (id, _, was) = try orderedUnmarked(f)
+        try keep(f, [mark(id, .readwise, "r", 0.5), mark(id, .kindle, "k", 1, kind: .page)])
+        let before = try kept(f)
+        #expect(try f.service.undoLastReporting().marksLeft == nil)
+        #expect(try read == 0 && f.store.partsMoves().isEmpty && kept(f) == before && parts.sounds(f, id) == was)
+    }
+
+    @Test func AM73c_whereALengthCannotBeReadThenTheMarksStayAndThatIsSaid() throws {
+        let f = try F()
+        let (id, lengths, was) = try orderedUnmarked(f)
+        try markSince(f, id, lengths)
+        let since = try kept(f)
+        f.service.readPartLength = { [io = f.io] url in
+            url.lastPathComponent == "02 - Parts.m4a" ? nil : try io.read(url).metadata.durationSeconds
+        }
+        #expect(try f.service.undoLastReporting().marksLeft == "02 - Parts.m4a")
+        #expect(try parts.sounds(f, id) == was && kept(f) == since && f.store.partsMoves().isEmpty)
+    }
+
+    @Test(arguments: [false, true]) func AM73d_anUndoTriedAgainMovesThemOnce(begun: Bool) throws {
+        let f = try F()
+        let (id, lengths, was) = try orderedUnmarked(f)
+        try markSince(f, id, lengths)
+        let since = try kept(f)
+        if begun {
+            try f.store.dbQueue.write {
+                try $0.execute(sql: "CREATE TRIGGER stop BEFORE DELETE ON operationBatch BEGIN SELECT RAISE(ABORT, 'stop'); END")
+            }
+        } else {
+            f.service.beforeCommit = { throw Boom() }
+        }
+        #expect(throws: (any Error).self) { try f.service.undoLast() }
+        // The files are back, and the rows and the marks are not.
+        #expect(try kept(f) == since && f.store.partsMoves().isEmpty)
+        f.service.beforeCommit = nil
+        if begun { try f.store.dbQueue.write { try $0.execute(sql: "DROP TRIGGER stop") } }
+        try f.service.undoLast()
+        #expect(try sinceAreBack(f, lengths) && parts.sounds(f, id) == was && f.store.partsMoves().count == 1)
+    }
+
+    /// Marks that could not go with the parts are at the times of the order that comes back.
+    @Test func AM73e_marksThatWereLeftByTheOrderAreNotMovedByUndo() throws {
+        let f = try F()
+        let (id, _, before) = try marked(f, tracks: ["3/3", "1/3", "2/3"])
+        f.service.readPartLength = { _ in nil }
+        _ = try f.service.putPartsInOrder(bookId: id, order: .tracks)
+        f.service.readPartLength = nil
+        #expect(try f.snapshot().partsOrdered == nil)
+        #expect(try f.service.undoLastReporting().marksLeft == nil)
+        #expect(try kept(f) == before && f.store.partsMoves().isEmpty)
+    }
+
+    // MARK: More of what can happen in between
+
+    /// The first order with marks in the book, or before there were any.
+    @Test(arguments: [true, false]) func AM73f_twoOrdersAreUndoneInTurn(marksFromTheStart: Bool) throws {
+        let f = try F()
+        let id = try parts.filed(f, tracks: ["3", "1", "2"]), lengths = try seconds(f, id), was = try parts.sounds(f, id)
+        let (first, now) = (starts(lengths, [0, 1, 2]), starts(lengths, [1, 2, 0]))
+        func marks(_ starts: [Double]) -> [Highlight] { (0..<3).map { mark(id, .player, "\($0)", starts[$0] + 0.25) } }
+        if marksFromTheStart { try keep(f, marks(first)) }
+        let before = try kept(f)
+        try order(f, id)
+        if !marksFromTheStart { try keep(f, marks(now)) }
+        let between = try kept(f)
+        for (track, row) in zip(["2", "3", "1"], try parts.rows(f, id)) { try parts.made.setTrack(track, in: f.store.url(for: row)) }
+        try order(f, id)
+        #expect(try kept(f) != between)
+
+        try f.service.undoLast()
+        #expect(try kept(f) == between)
+        try f.service.undoLast()
+        #expect(try parts.sounds(f, id) == was)
+        if marksFromTheStart { #expect(try kept(f) == before) }
+        for part in 0..<3 { #expect(isNear(try kept(f).at("\(part)")?.location, first[part] + 0.25)) }
+        #expect(try f.store.partsMoves().count == (marksFromTheStart ? 4 : 3))
+    }
+
+    @Test func AM73g_anEndEditedInBetweenGoesBackAsItIsNow() throws {
+        let f = try F()
+        let id = try parts.filed(f, tracks: ["3", "1", "2"]), lengths = try seconds(f, id)
+        let was = starts(lengths, [0, 1, 2])
+        try keep(f, [mark(id, .gleeman, "g", was[1] + 0.25, end: was[1] + 1)])
+        try order(f, id)
+        var trimmed = try #require(try kept(f).at("g"))
+        trimmed.endLocation = try #require(trimmed.location) + 0.5
+        try keep(f, [trimmed])
+        try f.service.undoLast()
+        let back = try kept(f).at("g")
+        #expect(isNear(back?.location, was[1] + 0.25) && isNear(back?.endLocation, was[1] + 0.75))
+    }
+
+    @Test func AM73h_anotherPersonsMarksFollowTheSameRules() throws {
+        let f = try F()
+        let id = try parts.filed(f, tracks: ["3", "1", "2"]), lengths = try seconds(f, id)
+        let (was, now) = (starts(lengths, [0, 1, 2]), starts(lengths, [1, 2, 0]))
+        try keepOther(f, id, "again", was[1] + 0.25)
+        try keepOther(f, id, "stays", was[2] + 0.25)
+        let before = try kept(f)
+        try order(f, id)
+        // One is written again by its source, and one is new.
+        try f.store.dbQueue.write {
+            try $0.execute(sql: "UPDATE patronMark SET location = ? WHERE sourceId = 'again'", arguments: [was[1] + 0.25])
+        }
+        try keepOther(f, id, "new", now[0] + 0.625)
+        try f.service.undoLast()
+        let after = try kept(f).others
+        #expect(Array(after.prefix(2)) == before.others && after.count == 3)
+        #expect(isNear(after.last?.location, was[0] + 0.625))
+    }
 }

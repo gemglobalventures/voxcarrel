@@ -345,6 +345,10 @@ extension LibraryService {
         let (keptByBook, keptOfRemoved) = try knownToKeep(
             books: snapshot?.books ?? [], merge: snapshot?.merge, paths: UndoPaths(batch.moves))
 
+        // An order of parts that had no marks to move, in a book that has some now: they were
+        // made in that order.
+        let markedSince = try snapshot?.partsOrdered.flatMap { try store.hasMarksByTime(bookId: $0.bookId) ? $0 : nil }
+
         // Mended audio files first, each byte for byte or not at all. Where one cannot be
         // put back now but may be later, the operation is kept, and what would undo it.
         var report = UndoReport(label: batch.label)
@@ -500,6 +504,12 @@ extension LibraryService {
         change.readwise.answers = snapshot?.answersBefore ?? []
         // Marks that went with the parts of a book go back with them.
         change.marksMovedBack = snapshot?.marksMoved
+        if let markedSince, let book = snapshot?.books.first(where: { $0.bookId == markedSince.bookId }) {
+            // Only now is each file where its row from before has it, on a second attempt too.
+            let found = partsMove(markedSince, rows: book.filesBefore)
+            change.marksMovedBack = found.move.map { MarksMoved(move: $0, highlights: [], others: []) }
+            report.marksLeft = found.withoutLength
+        }
         // The entries a merge removed come back under their own ids, with their file
         // rows, their collections and their sent records; and the kept book leaves the
         // collections the merge put it in.
@@ -617,6 +627,9 @@ public struct UndoReport: Equatable, Sendable {
     public var leftMended: [LeftMended] = []
     /// True when there was nothing in the operation but files that were left.
     public var undidNothing = false
+    /// Set when the parts of a book went back and the marks made since they were put in order
+    /// could not go with them: the name of the part whose length could not be read.
+    public var marksLeft: String?
 }
 
 /// What undoing the mend of one file came to.

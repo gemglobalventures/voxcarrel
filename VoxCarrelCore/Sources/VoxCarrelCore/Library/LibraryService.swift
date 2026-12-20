@@ -1101,6 +1101,8 @@ public final class LibraryService {
         /// How the times of that book's marks change with the order; nil where it has none by
         /// time, or they cannot be moved.
         var partsMove: PartsMove?
+        /// That order, where the book has no marks by time.
+        var partsOrdered: PartsOrdered?
         var writes: [LibraryChange.BookWrite] = []
         /// One per write, in the same order. `bookId` is filled in at commit for new books.
         var snapshots: [BookSnapshot] = []
@@ -1173,6 +1175,7 @@ public final class LibraryService {
                 snapshot.sessionsBefore = operation.readwise.sessionsBefore
                 snapshot.answersBefore = operation.readwise.answersBefore
                 snapshot.marksMoved = marksMoved
+                snapshot.partsOrdered = operation.partsOrdered
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }

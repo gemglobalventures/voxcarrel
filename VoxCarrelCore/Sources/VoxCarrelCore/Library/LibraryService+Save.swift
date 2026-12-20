@@ -213,11 +213,10 @@ extension LibraryService {
         }
 
         // The marks of the book go with its parts. Worked out while nothing has been touched.
-        var partsMove: PartsMove?
-        var withoutLength: Int?
+        var marks = MarksOfOrder()
         if edit.audioOrder != nil {
             do {
-                (partsMove, withoutLength) = try self.partsMove(of: edit.bookId, from: rows, to: files, written: written)
+                marks = try marksOfOrder(of: edit.bookId, from: rows, to: files, written: written)
             } catch {
                 return .failed(Self.reason(for: error))
             }
@@ -305,9 +304,9 @@ extension LibraryService {
                 bookId: edit.bookId, bookBefore: book, filesBefore: rows,
                 fileStates: files.compactMap(\.state), storedCoverBefore: storedCoverBefore),
             storedCover: edit.cover, records: records)
-        if let partsMove { operation.partsMove = partsMove }
+        if edit.audioOrder != nil { (operation.partsMove, operation.partsOrdered) = (marks.move, marks.unmarked) }
         var problems = Self.fileProblems(files)
-        if let withoutLength {
+        if let withoutLength = marks.withoutLength {
             problems.append(
                 FileProblem(file: files[withoutLength].url.lastPathComponent, reason: MendReason.marksLeft, isNote: true))
         }

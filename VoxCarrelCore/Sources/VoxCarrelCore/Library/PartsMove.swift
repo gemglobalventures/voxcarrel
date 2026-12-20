@@ -103,6 +103,14 @@ public struct PartsMove: Codable, Equatable, Sendable {
     }
 }
 
+/// An order of the parts of a book that had no mark to move: no length was read for it. Marks
+/// made since are at times in this order, and undo takes them back with the parts.
+struct PartsOrdered: Codable, Equatable, Sendable {
+    var bookId: Int64
+    /// For each place now, which part before it is (`PartsMove.order`).
+    var order: [Int]
+}
+
 /// The marks an order of the parts moved: what undo needs to put them back exactly.
 struct MarksMoved: Codable, Equatable, Sendable {
     struct Mark: Codable, Equatable, Sendable {

@@ -915,4 +915,17 @@ import VoxCarrelFixtures
         #expect(!result.headline.contains("could not") && h.model.undoLabel == "Put the parts of Parts in order")
         #expect(try h.store().highlights(forBook: id).map(\.location) == [3])
     }
+
+    @Test func AM73i_marksThatUndoLeftAreToldOf() async throws {
+        let h = try await library([("Parts", [part("1.m4a", track: "2/2"), part("2.m4a", seconds: 2.5, track: "1/2")])])
+        let id = try #require(h.detail?.row.id)
+        try await press(h, "Put Parts in Order…")
+        await h.model.putPartsInOrder(order: .tracks)
+        let mark = Highlight(bookId: id, source: .player, sourceId: "m", text: "", location: 3, locationKind: .time)
+        try h.store().apply(highlights: [mark], removing: [])
+        try await h.model.worker?.withService { $0.readPartLength = { _ in nil } }
+        await h.model.undo()
+        #expect(h.model.alert == UserMessage.marksLeft("1.m4a") && h.model.undoLabel == nil)
+        #expect(try h.store().highlights(forBook: id).map(\.location) == [3])
+    }
 }
