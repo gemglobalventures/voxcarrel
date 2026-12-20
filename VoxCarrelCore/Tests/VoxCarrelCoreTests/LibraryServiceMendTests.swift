@@ -863,6 +863,61 @@ import VoxCarrelFixtures
         #expect(try sha(copy) == book)
     }
 
+    /// A file kept by its whole path may be in the mend's folder all the same.
+    @Test func AM66q_aBookRecordedByItsWholePathKeepsTheCopyToo() throws {
+        let f = try F()
+        let id = try heardBook(f)
+        let folder = try url(f, id).deletingLastPathComponent(), copy = copyURL(beside: try url(f, id))
+        let link = f.base.appendingPathComponent("Way In")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder.deletingLastPathComponent())
+        f.service.mendCheckpoint = { if $0 == .mended(1) { throw Stopped() } }
+        #expect(throws: Stopped.self) { try mend(f, [id], [.silence]) }
+        let place = link.appendingPathComponent(folder.lastPathComponent).appendingPathComponent("Other.m4b")
+        let row = BookFile(path: place.path, format: .m4b, role: .audio, position: 0)
+        _ = try f.store.insert([(VoxCarrelCore.Book(metadata: F.meta("Other", "Ann Author")), [row])])
+        try M.makeAAC(at: copy, seconds: 3)
+        let report = try reopened(f).reconcile()
+        #expect(report.recoveredMend && report.mendCopies.map(\.lastPathComponent) == [copy.lastPathComponent])
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    /// The rest of the library is not asked about: on a network drive each question is a wait.
+    @Test func AM66r_clearingACopyAsksNothingOfTheOtherFolders() throws {
+        func asked(inside: Int, outside: Int) throws -> [String] {
+            let f = try F()
+            let id = try heardBook(f)
+            let copy = copyURL(beside: try url(f, id))
+            f.service.mendCheckpoint = { if $0 == .mended(1) { throw Stopped() } }
+            #expect(throws: Stopped.self) { try mend(f, [id], [.silence]) }
+            try Data("half made".utf8).write(to: copy)
+            let paths = (0..<inside).map { "Bo Writer/Book \($0 / 2)/\($0 % 2).m4b" }
+                + (0..<outside).map { f.base.path + "/Elsewhere/Book \($0 / 2)/\($0 % 2).m4b" }
+            let books = paths.enumerated().map { number, path in
+                (VoxCarrelCore.Book(metadata: F.meta("Other \(number)", "Bo Writer")),
+                 [BookFile(path: path, format: .m4b, role: .audio, position: 0)])
+            }
+            if !books.isEmpty { _ = try f.store.insert(books) }
+            final class Asked { var paths: [String] = [] }
+            let asked = Asked(), next = try reopened(f)
+            next.willAskDisk = { asked.paths.append($0) }
+            #expect(try next.recoverInterruptedMend().copiesTrashed == 1)
+            return asked.paths
+        }
+        let alone = try asked(inside: 0, outside: 0), among = try asked(inside: 400, outside: 800)
+        #expect(!alone.isEmpty && among.count == alone.count)
+        #expect(!among.contains { $0.contains("Bo Writer") || $0.contains("Elsewhere") })
+    }
+
+    /// A place made from a path with a folder at it: one that asked the disk would say so.
+    @Test func AM66s_aRecordedPlaceIsMadeWithoutAskingTheDisk() throws {
+        let f = try F()
+        try FileManager.default.createDirectory(at: f.lib("Ann/Book"), withIntermediateDirectories: true)
+        for path in ["Ann/Book", f.lib("Ann/Book").path] {
+            #expect(!f.service.recordURL(path).hasDirectoryPath)
+            #expect(f.service.recordURL(path).path == f.lib("Ann/Book").path)
+        }
+    }
+
     /// While a file of the mend is out of reach its copies wait too, and then go.
     @Test func AM66p_copiesWaitUntilTheMendIsPutRight() throws {
         let f = try F()

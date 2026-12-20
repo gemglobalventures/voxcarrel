@@ -194,11 +194,11 @@ extension LibraryService {
     /// files in them now.
     func mendFolders(of files: [MendIntent.File]) -> [MendIntent.Folder] {
         Set(files.map { Self.folderPath($0.path) }).sorted().compactMap { path in
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: recordURL(path).path) else { return nil }
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: recordURL(path, isDirectory: true).path) else { return nil }
             return .init(
                 path: path, copies: names.filter(Self.isBookMendCopy),
                 audio: names.filter {
-                    !$0.hasPrefix(".") && FileFormat(url: URL(fileURLWithPath: $0))?.defaultRole == .audio
+                    !$0.hasPrefix(".") && FileFormat(url: URL(fileURLWithPath: $0, isDirectory: false))?.defaultRole == .audio
                 })
         }
     }
@@ -357,24 +357,29 @@ extension LibraryService {
         let root = Self.comparablePath(layout.root).precomposedStringWithCanonicalMapping
         for folder in intent.folders ?? [] {
             guard let here = files[folder.path] else { continue }
-            let url = recordURL(folder.path), before = Set(folder.copies)
+            let url = recordURL(folder.path, isDirectory: true), before = Set(folder.copies)
             let types = Set(here.map { type($0.path) })
             let copies = ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted().filter {
                 Self.isBookMendCopy($0) && !before.contains($0)
                     && types.contains(type($0))
             }
             guard !copies.isEmpty else { continue }
-            let known = catalogued ?? (try? cataloguedAudio(root: root))
+            let known = catalogued ?? (try? cataloguedAudio(in: files.keys, root: root))
             catalogued = .some(known)
             var kept = Set(here.filter { !wholePaths.contains($0.path) }.map { type($0.path) })
             if let audio = folder.audio, let known {
-                let others = audio.map(url.appendingPathComponent) + (known[Self.folderKey(folder.path, in: root)] ?? [])
-                kept.formUnion(others.filter { !Self.isFile(at: $0) }.map { type($0.lastPathComponent) })
+                let others = audio.map { url.appendingPathComponent($0, isDirectory: false) }
+                    + (known[Self.folderKey(folder.path, in: root)] ?? [])
+                let gone = others.filter { file in
+                    willAskDisk?(file.path)
+                    return !Self.isFile(at: file)
+                }
+                kept.formUnion(gone.map { type($0.lastPathComponent) })
             } else {
                 kept = types
             }
             for name in copies {
-                let copy = url.appendingPathComponent(name)
+                let copy = url.appendingPathComponent(name, isDirectory: false)
                 guard !kept.contains(type(name)), Self.isFile(at: copy) else {
                     recovery.copiesLeft.append(copy)
                     continue
@@ -398,23 +403,31 @@ extension LibraryService {
         return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
     }
 
-    /// The audio files the catalogue has, of every book, by the folder they are in.
-    private func cataloguedAudio(root: String) throws -> [String: [URL]] {
+    /// The audio files the catalogue has in these folders, of every book, by the folder they
+    /// are in. The disk is asked nothing of any other: a library can have thousands, and on a
+    /// network drive each question is a wait.
+    private func cataloguedAudio(in folders: some Sequence<String>, root: String) throws -> [String: [URL]] {
+        let wanted = Set(folders.map { Self.folderKey($0, in: root) })
+        let names = Set(wanted.map { ($0 as NSString).lastPathComponent })
         var found: [String: [URL]] = [:]
         var outside: [String: String] = [:]
         for path in try store.audioFilePaths() {
             let folder = Self.folderPath(path)
             var key = Self.folderKey(folder, in: root)
             if path.hasPrefix("/") {
-                // A file recorded by its whole path may be in the library all the same. One on
-                // a drive that does not answer is not.
+                // A file recorded by its whole path may be in the library all the same, by way
+                // of a link above its folder: only one whose folder has the name of one of
+                // these is asked about. One on a drive that does not answer is not.
+                let name = (folder as NSString).lastPathComponent.lowercased().precomposedStringWithCanonicalMapping
+                guard names.contains(name) else { continue }
                 if outside[folder] == nil {
-                    let place = URL(fileURLWithPath: folder)
+                    willAskDisk?(folder)
+                    let place = URL(fileURLWithPath: folder, isDirectory: true)
                     outside[folder] = DriveProbe.shared.answers(place) ? Self.comparablePath(place) : folder
                 }
                 key = (outside[folder] ?? folder).precomposedStringWithCanonicalMapping
             }
-            found[key, default: []].append(recordURL(path))
+            if wanted.contains(key) { found[key, default: []].append(recordURL(path)) }
         }
         return found
     }

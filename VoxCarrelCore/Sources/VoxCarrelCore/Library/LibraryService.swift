@@ -150,6 +150,10 @@ public final class LibraryService {
     /// Test seam: called at each stage of a mend, as `mergeCheckpoint` is of a merge.
     var mendCheckpoint: ((MendCheckpoint) throws -> Void)?
 
+    /// Test seam: told of each place a record or the catalogue names, right before the disk is
+    /// asked about it while an interrupted mend is put right.
+    var willAskDisk: ((String) -> Void)?
+
     /// How a file is kept whole before an edit (`saveOriginal`). A test seam.
     var keepWhole: ((URL, String) throws -> SavedOriginal)?
 
