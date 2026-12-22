@@ -48,6 +48,19 @@ extension LibraryStore {
         }
     }
 
+    /// The first smart shelf, by name, that leaves this genre out with an "is not" rule;
+    /// nil when none does. A rule that cannot be read here is passed over.
+    static func shelfLeavingOut(genre name: String, in db: Database) throws -> String? {
+        for row in try Row.fetchAll(db, sql: "SELECT name, rule FROM smartShelf ORDER BY position, id") {
+            guard let rule = rule(in: row["rule"]) else { continue }
+            let leavesOut = rule.conditions.contains { condition in
+                if case .not(.genre(let held)) = condition { GenreName.same(held, name) } else { false }
+            }
+            if leavesOut { return row["name"] }
+        }
+        return nil
+    }
+
     func shelfRules(following renames: [ShelfRename], someKeepTheOldName: Bool = false) throws -> [ShelfRuleChange] {
         try dbQueue.read { try Self.shelfRules(following: renames, someKeepTheOldName: someKeepTheOldName, in: $0) }
     }

@@ -482,6 +482,25 @@ import VoxCarrelFixtures
         #expect(try f.service.booksWithNoGenre() == [second])
     }
 
+    @Test func G26_aGenreAShelfLeavesOutIsNotDeleted() throws {
+        let f = try F()
+        try f.service.addGenre("Grown-up", group: .fiction)
+        try book(f, "One", ["Grown-up"])
+        try f.store.save(SmartShelf(name: "For Maya", matchesAll: true, conditions: [.not(.genre("grown-UP"))]))
+        let before = try whole(f)
+        expectRefused(.leftOutByShelf("For Maya")) { try f.service.deleteGenre("Grown-up") }
+        #expect(try whole(f) == before)
+    }
+
+    @Test func G26_aGenreAShelfAsksForIsStillDeleted() throws {
+        let f = try F()
+        try f.service.addGenre("Grown-up", group: .fiction)
+        let id = try book(f, "One", ["Grown-up"])
+        try f.store.save(SmartShelf(name: "Grown-ups", matchesAll: true, conditions: [.genre("Grown-up")]))
+        try f.service.deleteGenre("Grown-up")
+        #expect(try genres(f, id) == [])
+    }
+
     @Test func G26_aBuiltInGenreIsNotDeletedRenamedOrNot() throws {
         let f = try F()
         try book(f, "One", ["Fantasy"])

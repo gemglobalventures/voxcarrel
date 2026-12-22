@@ -78,6 +78,8 @@ public enum UserMessage {
         case .nameInUse(let name): "There is already a genre called \"\(name)\"."
         case .builtIn: "A built-in genre cannot be deleted. It can be renamed, or merged into another genre."
         case .unknownGenre: "That genre is no longer on the list."
+        case .leftOutByShelf(let shelf):
+            "The smart shelf \"\(shelf)\" leaves this genre out, so deleting it would let its books onto that shelf. Change the shelf first, or merge the genre into another: the shelf then leaves that one out."
         }
     }
 

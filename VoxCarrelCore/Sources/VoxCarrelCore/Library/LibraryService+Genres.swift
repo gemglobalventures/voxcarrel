@@ -13,6 +13,9 @@ extension LibraryService {
         case builtIn
         /// No genre that is shown in the list has the name.
         case unknownGenre
+        /// A smart shelf leaves the genre out (an "is not" rule): deleting it would let its
+        /// books onto that shelf. The shelf, as it is named.
+        case leftOutByShelf(String)
     }
 
     // MARK: Adding
@@ -149,13 +152,18 @@ extension LibraryService {
     /// it (`genreList()` says how many). A built-in genre that was merged into it comes
     /// back into sight, empty. No file is written. One undoable operation.
     /// - Throws: `GenreChangeError.unknownGenre`; `.builtIn` for a built-in genre,
-    ///   renamed or not.
+    ///   renamed or not; `.leftOutByShelf` when a smart shelf leaves it out.
     public func deleteGenre(_ name: String) throws {
         // Whatever way this ends, the details files follow the catalogue.
         defer { refreshDetailsFiles() }
         try changeGenreList(label: "Delete genre") { db, listing in
             let row = try Self.shown(name, in: listing)
             guard !row.isBuiltIn else { throw GenreChangeError.builtIn }
+            // A shelf that leaves it out would take its books in once no book has it:
+            // a list offered to someone would widen. Merging it keeps them out.
+            if let shelf = try LibraryStore.shelfLeavingOut(genre: row.name, in: db) {
+                throw GenreChangeError.leftOutByShelf(shelf)
+            }
             try db.execute(
                 sql: "UPDATE genre SET isHidden = 0, mergedInto = NULL WHERE mergedInto = ?", arguments: [row.id])
             try db.execute(sql: "DELETE FROM genre WHERE id = ?", arguments: [row.id])
