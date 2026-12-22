@@ -424,6 +424,18 @@ import VoxCarrelFixtures
         #expect(try f.store.readings(forBook: id).isEmpty)
     }
 
+    @Test func aReadingHadAlreadyAndTakenAwayLaterIsNotBroughtInAgain() throws {
+        let f = try F()
+        // Brought in from a reading history first: Readwise Books says the same.
+        let id = try add(f, "Walden", "Henry David Thoreau") { $0.setReadStatus(.finished, on: self.evening(12, 2)); $0.rating = 4 }
+        let books = [walden(finished: evening(12, 2), rating: 4)]
+        #expect(try bringIn(f, books).changesNothing)
+        let line = try #require(try f.store.readings(forBook: id).first?.id)
+        try f.store.removeReading(id: line)
+        #expect(try bringIn(f, books).changesNothing)
+        #expect(try f.store.readings(forBook: id).isEmpty)
+    }
+
     @Test func aDayPutRightHereIsNotASecondReading() throws {
         let f = try F()
         let id = try add(f, "Walden", "Henry David Thoreau")

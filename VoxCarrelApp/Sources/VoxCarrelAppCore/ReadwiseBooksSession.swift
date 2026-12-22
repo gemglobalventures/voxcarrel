@@ -56,8 +56,14 @@ public final class ReadwiseBooksSession {
                     try await ReadwiseBooksReader.read(key: key, transport: transport, wait: wait)
                 }) else { return }
                 guard let self, self.isOpen, !Task.isCancelled else { return }
-                let report = try await worker.bringInReadwiseBooks(read, answers: self.answers, apply: false)
+                var report = try await worker.bringInReadwiseBooks(read, answers: self.answers, apply: false)
                 guard self.isOpen, !Task.isCancelled else { return }
+                // With nothing to bring in there is nothing to confirm: what was matched is
+                // kept now, so that a reading taken away here later stays away.
+                if report.changesNothing {
+                    report = try await worker.bringInReadwiseBooks(read, answers: self.answers, apply: true)
+                    guard self.isOpen, !Task.isCancelled else { return }
+                }
                 self.read = read
                 self.stage = .review(report)
             } catch {

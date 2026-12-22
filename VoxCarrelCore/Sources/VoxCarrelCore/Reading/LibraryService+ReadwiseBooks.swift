@@ -227,7 +227,7 @@ extension LibraryService {
             report.matched.append(.init(
                 title: plan.line.title, authors: plan.line.authors, note: plan.note, sources: sourcesOfPlan[at] ?? []))
         }
-        guard apply, !report.changesNothing else { return report }
+        guard apply else { return report }
 
         // Which book each was brought in as is remembered, so that a new title or a merge
         // here does not make it another book the next time; also of a book that had it all.
@@ -242,6 +242,14 @@ extension LibraryService {
         }
         for index in writes.answers.indices where writes.answers[index].bookId != nil {
             writes.answers[index].taken = takenNow[writes.answers[index].readwiseId]
+        }
+        // Nothing to bring in, as when a reading history already had it all: what was
+        // matched is still kept, so that a reading taken away or a day put right here
+        // later is not brought in again. Nothing changes that Undo would take back.
+        if report.changesNothing {
+            let fresh = writes.answers.filter { answer in !stored.contains(answer) }
+            if !fresh.isEmpty { try store.keepReadwiseAnswers(fresh) }
+            return report
         }
         let answered = Set(writes.answers.map(\.readwiseId))
         writes.answersBefore = stored.filter { answered.contains($0.readwiseId) }

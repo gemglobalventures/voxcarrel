@@ -70,6 +70,28 @@ import VoxCarrelFixtures
         #expect(try h.store().readingSessions().isEmpty && h.store().allReadings().isEmpty)
     }
 
+    @Test func aReadingHadAlreadyIsKnownSoOneTakenAwayLaterStaysAway() async throws {
+        let (h, ids) = try await connected()
+        books(h, sessions: 0)
+        // A reading history brought in first says what Readwise Books says.
+        let finished = try #require(ISO8601DateFormatter().date(from: "\(year)-01-05T12:30:00Z"))
+        let store = try h.store()
+        var book = try #require(try store.book(id: ids[0]))
+        book.setReadStatus(.finished, on: finished)
+        book.rating = 4
+        try store.update(book)
+        await h.model.reloadAll()
+        let first = try await open(h)
+        #expect(report(first)?.changesNothing == true)
+        first.cancel()
+        let line = try #require(try store.readings(forBook: ids[0]).first?.id)
+        try store.removeReading(id: line)
+        let again = try await open(h)
+        #expect(report(again)?.changesNothing == true)
+        #expect(try store.readings(forBook: ids[0]).isEmpty)
+        again.cancel()
+    }
+
     @Test func closingWhileItReadsChangesNothing() async throws {
         let (h, _) = try await connected()
         let gate = Gate()

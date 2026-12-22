@@ -195,6 +195,11 @@ extension LibraryStore {
         }
     }
 
+    /// Keeps answers outside any operation: each under the batch it had, a new one under none.
+    func keepReadwiseAnswers(_ answers: [ReadwiseAnswer]) throws {
+        try dbQueue.write { try Self.write(ReadwiseWrites(answers: answers), batchId: nil, in: $0) }
+    }
+
     /// Takes back what an operation wrote, inside an undo.
     static func removeReadwise(ofBatch batchId: Int64, in db: Database) throws {
         try db.execute(sql: "DELETE FROM readingSession WHERE batchId = ?", arguments: [batchId])
