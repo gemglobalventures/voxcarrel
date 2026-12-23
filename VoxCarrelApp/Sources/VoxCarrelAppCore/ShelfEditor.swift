@@ -28,13 +28,15 @@ public struct ShelfField: Hashable, Sendable {
 public enum ShelfConditionKind: Hashable, Identifiable, Sendable {
     case format, status, genre, genreGroup, author, narrator, series, tag, rating, length, pages, year, added, onAudible
     case inASeries
+    /// Whether the book has a description.
+    case description
     /// One of the owner's own fields.
     case custom(ShelfField)
 
     /// The kinds every library has, in the menu's order.
     public static let allCases: [ShelfConditionKind] = [
         .format, .status, .genre, .genreGroup, .author, .narrator, .series, .tag, .rating, .length, .pages, .year, .added,
-        .onAudible, .inASeries,
+        .onAudible, .inASeries, .description,
     ]
 
     public var id: String {
@@ -68,6 +70,7 @@ public enum ShelfConditionKind: Hashable, Identifiable, Sendable {
         case .added: "Added"
         case .onAudible: "On Audible"
         case .inASeries: "In a series"
+        case .description: "Description"
         case .custom(let field): field.name
         }
     }
@@ -76,6 +79,14 @@ public enum ShelfConditionKind: Hashable, Identifiable, Sendable {
     var isName: Bool {
         switch self {
         case .genre, .author, .narrator, .series, .tag: true
+        default: false
+        }
+    }
+
+    /// Whether a condition of this kind can be turned round: "genre is not Horror".
+    var canNegate: Bool {
+        switch self {
+        case .format, .status, .genre, .genreGroup, .author, .narrator, .series, .tag: true
         default: false
         }
     }
@@ -108,6 +119,8 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
     public internal(set) var number: Double
     /// The library's own names for the kind, to pick from; empty for other kinds.
     public internal(set) var suggestions: [String]
+    /// True when the condition is turned round: "is not". Only for a kind that can be.
+    public internal(set) var isNegated = false
 
     private enum Choice {
         static let atLeast = "atLeast"
@@ -121,6 +134,9 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         static let yes = "yes"
         static let no = "no"
         static let contains = "contains"
+        static let notContains = "notContains"
+        static let isWord = "is"
+        static let isNotWord = "isNot"
         static let has = "has"
         static let none = "none"
         static let atMost = "atMost"
@@ -128,9 +144,11 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         static let isOne = "is:"
     }
 
-    /// For a condition on a field the library no longer has: the condition as it was
-    /// stored, which the row gives back unchanged.
-    private var kept: ShelfCondition?
+    /// For a condition on a field the library no longer has, or one turned round that
+    /// the row cannot show as it is ("rating is not 3 stars or more", one turned round
+    /// twice): the condition as it was stored, which the row gives back unchanged until
+    /// the row is changed.
+    var kept: ShelfCondition?
 
     /// A new condition of this kind, with the value the kind begins with.
     init(id: Int, kind: ShelfConditionKind, suggestions: [String]) {
@@ -150,7 +168,7 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .pages: (choice, number) = (Choice.fewer, 300)
         case .year: (choice, number) = (Choice.from, 2000)
         case .added: number = 30
-        case .onAudible, .inASeries: choice = Choice.yes
+        case .onAudible, .inASeries, .description: choice = Choice.yes
         case .custom(let field):
             switch field.kind {
             case .text, .longText, .names, .series: choice = Choice.contains
@@ -193,6 +211,16 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .addedWithin(let days): self = row(.added, number: Double(days))
         case .onAudible(let wanted): self = row(.onAudible, choice: wanted ? Choice.yes : Choice.no)
         case .inASeries(let wanted): self = row(.inASeries, choice: wanted ? Choice.yes : Choice.no)
+        case .hasDescription(let wanted): self = row(.description, choice: wanted ? Choice.yes : Choice.no)
+        case .not(let inner):
+            self = ShelfConditionRow(id: id, condition: inner, fields: fields, suggestions: suggestions)
+            if case .custom(_, .contains) = inner, kept == nil, choice == Choice.contains {
+                choice = Choice.notContains
+            } else if kind.canNegate, !isNegated, kept == nil {
+                isNegated = true
+            } else {
+                kept = condition
+            }
         case .custom(let fieldId, let test):
             guard let field = fields.first(where: { $0.id == fieldId }) else {
                 self = row(.custom(ShelfField(gone: fieldId)))
@@ -238,6 +266,8 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
             [ShelfChoice(id: Choice.yes, title: "On Audible"), ShelfChoice(id: Choice.no, title: "Not on Audible")]
         case .inASeries:
             [ShelfChoice(id: Choice.yes, title: "In a series"), ShelfChoice(id: Choice.no, title: "Not in a series")]
+        case .description:
+            [ShelfChoice(id: Choice.yes, title: "Has a description"), ShelfChoice(id: Choice.no, title: "Has no description")]
         case .genre, .author, .narrator, .series, .tag, .added: []
         case .custom(let field): fieldChoices(field)
         }
@@ -248,7 +278,8 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         switch field.kind {
         case .text, .longText, .names, .series:
             return [
-                ShelfChoice(id: Choice.contains, title: "Contains"), ShelfChoice(id: Choice.has, title: "Has a value"),
+                ShelfChoice(id: Choice.contains, title: "Contains"), ShelfChoice(id: Choice.notContains, title: "Does not contain"),
+                ShelfChoice(id: Choice.has, title: "Has a value"),
                 ShelfChoice(id: Choice.none, title: "Has no value"),
             ]
         case .choice:
@@ -275,7 +306,7 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
     /// Whether the value is a name or some words to type, or a day.
     public var showsText: Bool {
         guard let field = kind.field else { return kind.isName }
-        return field.kind == .date || choice == Choice.contains
+        return field.kind == .date || choice == Choice.contains || choice == Choice.notContains
     }
 
     /// What the name box says while it is empty.
@@ -342,11 +373,29 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         return min(max(whole, numberRange.lowerBound), numberRange.upperBound)
     }
 
+    /// Whether the row offers "is" and "is not".
+    public var canNegate: Bool { kind.canNegate }
+
+    /// The two ways a condition that can be turned round reads: "is" and "is not".
+    public var negationChoices: [ShelfChoice] {
+        [ShelfChoice(id: Choice.isWord, title: "is"), ShelfChoice(id: Choice.isNotWord, title: "is not")]
+    }
+
+    /// The id of the one of `negationChoices` that is chosen.
+    public var negationChoice: String { isNegated ? Choice.isNotWord : Choice.isWord }
+
     // MARK: What it asks of a book
 
     /// The condition the row stands for; nil while it is not complete: a name kind
     /// with no name.
     public var condition: ShelfCondition? {
+        if let kept { return kept }
+        guard let plain = plainCondition else { return nil }
+        return isNegated && canNegate ? .not(plain) : plain
+    }
+
+    /// The condition before it is turned round.
+    private var plainCondition: ShelfCondition? {
         let name = text.trimmedOrNil
         let whole = Int(allowed(number))
         switch kind {
@@ -366,8 +415,12 @@ public struct ShelfConditionRow: Identifiable, Equatable, Sendable {
         case .added: return .addedWithin(days: whole)
         case .onAudible: return .onAudible(choice != Choice.no)
         case .inASeries: return .inASeries(choice != Choice.no)
+        case .description: return .hasDescription(choice != Choice.no)
         case .custom(let field):
             if field.isGone { return kept }
+            if choice == Choice.notContains {
+                return text.trimmedOrNil.map { .not(.custom(field: field.id, test: .contains($0))) }
+            }
             return fieldTest(field).map { .custom(field: field.id, test: $0) }
         }
     }
@@ -487,9 +540,19 @@ public final class ShelfEditor {
         change(id) { $0.number = $0.allowed(number) }
     }
 
+    /// Turns the condition round ("is not"), or back. A kind that cannot be turned round
+    /// is left as it is.
+    public func setNegated(_ negated: Bool, for id: Int) {
+        change(id) { row in
+            if row.canNegate { row.isNegated = negated }
+        }
+    }
+
     private func change(_ id: Int, _ body: (inout ShelfConditionRow) -> Void) {
         guard let index = conditions.firstIndex(where: { $0.id == id }) else { return }
         let before = conditions[index]
+        // A changed row says what it now shows, not what was stored (a gone field's is kept).
+        if !(conditions[index].kind.field?.isGone ?? false) { conditions[index].kept = nil }
         body(&conditions[index])
         if conditions[index].condition != before.condition { recount() }
     }

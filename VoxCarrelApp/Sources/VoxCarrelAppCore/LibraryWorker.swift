@@ -26,10 +26,25 @@ public actor LibraryWorker {
     /// stands for a book the library does not have has such an id, and nothing should
     /// ever ask the library about it; whatever does is passed over and noted here.
     public nonisolated let strayIds = OSAllocatedUnfairLock<[Int64]>(initialState: [])
-    /// The library's size on disk as last worked out, and for which files (`diskBytes(of:)`).
-    private var keptDiskBytes: (signature: Int, bytes: Int64)?
-    /// Each file's size on disk as last asked, by the file and where it was then.
-    private var keptFileSizes: [Int64: (path: String, size: Int64)] = [:]
+    /// Asks the disk about one file: its size in bytes, or nil when it cannot be reached.
+    /// On a network drive each such question takes about ten milliseconds.
+    public nonisolated let askFile: @Sendable (URL) -> Int64?
+
+    /// `askFile` as the app does it. A drive that does not answer is not asked: it is away.
+    public static let sizeOnDisk: @Sendable (URL) -> Int64? = { url in
+        guard DriveProbe.shared.answers(url) else { return nil }
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        return Int64(info.st_size)
+    }
+
+    /// The size on disk as last asked, by where the file is: an edit files a book's rows
+    /// anew, and what is known of its files is not lost meanwhile.
+    private var keptSizes: [String: Int64] = [:]
+    /// The files whose size was asked, and where each was then. Any other is asked about.
+    private var askedFiles: [Int64: String] = [:]
+    /// Where the files are that could not be reached when last asked about.
+    private var awayPaths: Set<String> = []
 
     /// Opens (creating if new) the library at `libraryRoot`.
     ///
@@ -38,10 +53,13 @@ public actor LibraryWorker {
     ///     system's Trash. Tests give a folder of their own.
     ///   - lookup: What books are looked up with; nil for Open Library and the Audible
     ///     store of the Mac's region, over the network. Tests give fakes.
+    ///   - askFile: How the disk is asked about one file. Tests give a slow drive.
     public init(
-        libraryRoot: URL, trashItem: (@Sendable (URL) throws -> Void)? = nil, lookup: LookupService? = nil
+        libraryRoot: URL, trashItem: (@Sendable (URL) throws -> Void)? = nil, lookup: LookupService? = nil,
+        askFile: @escaping @Sendable (URL) -> Int64? = LibraryWorker.sizeOnDisk
     ) throws {
         self.libraryRoot = libraryRoot
+        self.askFile = askFile
         // Wherever its catalogue is: inside the folder, or on this Mac apart from the books.
         let store = try LibraryStore.opening(libraryRoot)
         self.service = trashItem.map { LibraryService(store: store, trashItem: $0) } ?? LibraryService(store: store)
@@ -180,11 +198,13 @@ public actor LibraryWorker {
 
     /// Everything the Statistics page works its figures out of, read in one go. Readings
     /// and books are those of the books that are not hidden. The figures themselves leave out what they do not count.
+    /// The sizes are those known so far: the disk is asked behind the list, never here.
     public func statisticsRead() throws -> StatisticsRead {
         try BookScope.readingOnce {
             try BookScope.visible {
                 var read = StatisticsRead()
                 read.readings = try store.allReadings()
+                read.sessions = try store.readingSessions()
                 for book in try store.books() { if let id = book.id { read.books[id] = book } }
                 // As the sidebar counts its lists of audiobooks, ebooks and comics.
                 read.audioBookIds = try store.bookIds(having: .audio)
@@ -193,7 +213,7 @@ public actor LibraryWorker {
                 for file in try store.allFiles() {
                     guard let id = file.bookId else { continue }
                     if file.role != .extra { read.formats[id, default: []].insert(file.format.rawValue) }
-                    read.bytes[id, default: 0] += size(of: file)
+                    read.bytes[id, default: 0] += keptSizes[file.path] ?? 0
                 }
                 read.patrons = try store.patrons()
                 try addBadgeSettings(to: &read)
@@ -484,38 +504,88 @@ public actor LibraryWorker {
         data.fields = try store.customFields()
         data.comicCount = try store.bookIds(having: .ebook).intersection(try store.comicBookIds()).count
         data.highlightedCount = try store.highlightCounts().count
-        // Asked of the file system, one file at a time; no file is opened.
-        data.diskBytes = diskBytes(of: try store.allFiles())
+        data.diskBytes = knownBytes(of: try store.allFiles())
         return data
     }
 
-    /// The size on disk of these files together. Asking the file system about every
-    /// file takes a while in a large library, so the answer is kept for as long as the
-    /// library has the same files at the same places, and asked again when it has not.
-    /// A file that only changed inside (its tags rewritten) keeps the size it had until then.
-    private func diskBytes(of files: [BookFile]) -> Int64 {
-        var hasher = Hasher()
-        for file in files {
-            hasher.combine(file.id)
-            hasher.combine(file.path)
-        }
-        let signature = hasher.finalize()
-        if let kept = keptDiskBytes, kept.signature == signature { return kept.bytes }
-        // The files have changed: each is asked again, as the total always was.
-        keptFileSizes = [:]
-        let bytes = files.reduce(Int64(0)) { total, file in total + size(of: file) }
-        keptDiskBytes = (signature, bytes)
-        return bytes
+    /// The size on disk of these files together, of those whose size is known. Nothing
+    /// is asked of the disk here: `filesToLookAt` says what is still to be asked.
+    private func knownBytes(of files: [BookFile]) -> Int64 {
+        files.reduce(0) { $0 + (keptSizes[$1.path] ?? 0) }
     }
 
-    /// One file's size on disk, asked once and kept for as long as the file is at the
-    /// same place. A file that only changed inside keeps the size it had, as the total does.
-    private func size(of file: BookFile) -> Int64 {
-        if let id = file.id, let kept = keptFileSizes[id], kept.path == file.path { return kept.size }
-        // A file not there to ask (a drive away) counts as nothing now, and is asked again.
-        guard let found = (try? store.url(for: file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return 0 }
-        if let id = file.id { keptFileSizes[id] = (file.path, Int64(found)) }
-        return Int64(found)
+    private func wasAsked(_ file: BookFile) -> Bool {
+        file.id.flatMap { askedFiles[$0] } == file.path
+    }
+
+    private func keep(size: Int64, ofFile id: Int64, at path: String) {
+        askedFiles[id] = path
+        keptSizes[path] = size
+        awayPaths.remove(path)
+    }
+
+    // MARK: Looking at the files behind the list
+
+    /// A file the disk is to be asked about.
+    public struct FileToLookAt: Sendable {
+        var id: Int64
+        var path: String
+        var url: URL
+    }
+
+    /// What the disk said of one: nil when it cannot be reached.
+    public struct FileLook: Sendable {
+        var id: Int64
+        var path: String
+        var size: Int64?
+    }
+
+    /// What is known of the library's files on disk.
+    public struct FilesOnDisk: Equatable, Sendable {
+        /// The size together of the files of the books that are not hidden.
+        public var bytes: Int64 = 0
+        /// The books with a file outside the library that cannot be reached.
+        public var outOfReach: Set<Int64> = []
+    }
+
+    /// The files whose size is not known and, with `outsideAgain`, all those outside the
+    /// library's folder, as their drives come and go. They are asked about elsewhere
+    /// (`AppModel.lookAtFilesBehind`): over a network drive that takes seconds, and the
+    /// library must not wait behind it.
+    func filesToLookAt(outsideAgain: Bool) throws -> [FileToLookAt] {
+        let files = try store.allFiles()
+        let ids = Set(files.compactMap(\.id)), paths = Set(files.map(\.path))
+        askedFiles = askedFiles.filter { ids.contains($0.key) }
+        keptSizes = keptSizes.filter { paths.contains($0.key) }
+        awayPaths.formIntersection(paths)
+        return files.compactMap { file in
+            guard let id = file.id, !wasAsked(file) || (outsideAgain && (file.path.hasPrefix("/") || awayPaths.contains(file.path)))
+            else { return nil }
+            return FileToLookAt(id: id, path: file.path, url: store.url(for: file))
+        }
+    }
+
+    /// Keeps what the disk said, and gives what is known now. A file that went away
+    /// keeps the size it had.
+    func note(_ looks: [FileLook]) throws -> FilesOnDisk {
+        for look in looks {
+            if let size = look.size {
+                keep(size: size, ofFile: look.id, at: look.path)
+            } else {
+                // Asked all the same: it is not asked about again after every change.
+                askedFiles[look.id] = look.path
+                awayPaths.insert(look.path)
+            }
+        }
+        let bytes = try BookScope.visible { knownBytes(of: try store.allFiles()) }
+        // Read again only when a file outside the library is away: no other marks a book.
+        let away = awayPaths.contains { $0.hasPrefix("/") }
+            ? try store.allFiles().filter { $0.path.hasPrefix("/") && isKnownAway($0) } : []
+        return FilesOnDisk(bytes: bytes, outOfReach: Set(away.compactMap(\.bookId)))
+    }
+
+    private func isKnownAway(_ file: BookFile) -> Bool {
+        awayPaths.contains(file.path)
     }
 
     // MARK: Genres
@@ -739,12 +809,13 @@ public actor LibraryWorker {
         let collectionIds = try store.collectionIds(ofBook: bookId)
         let highlights = try store.highlights(forBook: bookId)
         var detail = BookDetail(
-            row: row(for: book, id: bookId, files: files, highlights: highlights.count), files: fileRows,
+            row: row(for: book, id: bookId, files: files, highlights: highlights.count, asksDisk: true), files: fileRows,
             chapterCount: chapters.count, collectionIds: collectionIds)
         detail.highlights = highlights
         detail.othersMarkCounts = Dictionary(
             grouping: try service.marksOfOthers(ofBook: bookId), by: \.patronId).mapValues(\.count)
         detail.readings = try store.readings(forBook: bookId)
+        detail.sessions = try store.readingSessions(forBook: bookId)
         detail.chapters = ChapterLine.lines(chapters)
         detail.missingForFiling = try service.tokensMissingForFiling(book, files: files)
         // FL14
@@ -953,7 +1024,7 @@ public actor LibraryWorker {
 
     private func row(
         for book: Book, id: Int64, files: [BookFile], highlights: Int,
-        covers: [Int64: (url: URL, modified: Date)]? = nil
+        covers: [Int64: (url: URL, modified: Date)]? = nil, asksDisk: Bool = false
     ) -> BookRow {
         var formats: [FileFormat] = []
         for file in files where file.role != .extra && !formats.contains(file.format) {
@@ -982,13 +1053,10 @@ public actor LibraryWorker {
             repairableLengthFiles: files.filter { $0.lengthProblem?.repairable == true }.count,
             unmeasuredLengthFiles: files.filter { $0.lengthUnmeasured != nil }.count)
         row.highlightCount = highlights
-        // Only for a book kept outside: its files are looked for where they were left.
+        // Only for a book kept outside: whether its files are where they were left. A list
+        // goes by what is known; the disk is asked only for a book looked at by itself.
         if book.keptOutside {
-            // A drive that does not answer is not asked about each file: it is away.
-            row.isOutOfReach = files.contains {
-                let url = store.url(for: $0)
-                return !DriveProbe.shared.answers(url) || !FileManager.default.fileExists(atPath: url.path)
-            }
+            row.isOutOfReach = files.contains { asksDisk ? askFile(store.url(for: $0)) == nil : isKnownAway($0) }
         }
         return row
     }
@@ -1445,6 +1513,13 @@ public actor LibraryWorker {
         try service.bringInReadingHistory(items, from: source, unreadable: unreadable, apply: apply, for: patronId)
     }
 
+    /// Brings in what was read in Readwise Books, or says what doing so would do.
+    public func bringInReadwiseBooks(
+        _ read: ReadwiseBooksRead, answers: [String: Int64?], apply: Bool
+    ) throws -> ReadwiseBooksReport {
+        try service.bringInReadwiseBooks(read, answers: answers, apply: apply)
+    }
+
     /// Says that a book is no longer held in a place. False when that would leave a
     /// book with no files held nowhere: it is then left as it is.
     public func release(copyWithIdentity identity: String, ofBook bookId: Int64) throws -> Bool {
@@ -1488,7 +1563,9 @@ public actor LibraryWorker {
 
     /// Mends what can be mended safely in one EPUB; the file as it was goes to the Trash.
     public func repairEbook(fileId: Int64) throws -> EbookRepairReport {
-        try service.repairEbook(fileId: fileId)
+        // The file is written anew where it is: its size is asked again.
+        askedFiles[fileId] = nil
+        return try service.repairEbook(fileId: fileId)
     }
 
     /// Check Files: every audio file and EPUB opened and read, and what is wrong with

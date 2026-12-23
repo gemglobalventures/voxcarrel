@@ -594,20 +594,18 @@ private func readHead(_ connection: RawConnection) async -> String {
     @Test func ph9a_theTransferIsCompleteWithoutTheCallerClosing() async throws {
         let link = try Link(bytes: LinkProbe.contents(300_000))
         let connection = try #require(RawConnection(port: link.port))
-        await connection.send(link.request(headers: ["Connection: keep-alive"]))
-
-        // The caller has read nothing yet and closes nothing: every byte has been taken
-        // by the connection, and that is the transfer.
+        // The caller has read nothing until the link has ended, and closes nothing: every byte
+        // has been taken by the connection, and that is the transfer.
+        async let reading = connection.exchangeReadingOnceNothingListens(link.request(headers: ["Connection: keep-alive"]))
+        let answer = await reading
         #expect(await link.events.wait(for: .finished))
         #expect(RawConnection(port: link.port) == nil)
         #expect(link.server?.isServing == false)
         // The server closed its side itself, and what it sent is all there to be read.
-        let head = await readHead(connection)
-        #expect(head.hasPrefix("HTTP/1.1 200 OK\r\n"))
-        #expect(head.contains("\r\nConnection: close\r\n"))
-        let body = await connection.readToEnd()
-        #expect(body.closedCleanly)
-        #expect(Bytes(body.bytes) == Bytes(link.bytes))
+        #expect(answer.statusLine == "HTTP/1.1 200 OK")
+        #expect(answer.headers["connection"] == "close")
+        #expect(answer.closedCleanly)
+        #expect(Bytes(answer.body) == Bytes(link.bytes))
         connection.close()
         await link.end()
     }

@@ -124,6 +124,18 @@ private struct ShelfConditionRowView: View {
             .frame(width: 130)
             .accessibilityIdentifier("\(prefix).kind")
 
+            // "Genre  is not  Horror": the turn sits between the kind and the value.
+            if row.canNegate {
+                Picker("Is or is not", selection: negation) {
+                    ForEach(row.negationChoices) { choice in
+                        Text(choice.title).tag(choice.id)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier("\(prefix).negation")
+            }
+
             if !row.choices.isEmpty {
                 Picker("Value", selection: choice) {
                     ForEach(row.choices) { choice in
@@ -204,6 +216,12 @@ private struct ShelfConditionRowView: View {
     private var choice: Binding<String> {
         let (editor, row) = (editor, row)
         return Binding(get: { row.choice }, set: { editor.setChoice($0, for: row.id) })
+    }
+
+    private var negation: Binding<String> {
+        let (editor, row) = (editor, row)
+        let notId = row.negationChoices[1].id
+        return Binding(get: { row.negationChoice }, set: { editor.setNegated($0 == notId, for: row.id) })
     }
 
     private var text: Binding<String> {

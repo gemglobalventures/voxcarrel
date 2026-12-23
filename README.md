@@ -123,11 +123,12 @@ brew install --cask gemglobalventures/tap/voxcarrel
 
 ### Reading History, Statistics & People
 - **Reading history:** **File ▸ Import From ▸ Reading History…** takes your Goodreads or StoryGraph export and adds the dates you read your books, your ratings and page counts, and puts the books you want to read that you own in Up Next. You see every change first, ratings and dates you already have are never replaced, and **Edit ▸ Undo** takes it all back. Books you don't have are listed, not added.
+- **Readwise Books:** sign in to Readwise under **Settings ▸ Accounts**, then **File ▸ Import From ▸ Readwise Books…** brings back the dates you finished, your ratings, your shelves and your reading sessions. You see every change first, and **Edit ▸ Undo** takes it all back. The time you spent is then shown on each book and, month by month, in Statistics. Nothing is sent to Readwise Books.
 - **Every reading kept:** Each book has a Read list in the inspector, so a book read twice counts twice. Dates can be changed or marked unknown.
 - **Did not finish:** A fourth status beside Unread, In Progress and Finished. A book you gave up on leaves Up Next, and nothing after it in its series is suggested.
 - **Statistics:** A year or all time at a glance: books read and listened to, the longest and shortest, five-star books, books by month, by genre, author, narrator and form, and your library as it stands. Every figure opens the books behind it. Worked out on your Mac, and can be turned off in Settings.
 - **Library card:** **File ▸ Make a Library Card…** draws a 1600 × 900 PNG of your year or your library, with a few figures and five covers, to copy, save or share.
-- **Quill, badges & a goal:** Quill, the raven from Gleeman, tells you an odd fact about your year. Nine badges to earn, and a goal of books a year with a ring that counts toward it.
+- **Quill, badges & a goal:** Quill, the raven from Gleeman, tells you an odd fact about your year. Eleven badges to earn, and a goal of books a year with a ring that counts toward it.
 - **People:** **Settings ▸ People** adds everyone who reads or listens from the library. Each reading belongs to someone, a history can be imported for someone else without touching your own books, and Statistics, the card, badges and goal can be shown for each person or for everyone. Nothing about a person leaves your Mac.
 
 ### Highlights, Sync & Devices
@@ -181,7 +182,7 @@ Have a real-world library edge case or feature idea? [Open an issue](https://git
 | **Demo Library** | On demand | None | Downloads one ~8 MB archive from GitHub Releases; verified against expected hash. |
 | **Send to Phone (QR)** | On demand | Single chosen book over LAN | Unencrypted HTTP on your local network only; expires after 10 min or 1 download. |
 | **Audible & Kindle Link** | Opt-in | Browser sign-in on Amazon; reads library lists & covers | Registers an Audible device (removable via Unlink or Amazon Content & Devices). Kindle uses a temporary web-reader session (not stored) and is unofficial. Read-only. |
-| **Readwise** | Opt-in | Your access token (stored locally) | Read-only highlight import. |
+| **Readwise** | Opt-in | Signing in on Readwise's page, or your access token (both kept on this Mac) | Read-only: your highlights, and your reading in Readwise Books. |
 | **Hardcover** | Opt-in | Browser OAuth; ISBN/Audible ID or title/author; a series name for Check Series | Writes status, rating, dates, and progress only for chosen books after you click Apply. Check Series sends the series' name and nothing else of your library. Self-built apps require your own Hardcover client ID in Settings. |
 | **Audiobookshelf import** | On demand | Your sign-in, to the server address you type | Read-only: nothing on the server is changed. The password is used once and not kept; no token or key is stored. A server reached by plain `http` on your own network gets the sign-in unencrypted. |
 | **Reading history, Statistics & People** | Never contacted | None | The export is a file you save yourself and is only read; figures and the library card are worked out on your Mac. |

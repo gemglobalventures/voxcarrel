@@ -153,7 +153,7 @@ public struct MovingHardcoverKeyStore: HardcoverKeyStore {
     }
 }
 
-/// Waiting on this Mac for the owner to come back from Hardcover's page.
+/// Waiting on this Mac for the owner to come back from the page they sign in on, Hardcover's or Readwise's.
 public protocol HardcoverReturning: Sendable {
     /// Begins listening, on this Mac alone, and says on which port.
     func start() async throws -> Int
@@ -163,7 +163,7 @@ public protocol HardcoverReturning: Sendable {
 }
 
 /// The listener that really listens: on the loopback address, on a port the system
-/// chooses, for one request to the path Hardcover sends the owner back to. The browser
+/// chooses, for one request to the path the service sends the owner back to. The browser
 /// is shown a line saying the tab can be closed; nothing else is ever served.
 public final class LoopbackReturn: HardcoverReturning, @unchecked Sendable {
     private let lock = NSLock()
@@ -174,7 +174,11 @@ public final class LoopbackReturn: HardcoverReturning, @unchecked Sendable {
     private var waiting: CheckedContinuation<URL?, Never>?
     private let queue = DispatchQueue(label: "app.voxcarrel.hardcover.return")
 
-    public init() {}
+    private let path: String
+
+    public init(path: String = HardcoverLink.returnPath) {
+        self.path = path
+    }
 
     public func start() async throws -> Int {
         let parameters = NWParameters.tcp
@@ -221,7 +225,7 @@ public final class LoopbackReturn: HardcoverReturning, @unchecked Sendable {
             let target = parts.count >= 2 && parts[0] == "GET" ? String(parts[1]) : ""
             let port = self.lock.withLock { self.port }
             let url = URL(string: "http://127.0.0.1:\(port)\(target)")
-            let isReturn = url?.path == HardcoverLink.returnPath
+            let isReturn = url?.path == self.path
             let page = isReturn
                 ? "<!doctype html><meta charset=\"utf-8\"><title>VoxCarrel</title><body style=\"font: 16px -apple-system, sans-serif; margin: 3em\">You can close this tab and go back to VoxCarrel.</body>"
                 : ""

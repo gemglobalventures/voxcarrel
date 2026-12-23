@@ -346,6 +346,24 @@ final class LibraryMatchIndex {
         return (byCore[title.core] ?? []).filter { $0.author == author }.map(\.book)
     }
 
+    /// Every book a set of details could be, the surest kind of match alone: the one its
+    /// edition names, else all of its title and author, else all that differ by a subtitle.
+    func candidates(for metadata: BookMetadata) -> [Book] {
+        guard let match = match(for: metadata) else { return [] }
+        let fitting: [Book]
+        switch match.strength {
+        case .audibleID, .isbn: return [match.book]
+        case .sure: fitting = sameAuthorAndTitle(as: metadata)
+        case .possible:
+            let title = TitleMatch.parts(metadata.title), author = KnownNames.authorKey(metadata.authors.first ?? "")
+            let close = (byCore[title.core] ?? []) + (title.head.map { byCore[$0] ?? [] } ?? []) + (byHead[title.core] ?? [])
+            fitting = close.filter { author.isEmpty || $0.author == author }.map(\.book)
+        }
+        var seen: Set<Int64> = []
+        return fitting.filter { $0.id.map { seen.insert($0).inserted } ?? false }
+            .sorted { ($0.dateAdded, $0.id ?? .max) < ($1.dateAdded, $1.id ?? .max) }
+    }
+
     /// As `LibraryService.existingMatches(for:)` describes.
     func match(for metadata: BookMetadata) -> ExistingMatch? {
         let asin = Self.key(metadata.asin)

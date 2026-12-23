@@ -102,48 +102,14 @@ struct ReadingHistorySheet: View {
 
     private func lists(_ report: ReadingHistoryReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            group(matchedTitle, report.matched, id: "matched")
+            HistoryGroup(title: matchedTitle, lines: report.matched, id: "readingHistory.matched")
             Text("\(ReadingHistoryText.nothingNewTitle): \(report.nothingNew)")
                 .padding(.leading, 18)
                 .accessibilityIdentifier("readingHistory.nothingNew")
-            group(
-                ReadingHistoryText.notInLibraryTitle, report.notInLibrary, id: "notInLibrary",
+            HistoryGroup(
+                title: ReadingHistoryText.notInLibraryTitle, lines: report.notInLibrary, id: "readingHistory.notInLibrary",
                 note: report.notInLibrary.isEmpty ? nil : ReadingHistoryText.notInLibraryNote)
-            group(ReadingHistoryText.leftOutTitle, report.notMatched + report.skipped, id: "leftOut")
+            HistoryGroup(title: ReadingHistoryText.leftOutTitle, lines: report.notMatched + report.skipped, id: "readingHistory.leftOut")
         }
-    }
-
-    /// One counted line, opening the books it counts; with a note under it, when given.
-    private func group(
-        _ title: String, _ lines: [ReadingHistoryReport.Line], id: String, note: String? = nil
-    ) -> some View {
-        DisclosureGroup {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(line.authors.isEmpty ? line.title : "\(line.title) · \(line.authors.joined(separator: ", "))")
-                            if !line.note.isEmpty {
-                                Text(line.note).font(.callout).foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .frame(maxHeight: 160)
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(title): \(lines.count)")
-                if let note {
-                    Text(note)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .disabled(lines.isEmpty)
-        .accessibilityIdentifier("readingHistory.\(id)")
     }
 }

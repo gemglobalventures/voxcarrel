@@ -67,6 +67,25 @@ import VoxCarrelFixtures
         #expect(try h.store().customFields().map(\.name) == ["Translator", "Date Read"])
     }
 
+    /// 1.2: a choice field's list is edited as one line, and a book keeps a value taken off it.
+    @Test func editingChoicesKeepsWhatBooksHold() async throws {
+        let h = try await Harness.demo()
+        await h.model.addCustomField(named: "Shelf", kind: .choice, options: ["Keep", "Lend"])
+        var field = try #require(h.model.customFields.first)
+        #expect(AppModel.choicesText(of: field) == "Keep; Lend")
+        let title = try #require(h.model.rows.first { $0.hasFiles }?.book.title)
+        let id = try await h.select(title)
+        h.model.updateDraft { $0.setCustomText("Lend", for: field) }
+        await h.model.save()
+        let held = try h.book(id).value(of: field)
+        #expect(held != nil)
+
+        await h.model.setChoices(AppModel.choices(fromText: "Keep; Sell"), ofCustomField: try #require(field.id))
+        field = try #require(h.model.customFields.first)
+        #expect(field.options == ["Keep", "Sell"] && AppModel.choicesText(of: field) == "Keep; Sell")
+        #expect(try h.book(id).value(of: field) == held)
+    }
+
     // FA3
     @Test func aBooksValuesAreTypedInTheInspectorAndSavedWithIt() async throws {
         let h = try await Harness.demo()

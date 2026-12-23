@@ -134,6 +134,11 @@ public struct LibraryChange: Sendable {
     /// Books taken out of Up Next.
     var upNextRemoved: [Int64] = []
 
+    /// Sessions and answers of Readwise Books. Those an undone operation wrote go first.
+    var readwise = ReadwiseWrites()
+    /// Rules of shelves, each written where it still reads as it did.
+    var shelfRules: [ShelfRuleChange] = []
+
     struct Membership: Sendable {
         var collectionId: Int64
         var bookId: Int64
@@ -196,6 +201,7 @@ extension LibraryStore {
             var events = change.events
             if undoes, let undone = try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM operationBatch") {
                 try db.execute(sql: "DELETE FROM bookEvent WHERE batchId = ?", arguments: [undone])
+                try Self.removeReadwise(ofBatch: undone, in: db)
             }
             for line in change.readingLinesPutBack {
                 try Self.rewriteLine(id: line.id, at: line.at, basis: line.basis, detail: line.detail, in: db)
@@ -334,6 +340,8 @@ extension LibraryStore {
                 try db.execute(sql: "DELETE FROM operationBatch WHERE id <= ?", arguments: [through])
             }
             try Self.record(events, batchId: batchId, in: db)
+            try Self.write(change.readwise, batchId: batchId, in: db)
+            try Self.write(change.shelfRules, in: db)
             return (books, batchId)
         }
     }

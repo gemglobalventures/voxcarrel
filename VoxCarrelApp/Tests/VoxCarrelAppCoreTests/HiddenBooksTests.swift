@@ -27,6 +27,7 @@ import VoxCarrelFixtures
 
     @Test func HD1_aHiddenBookLeavesEveryListCountSearchAndTotal() async throws {
         let h = try await Harness.demo()
+        await h.model.settle()
         let before = h.model.sidebar
         let all = try #require(before.counts[.allBooks])
         #expect(before.browse[.authors]?.contains("Amara Okafor") == true)

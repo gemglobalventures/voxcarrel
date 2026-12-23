@@ -9,7 +9,8 @@ import Foundation
 ///
 /// So the first question about a drive is asked on a thread of its own, and waited for
 /// only `limit` seconds. A drive that has not answered by then is taken to be away,
-/// and stays so, without another wait, until that first question comes back. An
+/// and stays so, without another wait, until that first question comes back. Whoever
+/// asks while a question is out and not yet overdue waits for that same answer. An
 /// answer is believed for `trust` seconds before the drive is asked again.
 ///
 /// Only drives under `/Volumes` are asked this way: this Mac's own disk always answers.
@@ -21,9 +22,11 @@ public final class DriveProbe: @unchecked Sendable {
     private let trust: TimeInterval
     private let ask: @Sendable (String) -> Void
     private let now: @Sendable () -> Date
-    private let lock = NSLock()
-    /// Drives with a question still out, by their folder under `/Volumes`.
-    private var waiting: Set<String> = []
+    /// Held to read or change what follows; told when a question comes back.
+    private let lock = NSCondition()
+    /// Drives with a question still out, by their folder under `/Volumes`, and when each
+    /// question is overdue.
+    private var waiting: [String: Date] = [:]
     /// When each drive last answered.
     private var answered: [String: Date] = [:]
 
@@ -65,28 +68,35 @@ public final class DriveProbe: @unchecked Sendable {
     public func answers(path: String) -> Bool {
         guard let drive = Self.drive(of: path) else { return true }
         lock.lock()
-        if waiting.contains(drive) {
-            lock.unlock()
-            return false
-        }
+        if let overdue = waiting[drive] { return answerComes(from: drive, by: overdue) }
         if let last = answered[drive], now().timeIntervalSince(last) < trust {
             lock.unlock()
             return true
         }
-        waiting.insert(drive)
-        lock.unlock()
-
-        let came = DispatchSemaphore(value: 0)
+        // By the Mac's own clock, as it is waited for, and not by `now`.
+        let overdue = Date().addingTimeInterval(limit)
+        waiting[drive] = overdue
         let thread = Thread { [self] in
             ask(path)
             lock.lock()
-            waiting.remove(drive)
+            waiting[drive] = nil
             answered[drive] = now()
+            lock.broadcast()
             lock.unlock()
-            came.signal()
         }
         thread.name = "DriveProbe"
         thread.start()
-        return came.wait(timeout: .now() + limit) == .success
+        return answerComes(from: drive, by: overdue)
+    }
+
+    /// Waits for the question out to a drive, until it is overdue. The lock is held when
+    /// this is called, and let go when it returns.
+    private func answerComes(from drive: String, by overdue: Date) -> Bool {
+        defer { lock.unlock() }
+        // The same question, by when it is overdue: a later one is not waited for.
+        while waiting[drive] == overdue {
+            guard lock.wait(until: overdue) else { return waiting[drive] != overdue }
+        }
+        return true
     }
 }

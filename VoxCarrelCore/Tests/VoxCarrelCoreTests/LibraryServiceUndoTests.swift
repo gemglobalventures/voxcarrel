@@ -636,3 +636,523 @@ import VoxCarrelFixtures
         #expect(!f.hiddenTree().contains { $0.hasPrefix("undo") })
     }
 }
+
+/// A file manager that calls `willMove` before each move and `didMove` after it, with how many
+/// it was asked for.
+private final class WatchedFileManager: FileManager, @unchecked Sendable {
+    var moves = 0
+    var willMove: (Int) throws -> Void = { _ in }
+    var didMove: (Int) throws -> Void = { _ in }
+
+    override func moveItem(at srcURL: URL, to dstURL: URL) throws {
+        moves += 1
+        try willMove(moves)
+        let move = moves
+        try super.moveItem(at: srcURL, to: dstURL)
+        try didMove(move)
+    }
+}
+
+/// Putting files back that took each other's names, where it is cut short or the note of it fails.
+@Suite struct UndoOfExchangedNamesTests {
+    // MARK: The files alone
+
+    private struct Swapped {
+        let f: LibraryFixture
+        let files = WatchedFileManager()
+        let one: URL, two: URL
+        let records: [MoveRecord]
+        let token = "token"
+        var folder: URL { f.service.undoFolder(token) }
+
+        /// Two files that have swapped their names: what was "one" is at "two.txt".
+        init(alike: Bool = false) throws {
+            f = try LibraryFixture(organiser: Organiser(fileManager: files))
+            (one, two) = (f.lib("A/one.txt"), f.lib("A/two.txt"))
+            try FileManager.default.createDirectory(at: one.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: f.service.undoFolder(token), withIntermediateDirectories: true)
+            try Data("two".utf8).write(to: one)
+            try Data((alike ? "one" : "the one").utf8).write(to: two)
+            if alike { for url in [one, two] { try setDate(1_000_000, of: url) } }
+            records = [MoveRecord(from: one.path, to: two.path, wasCopy: false), MoveRecord(from: two.path, to: one.path, wasCopy: false)]
+        }
+
+        func undo() throws { try f.service.undoFiles(records, states: [], token: token, notingMoves: true) }
+        /// Four moves put the two back. From this one on, every move fails.
+        func fails(from move: Int) { files.willMove = { if $0 >= move { throw CocoaError(.fileWriteUnknown) } } }
+        func worksAgain() throws {
+            files.willMove = { _ in }
+            try lock(false)
+        }
+        func lock(_ locked: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: locked ? 0o555 : 0o755], ofItemAtPath: folder.path)
+        }
+        func isSwapped() throws -> Bool { try read(one) == "two" && read(two).hasSuffix("one") }
+        func isBack() throws -> Bool { try read(one).hasSuffix("one") && read(two) == "two" }
+        func tree() -> [String] { f.libraryTree() }
+    }
+
+    private static func setDate(_ seconds: Double, of url: URL) throws {
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: seconds)], ofItemAtPath: url.path)
+    }
+
+    /// Nothing can be written in the undo folder by the time the files are back.
+    @Test func whereNothingCanBeNotedTheFilesThemselvesShowIt() throws {
+        let s = try Swapped()
+        s.files.willMove = { if $0 == 4 { try s.lock(true) } }
+        try s.undo()
+        #expect(try s.isBack() && s.files.moves == 4)
+        try s.worksAgain()
+        for _ in 1...2 {
+            try s.undo()
+            #expect(try s.isBack() && s.files.moves == 4)
+        }
+    }
+
+    /// The drive goes at each move in turn, and nothing can be put back then.
+    @Test(arguments: 1...4) func anUndoCutShortAtAnyMoveIsFinished(move: Int) throws {
+        let s = try Swapped()
+        s.fails(from: move)
+        #expect(throws: (any Error).self) { try s.undo() }
+        try s.worksAgain()
+        // The drive keeps its dates to two seconds: a file it holds is still the same.
+        for name in try FileManager.default.contentsOfDirectory(atPath: s.one.deletingLastPathComponent().path) {
+            let url = s.one.deletingLastPathComponent().appendingPathComponent(name)
+            let date = try #require(FileStamp(fileAt: url)).seconds
+            try Self.setDate(Double(date / 2 * 2), of: url)
+        }
+        try s.undo()
+        #expect(try s.isBack() && s.tree() == ["A", "A/one.txt", "A/two.txt"])
+    }
+
+    /// As on a network drive: a move was made, and an error comes back all the same.
+    @Test(arguments: 1...4) func aMoveThatWasMadeAndSaidNotToBe(move: Int) throws {
+        let s = try Swapped()
+        s.files.didMove = { if $0 == move { throw POSIXError(.EIO) } }
+        let error = #expect(throws: LibraryError.self) { try s.undo() }
+        guard case .undoCutShort(_, canTryAgain: true)? = error else { Issue.record("\(String(describing: error))"); return }
+        s.files.didMove = { _ in }
+        try s.undo()
+        #expect(try s.isBack() && s.tree() == ["A", "A/one.txt", "A/two.txt"])
+    }
+
+    @Test func filesThatCannotBeToldApartAreNamedAndNotMoved() throws {
+        let s = try Swapped(alike: true)
+        s.files.willMove = { if $0 == 4 { try s.lock(true) } }
+        try s.undo()
+        try s.worksAgain()
+        let error = #expect(throws: LibraryError.self) { try s.undo() }
+        guard case .undoCutShort(let why, canTryAgain: false)? = error else { Issue.record("\(String(describing: error))"); return }
+        #expect(why.contains("\"one.txt\"") && why.contains("\"two.txt\"") && why.contains("which is which"), "\(why)")
+        #expect(try s.isBack() && s.files.moves == 4)
+    }
+
+    /// Three files that each took the next one's name, two of them alike: all that can be
+    /// worked out is, and a file that can only be in one place frees the other for its like.
+    @Test func aChainIsJudgedTogether() throws {
+        let f = try LibraryFixture()
+        let urls = ["1", "2", "3", "4"].map { f.lib("A/\($0).txt") }
+        try FileManager.default.createDirectory(at: urls[0].deletingLastPathComponent(), withIntermediateDirectories: true)
+        for (url, text) in zip(urls[1...], ["a", "b", "other"]) {
+            try Data(text.utf8).write(to: url)
+            try Self.setDate(1_000_000, of: url)
+        }
+        let records = (0..<3).map { MoveRecord(from: urls[$0].path, to: urls[$0 + 1].path, wasCopy: false) }
+        func undo() throws { try f.service.undoFiles(records, states: [], token: "token", notingMoves: true) }
+        // The note as it is written before anything moves, and the app stopped then.
+        let folder = f.service.undoFolder("token")
+        try undo()
+        #expect(try urls[..<3].map(read) == ["a", "b", "other"])
+        let files = try records.map { record -> [String: Any] in
+            let stamp = try #require(FileStamp(fileAt: URL(fileURLWithPath: record.from)))
+            return [
+                "record": ["from": record.from, "to": record.to, "wasCopy": false],
+                "stamp": ["size": stamp.size, "seconds": stamp.seconds, "nanoseconds": stamp.nanoseconds],
+            ]
+        }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("moved-back"))
+        try JSONSerialization.data(withJSONObject: files).write(to: folder.appendingPathComponent("moved-back.begun"))
+        // Back already: left so.
+        try undo()
+        #expect(try urls[..<3].map(read) == ["a", "b", "other"])
+        // None is back.
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("moved-back"))
+        try JSONSerialization.data(withJSONObject: files).write(to: folder.appendingPathComponent("moved-back.begun"))
+        for index in (0..<3).reversed() { try FileManager.default.moveItem(at: urls[index], to: urls[index + 1]) }
+        try undo()
+        #expect(try urls[..<3].map(read) == ["a", "b", "other"])
+        #expect(!FileManager.default.fileExists(atPath: urls[3].path))
+    }
+
+    /// The attempt that is to finish an undo is cut short as well, at any of its moves.
+    @Test(arguments: 2...4, 1...3) func aRetryThatIsCutShortIsFinished(first: Int, second: Int) throws {
+        let s = try Swapped()
+        s.fails(from: first)
+        #expect(throws: (any Error).self) { try s.undo() }
+        s.files.moves = 0
+        s.fails(from: second)
+        // There may be fewer moves left to make than that.
+        do { try s.undo() } catch {
+            guard case LibraryError.undoCutShort(_, canTryAgain: true) = error else { throw error }
+        }
+        try s.worksAgain()
+        try s.undo()
+        #expect(try s.isBack() && s.tree() == ["A", "A/one.txt", "A/two.txt"])
+    }
+
+    /// Nothing shows whether files that swapped names were moved: a note that cannot be read
+    /// says no more than that an undo was begun.
+    @Test func aSwapWhoseNoteCannotBeReadIsLeftAsItIs() throws {
+        let s = try Swapped()
+        try Data().write(to: s.folder.appendingPathComponent("moved-back.begun"))
+        let error = #expect(throws: LibraryError.self) { try s.undo() }
+        guard case .undoCutShort(_, canTryAgain: false)? = error else { Issue.record("\(String(describing: error))"); return }
+        #expect(try s.isSwapped() && s.files.moves == 0)
+    }
+
+    /// One operation with a swap and a chain, all put back, and the chain's files named forward
+    /// by hand: the chain's names say nothing of the swap, which stays as it is.
+    @Test(arguments: [false, true]) func aSwapBesideAChainIsNotSwappedAgain(failsFirst: Bool) throws {
+        let s = try Swapped()
+        let urls = ["1", "2", "3"].map { s.f.lib("B/\($0).txt") }
+        try FileManager.default.createDirectory(at: urls[0].deletingLastPathComponent(), withIntermediateDirectories: true)
+        for url in urls[1...] { try Data(url.lastPathComponent.utf8).write(to: url) }
+        let records = s.records + (0..<2).map { MoveRecord(from: urls[$0].path, to: urls[$0 + 1].path, wasCopy: false) }
+        func undo() throws { try s.f.service.undoFiles(records, states: [], token: s.token, notingMoves: true) }
+        func expectBack() throws {
+            #expect(try s.isBack() && urls[..<2].map(read) == ["2.txt", "3.txt"])
+            #expect(!FileManager.default.fileExists(atPath: urls[2].path))
+        }
+        try undo()
+        try expectBack()
+        for index in (0..<2).reversed() { try FileManager.default.moveItem(at: urls[index], to: urls[index + 1]) }
+        if failsFirst {
+            s.files.willMove = { _ in throw CocoaError(.fileWriteUnknown) }
+            #expect(throws: (any Error).self) { try undo() }
+            #expect(try s.isBack())
+            try s.worksAgain()
+        }
+        for _ in 1...2 {
+            try undo()
+            try expectBack()
+        }
+    }
+
+    /// A file that came from another drive is back there, and the drive is away. Its name there
+    /// looks free, and the library has files at all the new names, one of them another file.
+    @Test func aNameOnADriveThatIsAwayIsNotTakenForFree() throws {
+        let files = WatchedFileManager()
+        let f = try LibraryFixture(organiser: Organiser(fileManager: files))
+        let drive = f.base.appendingPathComponent("Drive")
+        let (new, one, two) = (drive.appendingPathComponent("new.txt"), f.lib("A/1.txt"), f.lib("A/2.txt"))
+        for folder in [drive, f.lib("A")] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data("new".utf8).write(to: one)
+        try Data("own".utf8).write(to: two)
+        let records = [MoveRecord(from: one.path, to: two.path, wasCopy: false), MoveRecord(from: new.path, to: one.path, wasCopy: false)]
+        func undo() throws { try f.service.undoFiles(records, states: [], token: "token", notingMoves: true) }
+        try undo()
+        #expect(try read(new) == "new" && read(one) == "own")
+
+        try FileManager.default.moveItem(at: drive, to: f.base.appendingPathComponent("Away"))
+        try FileManager.default.moveItem(at: one, to: two)
+        try Data("another".utf8).write(to: one)
+        let moves = files.moves
+        try undo()
+        #expect(try read(one) == "another" && read(two) == "own" && files.moves == moves)
+        #expect(f.hiddenTree().contains("undo/token/moved-back"))
+    }
+
+    /// One is changed between the attempts, and the other has a temporary name.
+    @Test func aFileWithATemporaryNameIsToldOf() throws {
+        let s = try Swapped()
+        s.fails(from: 4)
+        #expect(throws: (any Error).self) { try s.undo() }
+        try s.worksAgain()
+        let back = try #require([s.one, s.two].first { FileManager.default.fileExists(atPath: $0.path) })
+        try Data("changed by another program".utf8).write(to: back)
+        let (tree, moves) = (s.tree(), s.files.moves)
+        let error = #expect(throws: LibraryError.self) { try s.undo() }
+        guard case .undoCutShort(let why, canTryAgain: false)? = error else { Issue.record("\(String(describing: error))"); return }
+        #expect(why.contains("/.voxcarrel-moving-"), "\(why)")
+        #expect(why.contains("are hidden in the Finder: press ⌘⇧. (Command-Shift-full stop)") && why.contains("or one of them is not there"), "\(why)")
+        #expect(s.tree() == tree && s.files.moves == moves)
+    }
+
+    /// A move that fails leaves everything as it was, and nothing that would stop the next
+    /// attempt, whatever becomes of the files meanwhile.
+    @Test(arguments: [false, true]) func anAttemptThatFailedIsNoHindrance(alike: Bool) throws {
+        let s = try Swapped(alike: alike)
+        s.files.willMove = { if $0 == 3 { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: CocoaError.self) { try s.undo() }
+        #expect(try s.isSwapped())
+        if !alike { try Data("another one".utf8).write(to: s.two) }
+        try s.worksAgain()
+        try s.undo()
+        #expect(try s.isBack())
+    }
+
+    // MARK: Whole operations
+
+    /// Files that lay in the library folder already, named as the parts of their books in the
+    /// wrong order: the import that put each book in order gave its two files each other's names.
+    private struct Operation {
+        let f: LibraryFixture
+        let files = WatchedFileManager()
+        /// The two files of each book.
+        let urls: [URL]
+        let was: [String?]
+        let titlesBefore: [String]
+        let tree: [String]
+
+        init(books count: Int = 1) throws {
+            let f = try LibraryFixture(organiser: Organiser(fileManager: files))
+            self.f = f
+            var urls: [URL] = [], titles: [String] = [], items: [ImportItem] = []
+            for number in 1...count {
+                let folder = f.lib("An Author/Book \(number)")
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let parts = try (1...2).map { part in
+                    titles.append("Old \(number).\(part)")
+                    let made = try f.makeM4B(
+                        "\(number)/\(part).m4a", tags: LibraryFixture.meta(titles.last!, "Old Author"), seconds: Double(2 * number + part) / 2)
+                    let url = folder.appendingPathComponent("0\(part) - Book \(number).m4a")
+                    try FileManager.default.moveItem(at: made, to: url)
+                    return url
+                }
+                urls += parts
+                items.append(ImportItem(candidate: f.candidate(parts.reversed(), LibraryFixture.meta("Book \(number)", "An Author"))))
+            }
+            self.urls = urls
+            titlesBefore = titles
+            was = urls.map(ContentPrint.of)
+            tree = f.libraryTree()
+            for outcome in try f.service.importItems(items).outcomes { _ = try f.importedId(outcome) }
+            // Each pair has swapped its names, and nothing else changed.
+            #expect(sounds() == stride(from: 0, to: was.count, by: 2).flatMap { [was[$0 + 1], was[$0]] } && f.libraryTree() == tree)
+            files.moves = 0
+        }
+
+        func sounds() -> [String?] { urls.map(ContentPrint.of) }
+        /// Every file is where it was, by its sound, with its own tags, and nothing is left over.
+        func isUndone() throws -> Bool {
+            try sounds() == was && urls.map { try f.io.read($0).metadata.title } == titlesBefore && f.libraryTree() == tree
+                && f.store.books().isEmpty && f.store.lastBatch() == nil && !f.hiddenTree().contains { $0.hasPrefix("undo") }
+        }
+        func failsToWriteTheCatalogue() throws {
+            f.service.beforeCommit = { throw Boom() }
+            #expect(throws: Boom.self) { try f.service.undoLast() }
+            f.service.beforeCommit = nil
+            #expect(sounds() == was)
+        }
+    }
+
+    /// The service as it is, or that of the library opened again.
+    private static func service(_ f: LibraryFixture, openedAnew: Bool) throws -> LibraryService {
+        guard openedAnew else { return f.service }
+        return LibraryService(store: try LibraryStore(libraryRoot: f.root))
+    }
+
+    /// The files are back and noted to be, and the catalogue could not be written.
+    @Test(arguments: [false, true]) func swappedFilesAreNotSwappedAgain(openedAnew: Bool) throws {
+        let o = try Operation(books: 2)
+        try o.failsToWriteTheCatalogue()
+        try Self.service(o.f, openedAnew: openedAnew).undoLast()
+        #expect(o.sounds() == o.was)
+        #expect(try o.isUndone() && o.files.moves == 8)
+    }
+
+    /// Three books that one save gave each the name the next one had. Five moves put them back:
+    /// two files get temporary names, the third its own, and then the two theirs.
+    private struct Chain {
+        let f: LibraryFixture
+        let files = WatchedFileManager()
+        let titles = ["One", "Two", "Three", "Four"]
+        let ids: [Int64]
+        let urls: [URL]
+        let was: [String?]
+        let tree: [String]
+
+        init() throws {
+            let f = try LibraryFixture(organiser: Organiser(fileManager: files))
+            self.f = f
+            let titles = titles
+            let ids = try (0..<3).map { index in
+                try f.importNew(
+                    [try f.makeM4B("\(index).m4b", tags: LibraryFixture.meta("x", "y"), seconds: Double(index + 2) / 2)],
+                    LibraryFixture.meta(titles[index], "An Author"))
+            }
+            self.ids = ids
+            urls = titles.map { f.lib("An Author/\($0)/\($0).m4b") }
+            (was, tree) = (urls.map(ContentPrint.of), f.libraryTree())
+            let outcomes = try f.service.save(try (0..<3).reversed().map { index in
+                var edit = BookEdit(book: try #require(try f.store.book(id: ids[index])))
+                edit.metadata.title = titles[index + 1]
+                return edit
+            })
+            #expect(outcomes.count == 3 && urls.map(ContentPrint.of) == [nil] + was[..<3])
+            files.moves = 0
+        }
+
+        func sounds() -> [String?] { urls.map(ContentPrint.of) }
+        func note(_ name: String) throws -> URL { f.service.undoFolder(try f.snapshot().token).appendingPathComponent(name) }
+        func failsToWriteTheCatalogue() throws {
+            f.service.beforeCommit = { throw Boom() }
+            #expect(throws: Boom.self) { try f.service.undoLast() }
+            f.service.beforeCommit = nil
+            #expect(sounds() == was)
+        }
+        /// As the person does in the Finder, for an app that says the files are missing.
+        func giveTheNewNamesByHand() throws {
+            for index in (0..<3).reversed() {
+                try FileManager.default.createDirectory(at: urls[index + 1].deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: urls[index], to: urls[index + 1])
+                try FileManager.default.removeItem(at: urls[index].deletingLastPathComponent())
+            }
+        }
+        /// Every book has its title and its file again, with its tags, and nothing is left over.
+        func expectUndone(sourceLocation: SourceLocation = #_sourceLocation) throws {
+            #expect(sounds() == was && f.libraryTree() == tree, sourceLocation: sourceLocation)
+            #expect(try urls[..<3].map { try f.io.read($0).metadata.title } == Array(titles[..<3]), sourceLocation: sourceLocation)
+            #expect(try ids.map { try f.store.book(id: $0)?.title } == titles[..<3].map { $0 }, sourceLocation: sourceLocation)
+            #expect(!f.hiddenTree().contains { $0.contains("moved-back") }, sourceLocation: sourceLocation)
+        }
+    }
+
+    @Test(arguments: [false, true]) func aChainOfNewTitlesIsUndoneAtASecondTry(openedAnew: Bool) throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        #expect(try Self.service(c.f, openedAnew: openedAnew).undoLast() == "Edit 3 books")
+        try c.expectUndone()
+    }
+
+    /// The files are noted to be back, but were given their new names again by hand since.
+    @Test(arguments: [false, true]) func filesThatWereNamedForwardByHandAreMovedBack(openedAnew: Bool) throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        try c.giveTheNewNamesByHand()
+        try Self.service(c.f, openedAnew: openedAnew).undoLast()
+        try c.expectUndone()
+    }
+
+    /// The same, where that attempt fails at once, or is cut short, and the next one finishes it.
+    @Test(arguments: 1...5) func anUndoBegunAfreshCanBeCutShortToo(move: Int) throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        try c.giveTheNewNamesByHand()
+        c.files.moves = 0
+        c.files.willMove = { if $0 >= move { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: LibraryError.self) { try c.f.service.undoLast() }
+        c.files.willMove = { _ in }
+        try c.f.service.undoLast()
+        try c.expectUndone()
+    }
+
+    /// As a loss of power can leave the note, before anything was moved.
+    @Test(arguments: ["", "[{"]) func aNoteThatCannotBeReadDoesNotHinderWhereNothingWasMoved(note: String) throws {
+        let c = try Chain()
+        let begun = try c.note("moved-back.begun")
+        try FileManager.default.createDirectory(at: begun.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(note.utf8).write(to: begun)
+        try c.f.service.undoLast()
+        try c.expectUndone()
+    }
+
+    /// Cut short at each move. At the third only temporary names were given, so the first name
+    /// is free and the last one taken, as if nothing had been moved.
+    @Test(arguments: 2...5) func aNoteThatCannotBeReadStopsTheUndoWhereFilesWereMoved(move: Int) throws {
+        let c = try Chain()
+        c.files.willMove = { if $0 >= move { throw CocoaError(.fileWriteUnknown) } }
+        #expect(throws: LibraryError.self) { try c.f.service.undoLast() }
+        c.files.willMove = { _ in }
+        try Data().write(to: try c.note("moved-back.begun"))
+        let (tree, moves) = (c.f.libraryTree(), c.files.moves)
+        let error = #expect(throws: LibraryError.self) { try c.f.service.undoLast() }
+        guard case .undoCutShort(_, canTryAgain: false)? = error else { Issue.record("\(String(describing: error))"); return }
+        #expect(c.f.libraryTree() == tree && c.files.moves == moves)
+        #expect(FileManager.default.fileExists(atPath: try c.note("moved-back.begun").path))
+    }
+
+    /// While the library's drive is away nothing is there, the note included.
+    @Test func aDriveThatWasAwayChangesNothing() throws {
+        let c = try Chain()
+        try c.failsToWriteTheCatalogue()
+        let away = c.f.base.appendingPathComponent("Away")
+        try FileManager.default.moveItem(at: c.f.root, to: away)
+        #expect(throws: LibraryError.self) { try c.f.service.undoLast() }
+        try? FileManager.default.removeItem(at: c.f.root)
+        try FileManager.default.moveItem(at: away, to: c.f.root)
+        let moves = c.files.moves
+        try c.f.service.undoLast()
+        try c.expectUndone()
+        #expect(c.files.moves == moves)
+    }
+
+    /// Two books whose new names are not ones the other had: nothing is noted, and a second try
+    /// sees by the names alone that the files are back.
+    @Test func whereNoNamesOverlapNothingIsNoted() throws {
+        let files = WatchedFileManager()
+        let f = try LibraryFixture(organiser: Organiser(fileManager: files))
+        let ids = try ["One", "Two"].map {
+            try f.importNew([try f.makeM4B("\($0).m4b", tags: LibraryFixture.meta("x", "y"))], LibraryFixture.meta($0, "An Author"))
+        }
+        let tree = f.libraryTree()
+        _ = try f.service.save(try ids.map { id in
+            var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+            edit.metadata.title += " More"
+            return edit
+        })
+        let hidden = f.hiddenTree()
+        f.service.renameNote = { _, _ in Issue.record("a note was made") }
+        files.moves = 0
+        f.service.beforeCommit = { throw Boom() }
+        for _ in 1...2 {
+            #expect(throws: Boom.self) { try f.service.undoLast() }
+            #expect(f.libraryTree() == tree && f.hiddenTree() == hidden && files.moves == 2)
+        }
+        f.service.beforeCommit = nil
+        try f.service.undoLast()
+        #expect(f.libraryTree() == tree && files.moves == 2)
+        #expect(try ids.map { try f.store.book(id: $0)?.title } == ["One", "Two"])
+    }
+
+    /// As on a network drive: the note has its name, and an error comes back all the same.
+    @Test(arguments: [false, true]) func aNoteThatWasMadeAndSaidNotToBe(openedAnew: Bool) throws {
+        let o = try Operation()
+        let real = o.f.service.renameNote
+        o.f.service.renameNote = { try real($0, $1); throw POSIXError(.EIO) }
+        try o.failsToWriteTheCatalogue()
+        try Self.service(o.f, openedAnew: openedAnew).undoLast()
+        #expect(try o.isUndone())
+    }
+
+    @Test(arguments: [false, true]) func aNoteThatCannotBeGivenItsName(openedAnew: Bool) throws {
+        let o = try Operation()
+        o.f.service.renameNote = { _, _ in throw POSIXError(.EIO) }
+        try o.failsToWriteTheCatalogue()
+        try Self.service(o.f, openedAnew: openedAnew).undoLast()
+        #expect(try o.isUndone())
+    }
+
+    @Test func aNoteThatFailsDoesNotStopTheUndo() throws {
+        let o = try Operation()
+        o.f.service.renameNote = { _, _ in throw POSIXError(.EIO) }
+        try o.f.service.undoLast()
+        #expect(try o.isUndone() && o.files.moves == 4)
+    }
+
+    /// Four files get temporary names, then the two of one book their own, and then nothing
+    /// can be moved any more, not even back.
+    @Test func theBookThatWasNotPutBackYetIsFinished() throws {
+        let o = try Operation(books: 2)
+        o.files.willMove = { if $0 > 6 { throw CocoaError(.fileWriteUnknown) } }
+        let error = #expect(throws: LibraryError.self) { try o.f.service.undoLast() }
+        guard case .undoCutShort(_, canTryAgain: true)? = error else { Issue.record("\(String(describing: error))"); return }
+        let now = o.sounds()
+        #expect(Array(now[2...]) == Array(o.was[2...]) && Array(now[..<2]) == [nil, nil])
+        o.files.willMove = { _ in }
+        o.files.moves = 0
+        try o.f.service.undoLast()
+        // The two with temporary names, and no other.
+        #expect(try o.isUndone() && o.files.moves == 2)
+    }
+}

@@ -61,6 +61,15 @@ struct OperationSnapshot: Codable, Equatable {
     /// ignores it, and leaves them out.
     var upNextRemoved: [Int64] = []
 
+    /// Sessions and answers of Readwise Books the operation changed or removed, as they
+    /// were. Older code ignores them, and leaves what the operation wrote.
+    var sessionsBefore: [ReadingSession] = []
+    var answersBefore: [ReadwiseAnswer] = []
+
+    /// The rules of shelves that followed a genre or a person to another name. Older code
+    /// ignores them, and leaves the new name in them.
+    var shelfRules: [ShelfRuleChange] = []
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -79,6 +88,9 @@ struct OperationSnapshot: Codable, Equatable {
         readingLinesBefore = try c.decodeIfPresent([ReadingLineBefore].self, forKey: .readingLinesBefore) ?? []
         upNextAdded = try c.decodeIfPresent([Int64].self, forKey: .upNextAdded) ?? []
         upNextRemoved = try c.decodeIfPresent([Int64].self, forKey: .upNextRemoved) ?? []
+        sessionsBefore = try c.decodeIfPresent([ReadingSession].self, forKey: .sessionsBefore) ?? []
+        answersBefore = try c.decodeIfPresent([ReadwiseAnswer].self, forKey: .answersBefore) ?? []
+        shelfRules = try c.decodeIfPresent([ShelfRuleChange].self, forKey: .shelfRules) ?? []
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.
@@ -274,6 +286,17 @@ struct FileStamp: Codable, Equatable {
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return nil }
         return UInt64(info.st_ino)
+    }
+
+    /// Whether a file with this stamp, taken right after a move, is the one that had
+    /// `earlier` right before it. A move to another disk gives the file its date as that
+    /// disk keeps it: to 10 milliseconds, to the second, or to two. So another date is
+    /// only taken for the same when it is near enough and such a round one.
+    func isMoved(from earlier: FileStamp) -> Bool {
+        guard size == earlier.size else { return false }
+        if self == earlier { return true }
+        let apart = abs(Double(seconds - earlier.seconds) + Double(nanoseconds - earlier.nanoseconds) / 1_000_000_000)
+        return apart < 0.001 || (apart <= 2 && nanoseconds % 10_000_000 == 0)
     }
 
     /// Gives the file at `url` this stamp's modification time.

@@ -64,7 +64,8 @@ public enum EpubCheck {
         let missing = package.items.filter { $0.path.map { paths[$0] == nil } ?? false }.map(\.href)
         if !missing.isEmpty { found.append(FileFinding(.missingFiles, named(missing))) }
         let unlisted = paths.keys.filter {
-            !listed.contains($0) && $0 != package.path && !$0.hasPrefix("META-INF/") && !unlistedAllowed.contains($0)
+            !listed.contains($0) && !package.linked.contains($0) && $0 != package.path
+                && !$0.hasPrefix("META-INF/") && !unlistedAllowed.contains($0)
         }.sorted()
         if !unlisted.isEmpty { found.append(FileFinding(.unlistedFiles, named(unlisted))) }
 
@@ -228,6 +229,8 @@ public enum EpubCheck {
         var version: String
         var uniqueIdentifier: String
         var items: [Item] = []
+        /// The files of the book its links name (`Package.linked`).
+        var linked: Set<String> = []
         var titles: [String] = []
         var languages: [String] = []
         var identifiers: [Identifier] = []
@@ -262,6 +265,7 @@ public enum EpubCheck {
                     properties: Set(attribute(element, "properties").split(separator: " ").map(String.init)),
                     path: remote ? nil : Package.resolve(href, from: folder)))
             }
+            linked = Package.linked(in: root, from: folder)
             for case let element as XMLElement in try document.nodes(forXPath: "/*/*[local-name()='metadata']/*") {
                 switch element.localName {
                 case "title" where !text(element).isEmpty: titles.append(text(element))
@@ -280,6 +284,17 @@ public enum EpubCheck {
             if let spine = try document.nodes(forXPath: "/*/*[local-name()='spine']").first as? XMLElement {
                 spineContents = spine.attribute(forName: "toc")?.stringValue
             }
+        }
+
+        /// The files a package names by a `link` and not in its list, such as a record
+        /// of the book (`onix.xml` in those of Standard Ebooks). They are no part of
+        /// what is read, and the rules of EPUB 3 have them left off the list.
+        static func linked(in package: XMLElement, from folder: String) -> Set<String> {
+            let links = (try? package.nodes(forXPath: ".//*[local-name()='link']/@href")) ?? []
+            return Set(links.compactMap { link in
+                let href = String((link.stringValue ?? "").prefix { $0 != "#" })
+                return href.isEmpty || href.contains("://") ? nil : resolve(href, from: folder)
+            })
         }
 
         /// The place in the archive a name leads to from a folder: percent signs read,

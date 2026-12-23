@@ -47,6 +47,7 @@ import VoxCarrelCore
 
     @Test @MainActor func SB5_theDemoLibrarysSizeIsCounted() async throws {
         let h = try await Harness.demo()
+        await h.model.settle()
         #expect(h.model.sidebar.diskBytes > 0)
     }
 

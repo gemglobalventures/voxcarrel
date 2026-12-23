@@ -203,6 +203,9 @@ private struct FieldsSettings: View {
     @State private var renaming: Int64?
     @State private var renamed = ""
     @State private var removing: CustomField?
+    /// The choice field whose list is being edited, and the list as typed.
+    @State private var editingChoices: Int64?
+    @State private var choicesTyped = ""
 
     var body: some View {
         Form {
@@ -269,6 +272,19 @@ private struct FieldsSettings: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { finishRenaming(field) }
                 Button("Done") { finishRenaming(field) }
+            } else if editingChoices == field.id {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        TextField("Choices, separated by semicolons", text: $choicesTyped)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { finishEditingChoices(field) }
+                            .accessibilityIdentifier("settings.fields.choicesText")
+                        Button("Done") { finishEditingChoices(field) }
+                    }
+                    Text("A book keeps its value when that choice is taken off the list.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(field.name)
@@ -283,8 +299,17 @@ private struct FieldsSettings: View {
                 Button { move(field, up: false) } label: { Image(systemName: "chevron.down") }
                     .help("Move down")
                     .accessibilityLabel("Move \(field.name) down")
+                if field.kind == .choice {
+                    Button("Edit Choices") {
+                        choicesTyped = AppModel.choicesText(of: field)
+                        renaming = nil
+                        editingChoices = field.id
+                    }
+                    .accessibilityIdentifier("settings.fields.editChoices.\(field.key)")
+                }
                 Button("Rename") {
                     renamed = field.name
+                    editingChoices = nil
                     renaming = field.id
                 }
                 Button("Remove…") { removing = field }
@@ -304,6 +329,13 @@ private struct FieldsSettings: View {
     private func move(_ field: CustomField, up: Bool) {
         guard let id = field.id else { return }
         Task { await model.moveCustomField(id: id, up: up) }
+    }
+
+    private func finishEditingChoices(_ field: CustomField) {
+        let typed = choicesTyped
+        editingChoices = nil
+        guard let id = field.id else { return }
+        Task { await model.setChoices(AppModel.choices(fromText: typed), ofCustomField: id) }
     }
 
     private func finishRenaming(_ field: CustomField) {
@@ -678,53 +710,130 @@ private struct MetronSettings: View {
     }
 }
 
-/// The Readwise token: a field to paste it into while none is saved; that one is
-/// saved, and the button that removes it, while one is. A saved token is never shown.
+/// The account at Readwise: signing in, or pasting a token in its place, while there is
+/// none; what can be brought in, and disconnecting, while there is. A saved token is never shown.
 private struct ReadwiseSettings: View {
     let model: AppModel
+    /// Whether the field for a token is shown: signing in is offered first.
+    @State private var usesToken = false
 
     var body: some View {
-        @Bindable var model = model
-
-        Section("Readwise") {
-            if model.hasReadwiseToken {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(model.readwiseSavedText)
+        Section(ReadwiseText.sectionTitle) {
+            if model.isReadwiseConnected {
+                connected
+            } else if model.readwiseIsConnecting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(ReadwiseText.waiting)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("settings.readwise.saved")
-                    Button("Remove") {
-                        model.removeReadwiseToken()
-                    }
-                    .disabled(!model.canRemoveReadwiseToken)
-                    .accessibilityIdentifier("settings.readwise.remove")
+                    Button(ReadwiseText.cancelTitle) { model.cancelReadwiseConnect() }
+                        .accessibilityIdentifier("settings.readwise.cancel")
                 }
             } else {
-                Text(model.readwiseSettingsText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("settings.readwise.explanation")
-                HStack(spacing: 12) {
-                    SecureField("Access token", text: $model.readwiseTokenDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                        .onSubmit { model.saveReadwiseToken() }
-                        .accessibilityLabel("Readwise access token")
-                        .accessibilityIdentifier("settings.readwise.token")
-                    Button("Save") {
-                        model.saveReadwiseToken()
-                    }
-                    .disabled(!model.canSaveReadwiseToken)
-                    .accessibilityIdentifier("settings.readwise.save")
-                }
-                if model.offersReadwiseTokenOnThisMac {
-                    Button(model.useReadwiseTokenTitle) {
-                        model.useReadwiseTokenOnThisMac()
-                    }
-                    .accessibilityIdentifier("settings.readwise.useExisting")
-                }
+                signIn
             }
+            if let problem = model.readwiseProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.readwise.problem")
+            }
+        }
+    }
+
+    @ViewBuilder private var connected: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(model.isSignedInToReadwise ? ReadwiseText.connected : ReadwiseText.connectedByToken)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("settings.readwise.saved")
+            Button(ReadwiseText.disconnectTitle) {
+                usesToken = false
+                Task { await model.disconnectReadwise() }
+            }
+            .disabled(!model.canDisconnectReadwise)
+            .accessibilityIdentifier("settings.readwise.remove")
+        }
+        row(
+            ReadwiseText.highlightsTitle, model.readwiseHighlightsLine, button: ReadwiseText.importTitle, id: "highlights",
+            isOn: model.canImportHighlights
+        ) { model.beginHighlightsImport() }
+        row(
+            ReadwiseText.booksTitle, model.readwiseBooksLine, button: ReadwiseText.bringInTitle, id: "books",
+            isOn: model.canBringInReadwiseBooks
+        ) { model.beginReadwiseBooks() }
+    }
+
+    /// Something that can be brought in, with when it last was. Its sheet is the library window's.
+    private func row(
+        _ title: String, _ line: String, button: String, id: String, isOn: Bool, action: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(line).font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(button) {
+                action()
+                MainWindow.show()
+            }
+            .disabled(!isOn)
+            .accessibilityLabel("\(button) \(title)")
+            .accessibilityIdentifier("settings.readwise.\(id)")
+        }
+    }
+
+    @ViewBuilder private var signIn: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(ReadwiseText.intro)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(ReadwiseText.signInTitle) { Task { await model.connectReadwise() } }
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.canConnectReadwise)
+                .accessibilityIdentifier("settings.readwise.connect")
+        }
+        Text(model.readwiseExplanation)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("settings.readwise.signInExplanation")
+        if usesToken {
+            token
+        } else {
+            Button(ReadwiseText.useTokenTitle) { usesToken = true }
+                .buttonStyle(.link)
+                .accessibilityIdentifier("settings.readwise.useToken")
+        }
+    }
+
+    @ViewBuilder private var token: some View {
+        @Bindable var model = model
+        Text(model.readwiseSettingsText)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("settings.readwise.explanation")
+        HStack(spacing: 12) {
+            SecureField("Access token", text: $model.readwiseTokenDraft)
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                .onSubmit { model.saveReadwiseToken() }
+                .accessibilityLabel("Readwise access token")
+                .accessibilityIdentifier("settings.readwise.token")
+            Button("Save") {
+                model.saveReadwiseToken()
+            }
+            .disabled(!model.canSaveReadwiseToken)
+            .accessibilityIdentifier("settings.readwise.save")
+        }
+        if model.offersReadwiseTokenOnThisMac {
+            Button(model.useReadwiseTokenTitle) {
+                model.useReadwiseTokenOnThisMac()
+            }
+            .accessibilityIdentifier("settings.readwise.useExisting")
         }
     }
 }

@@ -117,7 +117,8 @@ public enum HardcoverLink {
         return code
     }
 
-    private static func form(_ address: URL, _ fields: [(String, String)]) -> URLRequest {
+    /// A form to send; `ReadwiseLink` sends its own the same way.
+    static func form(_ address: URL, _ fields: [(String, String)]) -> URLRequest {
         var body = URLComponents()
         body.queryItems = fields.map { URLQueryItem(name: $0.0, value: $0.1) }
         var request = URLRequest(url: address)

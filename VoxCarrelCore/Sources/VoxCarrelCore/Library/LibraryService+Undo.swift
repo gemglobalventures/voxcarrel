@@ -149,7 +149,8 @@ extension LibraryService {
     ///   recorded cannot be undone by this code (it is then forgotten);
     ///   `LibraryError.undoBlocked` when the files could not be put back, in which case
     ///   nothing at all has been changed (files, tags, database, journal) and the call can
-    ///   simply be made again once the obstacle is gone. If the database commit itself
+    ///   simply be made again once the obstacle is gone; `LibraryError.undoCutShort` when some
+    ///   of the files may be back and others not. If the database commit itself
     ///   fails its error is thrown; the files are then already back, and the call can be
     ///   retried.
     @discardableResult
@@ -173,7 +174,7 @@ extension LibraryService {
             }
             // A change to the list of genres touched no file, and is undone its own way.
             if let saved = data?.genreList {
-                return try undoGenreListChange(recorded, saved)
+                return try undoGenreListChange(recorded, saved, shelfRules: data?.shelfRules ?? [])
             }
             batch = recorded
             snapshot = data
@@ -182,7 +183,13 @@ extension LibraryService {
         // U3, U4: files back first, all or nothing, then their tags (best effort).
         do {
             try undoFiles(
-                batch.moves, states: snapshot?.books.flatMap(\.fileStates) ?? [], token: snapshot?.token ?? "")
+                batch.moves, states: snapshot?.books.flatMap(\.fileStates) ?? [], token: snapshot?.token ?? "",
+                notingMoves: true)
+        } catch let error as LibraryError {
+            throw error
+        } catch OrganiserError.rollbackIncomplete(let cause, let outstanding) {
+            throw LibraryError.undoCutShort(
+                Self.describe(OrganiserError.rollbackIncomplete(cause: cause, outstanding: outstanding)), canTryAgain: true)
         } catch {
             throw LibraryError.undoBlocked(Self.describe(error))
         }
@@ -268,6 +275,11 @@ extension LibraryService {
         change.upNextRemoved = snapshot?.upNextAdded ?? []
         // Books it took out of Up Next go back, at the end.
         change.upNextAdded = snapshot?.upNextRemoved ?? []
+        // Sessions and answers it changed or took away are as they were.
+        change.readwise.sessions = snapshot?.sessionsBefore ?? []
+        change.readwise.answers = snapshot?.answersBefore ?? []
+        // Rules that followed a person to another name go back with them.
+        change.shelfRules = (snapshot?.shelfRules ?? []).map(\.undone)
         // The entries a merge removed come back under their own ids, with their file
         // rows, their collections and their sent records; and the kept book leaves the
         // collections the merge put it in.

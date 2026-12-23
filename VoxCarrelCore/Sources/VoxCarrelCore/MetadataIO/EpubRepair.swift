@@ -189,12 +189,14 @@ public enum EpubRepair {
             if !allowed.contains((item.attr("media-type") ?? "").lowercased()) { item.setAttr("media-type", right) }
         }
 
-        // In the book and not on the list: listed, when it is of a kind a book holds.
+        // In the book and not on the list: listed, when it is of a kind a book holds
+        // and not one a link names, which belongs off the list.
         let listed = Set(items().compactMap(place))
         var ids = Set(items().compactMap { $0.attr("id") })
         let folder = (package.opfPath as NSString).deletingLastPathComponent
         var number = 1
-        for path in paths.sorted() where !listed.contains(path) {
+        let linked = EpubCheck.Package.linked(in: package.root, from: folder)
+        for path in paths.sorted() where !listed.contains(path) && !linked.contains(path) {
             guard path != package.opfPath, path != "mimetype", !path.hasPrefix("META-INF/"),
                   let right = kind[(path as NSString).pathExtension.lowercased()], let href = relative(path, from: folder)
             else { continue }

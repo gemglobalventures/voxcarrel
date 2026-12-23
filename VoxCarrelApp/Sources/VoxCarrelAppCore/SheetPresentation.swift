@@ -21,11 +21,15 @@ public struct SheetPresentation<Sheet: Identifiable> {
     }
 
     /// The model wants this sheet shown now; nil for none.
-    public mutating func want(_ wanted: Sheet?) {
+    ///
+    /// A message that is up on the window is not taken down by a sheet: a sheet wanted
+    /// meanwhile waits until the message has been read. Taken down, it would be gone for
+    /// good, and it may be an error.
+    public mutating func want(_ wanted: Sheet?, messageIsUp: Bool = false) {
         // Whatever is wanted when the sheet has closed is shown then.
         if isClosing { return }
         guard let presented else {
-            self.presented = wanted
+            if !messageIsUp { self.presented = wanted }
             return
         }
         if let wanted, wanted.id == presented.id {
@@ -82,6 +86,8 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
     case hardcoverSync(SheetObject<HardcoverSyncSession>)
     /// Bring In Reading History.
     case readingHistory(SheetObject<ReadingHistorySession>)
+    /// Bring In From Readwise Books.
+    case readwiseBooks(SheetObject<ReadwiseBooksSession>)
     /// Make a Library Card.
     case libraryCard(SheetObject<LibraryCardSession>)
     /// Report a Problem.
@@ -115,6 +121,7 @@ public enum WindowSheet: Identifiable, Equatable, Sendable {
         case .highlightsImport: "highlightsImport"
         case .hardcoverSync: "hardcoverSync"
         case .readingHistory: "readingHistory"
+        case .readwiseBooks: "readwiseBooks"
         case .libraryCard: "libraryCard"
         case .problemReport: "problemReport"
         case .extension(let shown): "extension.\(shown.id)"
@@ -143,7 +150,7 @@ extension AppModel {
     /// add an Audible book), Send to Phone, Merge Books, Manage Genres, the preview of
     /// "Update files…", Fill in Genres, the editor of a smart shelf, Link Audible
     /// Account, Import Audible Library, Import Kindle Library, the highlights of a book,
-    /// the passport of a book, Import Highlights, Bring In Reading History, Make a Library Card, Report a Problem, and a sheet an extension has put up.
+    /// the passport of a book, Import Highlights, Bring In Reading History, Bring In From Readwise Books, Make a Library Card, Report a Problem, and a sheet an extension has put up.
     ///
     /// PH28: while Send to Phone is open, what it is doing is shown in its own sheet,
     /// which stays up: the progress sheet does not take its place. MG7: the same for
@@ -155,7 +162,7 @@ extension AppModel {
     ///   enough for its progress to be shown: a short one shows no sheet.
     public func windowSheet(progressDue: Bool) -> WindowSheet? {
         if progressDue, sendSession == nil, mergeSession == nil, genreManager == nil, shelfEditor == nil,
-           highlights == nil, readingHistory == nil, let label = progressSheetLabel
+           highlights == nil, readingHistory == nil, readwiseBooks == nil, let label = progressSheetLabel
         {
             return .progress(label)
         }
@@ -183,6 +190,7 @@ extension AppModel {
         if let highlightsImport { return .highlightsImport(SheetObject(highlightsImport)) }
         if let hardcoverSync { return .hardcoverSync(SheetObject(hardcoverSync)) }
         if let readingHistory { return .readingHistory(SheetObject(readingHistory)) }
+        if let readwiseBooks { return .readwiseBooks(SheetObject(readwiseBooks)) }
         if let libraryCard { return .libraryCard(SheetObject(libraryCard)) }
         if let problemReport { return .problemReport(problemReport) }
         if let storedExtensionSheet { return .extension(ExtensionSheetShown(storedExtensionSheet)) }

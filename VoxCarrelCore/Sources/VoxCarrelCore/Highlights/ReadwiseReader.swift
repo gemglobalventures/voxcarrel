@@ -1,15 +1,17 @@
 import Foundation
 
 public enum ReadwiseError: Error, Equatable {
-    /// Readwise did not accept the token.
+    /// Readwise did not accept the token or the sign-in.
     case refused
     case notReachable
     case unreadable
     /// Readwise asked to be left alone for longer than the app will wait.
     case busy
+    /// The account has no Readwise Books.
+    case noBooks
 }
 
-/// Reads an account's highlights from Readwise with the owner's own token. Nothing is
+/// Reads an account's highlights from Readwise with the owner's own token or sign-in. Nothing is
 /// changed there.
 public enum ReadwiseReader {
     static let host = "readwise.io"
@@ -25,11 +27,10 @@ public enum ReadwiseReader {
     ///   - updatedAfter: Only what changed since then, for looking again later.
     ///   - wait: For tests; the task sleeps otherwise.
     public static func books(
-        token: String, updatedAfter: Date? = nil, transport: any AudibleTransport,
+        key: ReadwiseKey, updatedAfter: Date? = nil, transport: any AudibleTransport,
         wait: (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
     ) async throws -> [HighlightedBook] {
-        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty, token.allSatisfy({ $0.isASCII && !$0.isWhitespace }) else { throw ReadwiseError.refused }
+        guard let authorization = key.authorization else { throw ReadwiseError.refused }
         var found: [HighlightedBook] = []
         var cursor: String?
         var waited: TimeInterval = 0
@@ -47,7 +48,7 @@ public enum ReadwiseReader {
             parts.queryItems = query.isEmpty ? nil : query
             guard let url = parts.url else { throw ReadwiseError.unreadable }
             var request = URLRequest(url: url)
-            request.setValue("Token \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             let (data, status): (Data, Int)
             do {
@@ -63,7 +64,9 @@ public enum ReadwiseReader {
                 await wait(pause)
                 continue
             }
-            guard status != 401, status != 403 else { throw ReadwiseError.refused }
+            // A page that is not Readwise's own answer says nothing of the token.
+            let isReadwises = (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
+            guard status != 401, status != 403 || !isReadwises else { throw ReadwiseError.refused }
             guard status == 200, let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let results = answer["results"] as? [Any]
             else { throw ReadwiseError.unreadable }

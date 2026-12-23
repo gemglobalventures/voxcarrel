@@ -19,6 +19,10 @@ final class FakeHardcover: AudibleTransport, @unchecked Sendable {
         lock.withLock { answers.append((data, status)) }
     }
 
+    func answer(text: String, status: Int = 200) {
+        lock.withLock { answers.append((Data(text.utf8), status)) }
+    }
+
     func send(_ request: URLRequest) async throws -> (data: Data, status: Int) {
         if fails { throw AudibleAccountError.notReachable }
         return lock.withLock {

@@ -236,7 +236,7 @@ extension LibraryStore {
 
     /// Which book holds the lines written under an id now: the id itself, or the book an
     /// entry was merged into, followed to the end.
-    private static func owners(in db: Database) throws -> (Int64) -> Int64 {
+    static func owners(in db: Database) throws -> (Int64) -> Int64 {
         var into: [Int64: Int64] = [:]
         for row in try Row.fetchAll(
             db, sql: "SELECT bookId, detail FROM bookEvent WHERE kind = ?", arguments: [BookEventKind.merged.rawValue])

@@ -70,6 +70,8 @@ import VoxCarrelFixtures
                 BookFile(path: "Calloway/Harbour Lights/notes.pdf", format: .pdf, role: .extra, position: 0),
                 BookFile(path: "Calloway/Harbour Lights/gone.m4b", format: .m4b, role: .audio, position: 1),
             ])
+        await h.model.reloadAll()
+        await h.model.settle()
         let stats = await stats(h)
         #expect(stats.library.bytes == 2_500)
     }
@@ -89,16 +91,25 @@ import VoxCarrelFixtures
             Book(metadata: BookMetadata(title: "Harbour Lights", authors: ["Ines Calloway"]), folderPath: "Calloway/Harbour Lights", needsAttention: false),
             files: [BookFile(path: "Calloway/Harbour Lights/Harbour Lights.m4b", format: .m4b, role: .audio, position: 0)]).id)
         let worker = try LibraryWorker(libraryRoot: root)
-        #expect(try await worker.statisticsRead().bytes[id] == 2_000)
+        /// As the app does: the disk is asked behind the list, and Statistics is told.
+        func bytes() async throws -> Int64? {
+            let looks = try await worker.filesToLookAt(outsideAgain: true)
+                .map { LibraryWorker.FileLook(id: $0.id, path: $0.path, size: worker.askFile($0.url)) }
+            _ = try await worker.note(looks)
+            return try await worker.statisticsRead().bytes[id]
+        }
+        // Nothing is asked by Statistics itself.
+        #expect(try await worker.statisticsRead().bytes[id] == 0)
+        #expect(try await bytes() == 2_000)
         // Rewritten where it is: the size kept is given, the disk not asked again.
         try Data(count: 9_000).write(to: audio)
-        #expect(try await worker.statisticsRead().bytes[id] == 2_000)
+        #expect(try await bytes() == 2_000)
         // Moved: asked again.
         try FileManager.default.moveItem(at: audio, to: folder.appendingPathComponent("Moved.m4b"))
         var files = try store.files(bookId: id)
         files[0].path = "Calloway/Harbour Lights/Moved.m4b"
         try store.replaceFiles(bookId: id, files: files)
-        #expect(try await worker.statisticsRead().bytes[id] == 9_000)
+        #expect(try await bytes() == 9_000)
         // A file not there to ask (a drive away) is asked again when it is back.
         let moved = folder.appendingPathComponent("Moved.m4b")
         let aside = root.appendingPathComponent("aside.m4b")
@@ -106,9 +117,9 @@ import VoxCarrelFixtures
         var later = try store.files(bookId: id)
         later[0].path = "Calloway/Harbour Lights/Later.m4b"
         try store.replaceFiles(bookId: id, files: later)
-        #expect(try await worker.statisticsRead().bytes[id] == 0)
+        #expect(try await bytes() == 0)
         try FileManager.default.moveItem(at: aside, to: folder.appendingPathComponent("Later.m4b"))
-        #expect(try await worker.statisticsRead().bytes[id] == 9_000)
+        #expect(try await bytes() == 9_000)
     }
 
     @Test func changingTheYearChangesTheFigures() async throws {

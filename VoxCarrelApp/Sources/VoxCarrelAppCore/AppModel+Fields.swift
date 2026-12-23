@@ -81,6 +81,11 @@ extension AppModel {
         return options.compactMap(\.trimmedOrNil).filter { seen.insert($0.lowercased()).inserted }
     }
 
+    /// A field's list as one line to edit: "Keep; Lend".
+    public static func choicesText(of field: CustomField) -> String {
+        field.options.joined(separator: "; ")
+    }
+
     /// The choices typed as one line, separated by semicolons.
     public static func choices(fromText text: String) -> [String] {
         choices(text.split(separator: ";").map(String.init))

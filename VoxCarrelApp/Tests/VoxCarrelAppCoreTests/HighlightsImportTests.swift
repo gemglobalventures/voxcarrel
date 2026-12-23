@@ -160,7 +160,7 @@ import VoxCarrelFixtures
         #expect(session.title == "Import Highlights")
         #expect(session.phase == .ready)
         #expect(session.sources.isEmpty)
-        #expect(session.problem == "Add a Readwise token or link your Audible account in Settings first.")
+        #expect(session.problem == "Sign in to Readwise or link your Audible account in Settings first.")
         #expect(!session.canStart && !session.canImport)
         #expect(session.closeTitle == "Close")
         session.start()

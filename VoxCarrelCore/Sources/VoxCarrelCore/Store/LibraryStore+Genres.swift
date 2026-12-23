@@ -259,7 +259,7 @@ extension LibraryStore {
     /// When nothing at all was changed, nothing is recorded and false is returned.
     @discardableResult
     func changeGenreList(
-        label: String, snapshot: (GenreListSnapshot) throws -> Data,
+        label: String, snapshot: (GenreListSnapshot, [ShelfRuleChange]) throws -> Data,
         _ change: (Database, GenreListing) throws -> [GenreRename]
     ) throws -> Bool {
         try dbQueue.write { db in
@@ -282,11 +282,16 @@ extension LibraryStore {
                 }
             }
 
+            // A genre that is gone for good has no name for a rule to follow it to.
+            let rules = try Self.shelfRules(
+                following: renames.compactMap { rename in rename.to.map { .genre(from: rename.from, to: $0) } }, in: db)
+            try Self.write(rules, in: db)
+
             let after = try Self.genreRows(db)
             let rowsBefore = before.filter { row in after.first { $0.id == row.id } != row }
             let addedIds = after.map(\.id).filter { id in !before.contains { $0.id == id } }
             guard !rowsBefore.isEmpty || !addedIds.isEmpty || !books.isEmpty else { return false }
-            let data = try snapshot(GenreListSnapshot(rowsBefore: rowsBefore, addedIds: addedIds, books: books))
+            let data = try snapshot(GenreListSnapshot(rowsBefore: rowsBefore, addedIds: addedIds, books: books), rules)
             try Self.replaceJournal(db, label: label, moves: [], snapshot: data)
             return true
         }
@@ -297,7 +302,7 @@ extension LibraryStore {
     /// had. Its batch, the journal's newest, is taken out in the same transaction.
     ///
     /// A genre added since under a name that a restored one had takes that one's place.
-    func restoreGenreList(_ saved: GenreListSnapshot) throws {
+    func restoreGenreList(_ saved: GenreListSnapshot, shelfRules: [ShelfRuleChange] = []) throws {
         try dbQueue.write { db in
             let restoredIds = saved.rowsBefore.map(\.id)
             for id in restoredIds + saved.addedIds {
@@ -316,6 +321,7 @@ extension LibraryStore {
             for book in saved.books {
                 try Self.setGenres(db, book.genres, ofBook: book.bookId)
             }
+            try Self.write(shelfRules.map(\.undone), in: db)
             try Self.popJournal(db)
         }
     }

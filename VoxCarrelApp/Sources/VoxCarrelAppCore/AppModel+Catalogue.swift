@@ -131,8 +131,9 @@ extension AppModel {
                 try? await Task.sleep(nanoseconds: Self.awayPollNanoseconds)
                 guard let self, self.worker === worker, self.libraryIsAway else { return }
                 if await worker.booksAreReachable() {
-                    // Not while something is being answered or edited: the next look will do.
-                    guard self.busyLabel == nil, !self.hasUnsavedChanges, self.canShowExtensionSheet else { continue }
+                    // Not while something is being answered, edited or read: opening takes
+                    // every message down. The next look will do.
+                    guard self.busyLabel == nil, self.alert == nil, !self.hasUnsavedChanges, self.canShowExtensionSheet else { continue }
                     await self.openLibrary()
                     return
                 }
@@ -165,17 +166,24 @@ extension AppModel {
     /// Stops when another library is opened.
     func watchOutsidePlaces(with worker: LibraryWorker) {
         Task { [weak self] in
-            var known = try? await worker.outsidePlacesReached()
             while true {
                 try? await Task.sleep(nanoseconds: Self.outsidePollNanoseconds)
                 // The model is not held while the places are asked: a look that is
                 // waiting must not keep a model alive that has been let go.
                 guard self?.worker === worker else { return }
-                guard let now = try? await worker.outsidePlacesReached(), now != known else { continue }
+                guard let now = try? await worker.outsidePlacesReached() else { continue }
                 guard let self, self.worker === worker else { return }
+                // Compared with what they were as the files were last looked for, so that a
+                // drive that came while the library was opening is noticed.
+                // A place that is new, or that no book is in any more, has not gone or come.
+                let seen = self.outsidePlacesSeen ?? now
+                guard now.contains(where: { seen[$0.key] != nil && seen[$0.key] != $0.value }) else {
+                    self.outsidePlacesSeen = now
+                    continue
+                }
                 // Not while something is being done: the next look will do.
                 guard self.busyLabel == nil else { continue }
-                known = now
+                self.outsidePlacesSeen = now
                 await self.outsidePlacesChanged()
             }
         }

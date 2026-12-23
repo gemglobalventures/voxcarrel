@@ -568,6 +568,7 @@ extension AppModel {
     public var canBringInHeldList: Bool {
         isLibraryOpen && busyLabel == nil && storedPrompt == nil && heldListOffer == nil && review == nil
             && layoutPreview == nil && heldListFile == nil && !isAddingHeldBook && readingHistory == nil
+            && readwiseBooks == nil
     }
 
     /// A list file has been chosen whose place is not known from the file: asks where

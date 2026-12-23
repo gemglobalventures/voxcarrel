@@ -57,26 +57,26 @@ import Testing
         let two: [String: Any] = ["results": [Self.readwiseBook("Two", author: "B", asin: "B2", highlights: [Self.readwiseHighlight(2, "y")])], "nextPageCursor": NSNull()]
         transport.answers["/api/v2/export"] = (try JSONSerialization.data(withJSONObject: one), 200)
         transport.answers["/api/v2/export?pageCursor=77"] = (try JSONSerialization.data(withJSONObject: two), 200)
-        let books = try await ReadwiseReader.books(token: " tok123 \n", transport: transport)
+        let books = try await ReadwiseReader.books(key: .token(" tok123 \n"), transport: transport)
         #expect(books.map(\.title) == ["One", "Two"])
         #expect(transport.asked.count == 2 && transport.asked.allSatisfy { $0.url?.host == "readwise.io" })
         #expect(transport.asked.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Token tok123" })
 
         transport.answers["/api/v2/export"] = (Data("{}".utf8), 401)
-        await #expect(throws: ReadwiseError.refused) { _ = try await ReadwiseReader.books(token: "tok", transport: transport) }
+        await #expect(throws: ReadwiseError.refused) { _ = try await ReadwiseReader.books(key: .token("tok"), transport: transport) }
         // A token that is no token is not sent anywhere.
         let before = transport.asked.count
-        await #expect(throws: ReadwiseError.refused) { _ = try await ReadwiseReader.books(token: "  ", transport: transport) }
+        await #expect(throws: ReadwiseError.refused) { _ = try await ReadwiseReader.books(key: .token("  "), transport: transport) }
         #expect(transport.asked.count == before)
         // Asked to slow down, the app waits and asks again; for ever, it gives up.
         transport.answers["/api/v2/export"] = (Data("{}".utf8), 429)
         var waits = 0
         await #expect(throws: ReadwiseError.busy) {
-            _ = try await ReadwiseReader.books(token: "tok", transport: transport) { _ in waits += 1 }
+            _ = try await ReadwiseReader.books(key: .token("tok"), transport: transport) { _ in waits += 1 }
         }
         #expect(waits >= 3)
         transport.fails = true
-        await #expect(throws: ReadwiseError.notReachable) { _ = try await ReadwiseReader.books(token: "tok", transport: transport) }
+        await #expect(throws: ReadwiseError.notReachable) { _ = try await ReadwiseReader.books(key: .token("tok"), transport: transport) }
     }
 
     @Test func HL3_marksMadeWhileListeningAreHighlightsPlacedByTime() throws {

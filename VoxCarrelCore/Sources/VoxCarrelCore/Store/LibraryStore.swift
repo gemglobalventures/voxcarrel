@@ -669,6 +669,14 @@ public final class LibraryStore: Sendable {
                 BEGIN UPDATE book SET gaveUp = 0 WHERE id = NEW.id; END
                 """)
         }
+        migrator.registerMigration("v34") { db in
+            // The time spent with each book, and which book here a book of Readwise Books is.
+            try addReadingSessions(db)
+        }
+        migrator.registerMigration("v35") { db in
+            // What Readwise Books said when it was brought in: the same is not brought in again.
+            try addReadwiseTaken(db)
+        }
         return migrator
     }
 
@@ -799,11 +807,13 @@ public final class LibraryStore: Sendable {
 
     // MARK: Paths
 
-    /// Absolute location of a stored file.
+    /// Absolute location of a stored file. Said to be a file, so that the disk is not
+    /// asked whether it is a folder: over a network drive that takes about ten
+    /// milliseconds for each file of a list.
     public func url(for file: BookFile) -> URL {
         file.path.hasPrefix("/")
-            ? URL(fileURLWithPath: file.path)
-            : libraryRoot.appendingPathComponent(file.path)
+            ? URL(fileURLWithPath: file.path, isDirectory: false)
+            : libraryRoot.appendingPathComponent(file.path, isDirectory: false)
     }
 
     /// Where each file that belongs to a book and may be one of the files named is, with
@@ -825,7 +835,7 @@ public final class LibraryStore: Sendable {
                     var info = stat()
                     guard lstat(full, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { continue }
                 }
-                found.append((row["bookId"], URL(fileURLWithPath: full)))
+                found.append((row["bookId"], URL(fileURLWithPath: full, isDirectory: false)))
             }
             return found
         }

@@ -653,6 +653,7 @@ private struct ReadingControls: View {
         .accessibilityIdentifier("inspector.readDates")
 
         ReadingsEditor()
+        TimeSpentOnBook()
 
         if let summary = detail.audioSummaryText {
             Label(summary, systemImage: "clock")
