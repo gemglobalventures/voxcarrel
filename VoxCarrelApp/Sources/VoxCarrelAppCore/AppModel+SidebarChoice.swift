@@ -83,14 +83,18 @@ extension AppModel {
 
     /// The row the sidebar lights for what the window shows.
     /// The books of a figure light Statistics, and so does the Badges page while Badges
-    /// is not in the sidebar, so that a click there goes back to it.
+    /// is not in the sidebar and Statistics is; with both off, nothing is lit.
     public var sidebarHighlight: SidebarItem? {
         switch sidebarSelection {
         case .statisticsBooks: .statistics
-        case .badges where !isInSidebar(.badges): .statistics
+        case .badges where !isInSidebar(.badges): isInSidebar(.statistics) ? .statistics : nil
         default: sidebarSelection
         }
     }
+
+    /// Whether the Badges page has a bar back to Statistics: while Badges is off the
+    /// sidebar and Statistics is on it.
+    public var badgesLeadsBackToStatistics: Bool { !isInSidebar(.badges) && isInSidebar(.statistics) }
 
     /// The lines of the sidebar's Reading section, after the Library's lists: Statistics
     /// and Badges, those not turned off.
