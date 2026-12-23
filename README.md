@@ -15,7 +15,7 @@ A modern replacement for Calibre that treats audiobooks and ebooks as equals, wi
 
 VoxCarrel organizes your files into a tidy folder layout, writes metadata and covers directly into the files, and looks books up online. It manages files you already own; it is not a store or a downloader.
 
-> **Version 1.1:** Everything described below works today, verified by ~4,400 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
+> **Version 1.2:** Everything described below works today, verified by ~4,500 automated tests and benchmarked on a 10,000-book library. Signed and notarized by Apple, with built-in auto-updates. Start with the built-in **Demo Library**, then import your own books by copy (with 20-step undo) until you trust it.
 
 [![A 30-second demo: a folder of 130 loose files is dropped on VoxCarrel, reviewed, and becomes a sorted library with covers](Screenshots/demo.jpg)](https://voxcarrel.com/)
 
@@ -118,7 +118,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **Online lookup:** Fetch metadata and covers from **Open Library**, **Audible** (multi-region), and optionally **Library of Congress**. Comics look up via **Grand Comics Database** and **Metron**.
 - **Audio & ebook inspection:** View audiobook chapters, measure/repair inaccurate MP3 duration headers, count EPUB words/pages, and generate clean typographic covers for coverless books.
 - **Series & missing books:** Group series in order across local files, Audible, and Kindle, and check **Audible**, **[Hardcover](https://hardcover.app)** (once connected) or **Wikidata** to reveal books you're missing. Books are matched to a series list by ISBN first, then by title and author.
-- **Up Next & smart shelves:** Automatically queues in-progress reads and the next book in started series, plus live-updating smart shelves (e.g., *unread audiobooks under 6 hours*).
+- **Up Next & smart shelves:** Automatically queues in-progress reads and the next book in started series, plus live-updating smart shelves (e.g., *unread audiobooks under 6 hours*). A rule can say "not" (*genre is not Horror*), and one finds the books with no description for Look Up to fill in.
 - **Author & narrator pages:** Totals, listening hours, completion stats, and one-click global renaming to merge spelling variants.
 
 ### Reading History, Statistics & People
