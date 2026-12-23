@@ -247,8 +247,8 @@ struct SidebarView: View {
     /// The list always has one item selected: clicking empty space changes nothing.
     private var selection: Binding<SidebarItem?> {
         Binding(
-            // The books of a figure are still of the Statistics place.
-            get: { model.sidebarSelection == .statisticsBooks ? .statistics : model.sidebarSelection },
+            // The books of a figure, and Badges while it is off the sidebar, light Statistics.
+            get: { model.sidebarHighlight },
             set: { item in
                 if let item { model.sidebarSelection = item }
             })

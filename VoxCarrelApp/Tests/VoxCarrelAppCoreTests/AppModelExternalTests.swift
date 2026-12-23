@@ -92,10 +92,10 @@ private let glassASIN = "B0GLASSTID"
         // nothing (no watch folder, no Kindle book, no hidden book shown) are not there.
         let all = h.model.libraryEntries
         #expect(all.first == .allBooks && all.last == .needsAttention && all.contains(.upNext) && all.contains(.notDownloaded))
-        #expect(h.model.readingEntries == [.statistics, .badges])
+        #expect(h.model.readingEntries == [.statistics])
         #expect(all.firstIndex(of: .onAudible)! + 1 == all.firstIndex(of: .notDownloaded)!)
         #expect(!all.contains(.inbox) && !all.contains(.hidden))
-        #expect(SidebarItem.choices.allSatisfy { h.model.isInSidebar($0) })
+        #expect(SidebarItem.choices.filter { $0 != .badges }.allSatisfy { h.model.isInSidebar($0) })
 
         // Not Downloaded turned off while it is being looked at: the window goes to All
         // Books, and what is not here is no longer counted above On Audible.
@@ -133,6 +133,60 @@ private let glassASIN = "B0GLASSTID"
         let third = h.relaunched()
         await third.start()
         #expect(third.isInSidebar(.notDownloaded) && !third.isInSidebar(.ebooks))
+    }
+
+    /// Badges starts off the sidebar: the Statistics card leads to it. Whoever wants it
+    /// there turns it on in Settings, and it stays on.
+    @Test func badgesIsOffTheSidebarUntilTurnedOn() async throws {
+        let root = try makeTempDir()
+        try DemoContent.makeLibrary(at: root)
+        let h = try Harness(root: root)
+        await h.model.start()
+        #expect(!h.model.isInSidebar(.badges))
+        #expect(h.model.readingEntries == [.statistics])
+
+        // The page still opens, from the Statistics card, with Statistics lit in the sidebar.
+        h.model.sidebarSelection = .badges
+        await h.model.settle()
+        #expect(h.model.booksContent == .badges)
+        #expect(h.model.sidebarHighlight == .statistics)
+
+        h.model.setInSidebar(.badges, true)
+        #expect(h.model.readingEntries == [.statistics, .badges])
+        #expect(h.model.sidebarHighlight == .badges)
+
+        let again = h.relaunched()
+        await again.start()
+        #expect(again.isInSidebar(.badges) && again.readingEntries == [.statistics, .badges])
+        again.setInSidebar(.badges, false)
+        #expect(!again.isInSidebar(.badges))
+        let third = h.relaunched()
+        await third.start()
+        #expect(!third.isInSidebar(.badges) && third.readingEntries == [.statistics])
+    }
+
+    /// A figure of Statistics opens its books with Statistics still lit.
+    @Test func theBooksOfAFigureLightStatistics() async throws {
+        let h = try await Harness.demo()
+        let ids = Array(h.model.rows.prefix(2).map(\.id))
+        h.model.statistics.show(ids, titled: "Two books")
+        await h.model.latestReload?.value
+        #expect(h.model.sidebarSelection == .statisticsBooks)
+        #expect(h.model.sidebarHighlight == .statistics)
+    }
+
+    /// With Statistics turned off too, the Badges page, opened by a new badge's strip,
+    /// lights nothing and offers no way back to a page the sidebar does not have.
+    @Test func badgesWithStatisticsOffLightsNothing() async throws {
+        let h = try await Harness.demo()
+        h.model.setInSidebar(.statistics, false)
+        h.model.sidebarSelection = .badges
+        await h.model.settle()
+        #expect(h.model.booksContent == .badges)
+        #expect(h.model.sidebarHighlight == nil)
+        #expect(!h.model.badgesLeadsBackToStatistics)
+        h.model.setInSidebar(.statistics, true)
+        #expect(h.model.sidebarHighlight == .statistics && h.model.badgesLeadsBackToStatistics)
     }
 
     /// With no book of Audible's brought over, the line would only repeat On Audible.

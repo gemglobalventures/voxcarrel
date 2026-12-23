@@ -21,6 +21,10 @@ extension SidebarItem {
         .onKindle, .unread, .inProgress, .finished, .needsAttention, .statistics, .badges,
     ]
 
+    /// The lists that start off: Badges, which the Statistics card leads to. Whoever
+    /// wants one in the sidebar turns it on, and that is remembered instead.
+    static let offToBeginWith: Set<SidebarItem> = [.badges]
+
     /// The name a turned-off list is remembered by; nil for one that cannot be turned off.
     var choiceKey: String? {
         SidebarItem.choices.contains(self) ? String(describing: self) : nil
@@ -29,11 +33,13 @@ extension SidebarItem {
 
 extension AppModel {
     static let sidebarOffKey = "sidebarListsOff"
+    static let sidebarOnKey = "sidebarListsOn"
 
     /// Whether the owner has this list of the Library section turned on. True of
     /// everything that cannot be turned off.
     public func isInSidebar(_ item: SidebarItem) -> Bool {
         guard let key = item.choiceKey else { return true }
+        if SidebarItem.offToBeginWith.contains(item) { return sidebarOn.contains(key) }
         return !sidebarOff.contains(key)
     }
 
@@ -41,8 +47,13 @@ extension AppModel {
     /// being looked at when it is turned off gives way to All Books.
     public func setInSidebar(_ item: SidebarItem, _ shown: Bool) {
         guard let key = item.choiceKey, isInSidebar(item) != shown else { return }
-        if shown { sidebarOff.remove(key) } else { sidebarOff.insert(key) }
-        defaults.set(sidebarOff.sorted(), forKey: Self.sidebarOffKey)
+        if SidebarItem.offToBeginWith.contains(item) {
+            if shown { sidebarOn.insert(key) } else { sidebarOn.remove(key) }
+            defaults.set(sidebarOn.sorted(), forKey: Self.sidebarOnKey)
+        } else {
+            if shown { sidebarOff.remove(key) } else { sidebarOff.insert(key) }
+            defaults.set(sidebarOff.sorted(), forKey: Self.sidebarOffKey)
+        }
         let lookedAt = sidebarSelection == item || (item == .statistics && sidebarSelection == .statisticsBooks)
         if !shown, lookedAt { sidebarSelection = .allBooks }
     }
@@ -69,6 +80,21 @@ extension AppModel {
         ]
         return order.filter { hasSomething($0) && isInSidebar($0) }
     }
+
+    /// The row the sidebar lights for what the window shows.
+    /// The books of a figure light Statistics, and so does the Badges page while Badges
+    /// is not in the sidebar and Statistics is; with both off, nothing is lit.
+    public var sidebarHighlight: SidebarItem? {
+        switch sidebarSelection {
+        case .statisticsBooks: .statistics
+        case .badges where !isInSidebar(.badges): isInSidebar(.statistics) ? .statistics : nil
+        default: sidebarSelection
+        }
+    }
+
+    /// Whether the Badges page has a bar back to Statistics: while Badges is off the
+    /// sidebar and Statistics is on it.
+    public var badgesLeadsBackToStatistics: Bool { !isInSidebar(.badges) && isInSidebar(.statistics) }
 
     /// The lines of the sidebar's Reading section, after the Library's lists: Statistics
     /// and Badges, those not turned off.

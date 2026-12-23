@@ -282,6 +282,11 @@ private struct BooksView: View {
                 StatisticsBackBar(title: pick.title) { model.sidebarSelection = .statistics }
                 Divider()
             }
+            // Badges off the sidebar is reached from Statistics, and goes back to it.
+            if model.sidebarSelection == .badges, model.badgesLeadsBackToStatistics {
+                StatisticsBackBar(title: "Badges") { model.sidebarSelection = .statistics }
+                Divider()
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let bar = model.statusBar {
