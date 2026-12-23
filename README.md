@@ -2,7 +2,7 @@
 
 **A native Mac app for managing your personal library of audiobooks, ebooks, and comics.**
 
-A modern replacement for Calibre that treats audiobooks and ebooks as equals—with comics and manga beside them, and **one entry per book** regardless of how many formats you own it in.
+A modern replacement for Calibre that treats audiobooks and ebooks as equals, with comics and manga beside them, and **one entry per book** regardless of how many formats you own it in.
 
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple)](https://github.com/gemglobalventures/voxcarrel/releases)
 [![Latest Release](https://img.shields.io/github/v/release/gemglobalventures/voxcarrel?label=release)](https://github.com/gemglobalventures/voxcarrel/releases)
@@ -19,7 +19,7 @@ VoxCarrel organizes your files into a tidy folder layout, writes metadata and co
 
 [![A 30-second demo: a folder of 130 loose files is dropped on VoxCarrel, reviewed, and becomes a sorted library with covers](Screenshots/demo.jpg)](https://voxcarrel.com/)
 
-**[Watch the 30-second demo](https://voxcarrel.com/)** — a folder of 130 loose files, dropped in, reviewed, and sorted with covers.
+**[Watch the 30-second demo](https://voxcarrel.com/)**: a folder of 130 loose files, dropped in, reviewed, and sorted with covers.
 
 ![The library as a cover grid, with series shown as stacks of covers and one book open in the inspector](Screenshots/library-grid.png)
 
@@ -38,9 +38,9 @@ VoxCarrel organizes your files into a tidy folder layout, writes metadata and co
 
 ## Why VoxCarrel?
 
-- **One entry per book.** Your audiobook, EPUB, companion PDF, and Audible/Kindle ownership live under a single book—not four duplicates.
+- **One entry per book.** Your audiobook, EPUB, companion PDF, and Audible/Kindle ownership live under a single book, not four duplicates.
 - **Tidy files, no lock-in.** Organizes folders your way, embeds metadata and covers into files, and writes standard `metadata.opf` (Calibre) and `metadata.json` (Audiobookshelf) sidecars.
-- **Safe by default.** Every import goes through a review sheet, and the last 20 operations—including file moves and merges—can be undone (`⌥⌘Z`).
+- **Safe by default.** Every import goes through a review sheet, and the last 20 operations (including file moves and merges) can be undone (`⌥⌘Z`).
 - **Your whole library in one place.** Local files alongside what you own on Audible and Kindle, bought from Libro.fm, or hold on Libby, Kobo, Apple Books and other places.
 - **Highlights attached to books.** Pull from Readwise, Kindle `My Clippings.txt`, Kobo, and Audible, then export to Markdown, [Obsidian](https://obsidian.md), or [Bear](https://bear.app).
 - **Local and private.** Just a folder and SQLite database on your Mac. Nothing leaves your machine until you ask.
@@ -86,8 +86,8 @@ brew install --cask gemglobalventures/tap/voxcarrel
 - **Audible & Kindle libraries:** Link your Amazon account to see the books you own there alongside local files. Books you already have are marked, not added twice.
 - **Libro.fm:** **File ▸ Import From ▸ Libro.fm File…** reads the list saved from your Libro.fm Library page: books you have are marked as bought there (with their ISBNs), the rest are added as entries, and you see the counts first. DRM-free audio downloaded from Libro.fm imports like any other file and is marked as bought there automatically.
 - **Audiobookshelf:** **File ▸ Import From ▸ Audiobookshelf…** signs in to your own server, lists its books against your library, and brings in the ones you lack with their files, details and covers. What you have heard comes with them: started and finished status with their dates, your bookmarks, and where you had got to, kept as highlights at their times. Run it again any time: nothing is brought in twice, and nothing on the server is changed.
-- **Books held anywhere else:** Use **Also Held On…** in the inspector to mark a book as held, or **Book ▸ Add Book Held Elsewhere…** to add one you have no files of, on Apple Books, Google Play Books, Kobo, Nook, Chirp, Everand, Spotify, Libby, Hoopla, BorrowBox, cloudLibrary, or a place you name—purchased, included with a subscription, borrowed until a date, or saved. VoxCarrel signs in to none of these; it records what you tell it.
-- **Books from a list:** **File ▸ Import From ▸ List File…** reads any CSV with a `Title` column (optionally `Author`, `Series`, `Number`, `ISBN`, `Format`, `Place`, `How`), or a Goodreads export, asks where those books are held, and shows what would be marked and added before anything changes—handy for completing a series from books you keep in other apps.
+- **Books held anywhere else:** Use **Also Held On…** in the inspector to mark a book as held, or **Book ▸ Add Book Held Elsewhere…** to add one you have no files of, on Apple Books, Google Play Books, Kobo, Nook, Chirp, Everand, Spotify, Libby, Hoopla, BorrowBox, cloudLibrary, or a place you name: purchased, included with a subscription, borrowed until a date, or saved. VoxCarrel signs in to none of these; it records what you tell it.
+- **Books from a list:** **File ▸ Import From ▸ List File…** reads any CSV with a `Title` column (optionally `Author`, `Series`, `Number`, `ISBN`, `Format`, `Place`, `How`), or a Goodreads export, asks where those books are held, and shows what would be marked and added before anything changes. Handy for completing a series from books you keep in other apps.
 
 <details>
 <summary>More importing details (deduplication, iCloud, upgrade swaps)</summary>
@@ -150,7 +150,7 @@ brew install --cask gemglobalventures/tap/voxcarrel
 
 1. Create a new, empty library folder **outside** cloud-synced folders like iCloud Drive or Dropbox (the live SQLite database should not be synced while open, and one library should not be opened on two Macs simultaneously).
 2. Import a small batch first with **"Copy files, leave originals in place"** checked.
-3. Verify the folder layout (`Settings ▸ General ▸ Folder Layout`) and metadata—remember **`⌥⌘Z` (Undo)** reverses up to 20 operations, files and all.
+3. Verify the folder layout (`Settings ▸ General ▸ Folder Layout`) and metadata. Remember **`⌥⌘Z` (Undo)** reverses up to 20 operations, files and all.
 
 ---
 
@@ -194,11 +194,11 @@ Have a real-world library edge case or feature idea? [Open an issue](https://git
 
 ## Building from Source
 
-Requires **macOS 15+** and **Swift 6** (Xcode 16+). No `.xcodeproj`—open `Package.swift` directly in Xcode.
+Requires **macOS 15+** and **Swift 6** (Xcode 16+). No `.xcodeproj`: open `Package.swift` directly in Xcode.
 
 ### Project Layout
-- `VoxCarrelCore/` — UI-free engine: scanning, filing, tagging, catalogue database, and online lookup.
-- `VoxCarrelApp/` — `VoxCarrelAppCore` (headless view models/state), `VoxCarrelUI` (pure SwiftUI views), and `VoxCarrel` (executable).
+- `VoxCarrelCore/`: the UI-free engine for scanning, filing, tagging, the catalogue database, and online lookup.
+- `VoxCarrelApp/`: `VoxCarrelAppCore` (headless view models/state), `VoxCarrelUI` (pure SwiftUI views), and `VoxCarrel` (executable).
 
 ### Build & Test
 ```bash
@@ -232,7 +232,7 @@ Code contributions require signing the [Contributor Licence Agreement](https://g
 
 Built with [TagLib](https://taglib.org) (via [CXXTagLib](https://github.com/sbooth/CXXTagLib), LGPL 2.1 / MPL 1.1), [GRDB.swift](https://github.com/groue/GRDB.swift) (MIT), and [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) (MIT). Full notices are under **Help ▸ Acknowledgements**.
 
-Indebted to [calibre](https://calibre-ebook.com) by Kovid Goyal—VoxCarrel contains none of calibre's code, but reads calibre libraries, writes `metadata.opf`, and delegates optional format conversion to calibre when installed.
+Indebted to [calibre](https://calibre-ebook.com) by Kovid Goyal. VoxCarrel contains none of calibre's code, but reads calibre libraries, writes `metadata.opf`, and delegates optional format conversion to calibre when installed.
 
 ## Support & Licence
 
