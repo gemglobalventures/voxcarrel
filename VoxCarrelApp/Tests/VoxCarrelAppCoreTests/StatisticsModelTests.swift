@@ -365,9 +365,12 @@ import VoxCarrelFixtures
 
     @Test func statisticsIsTheLastOfTheLibrarysListsAndCanBeTurnedOff() async throws {
         let h = try await Harness.demo()
-        // Statistics and Badges have a section of their own, Reading, after the Library's lists.
-        #expect(h.model.readingEntries == [.statistics, .badges] && SidebarItem.choices.suffix(2) == [.statistics, .badges])
+        // Statistics and Badges have a section of their own, Reading, after the Library's
+        // lists; Badges starts off it, and the Statistics card leads there.
+        #expect(h.model.readingEntries == [.statistics] && SidebarItem.choices.suffix(2) == [.statistics, .badges])
         #expect(!h.model.libraryEntries.contains(.statistics) && !h.model.libraryEntries.contains(.badges))
+        h.model.setInSidebar(.badges, true)
+        #expect(h.model.readingEntries == [.statistics, .badges])
         // Turned off while one of its lists of books is open, the sidebar goes back to All Books.
         h.model.sidebarSelection = .statisticsBooks
         h.model.setInSidebar(.statistics, false)
