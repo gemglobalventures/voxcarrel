@@ -28,6 +28,7 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 
 - [ ] Find scattered books across your Mac and network drives
 - [ ] See books by place: which drive or folder each is kept on
+- [ ] Books kept on your Audiobookshelf, Plex or Grimmory server, left where they are, as books on a network drive are
 - [ ] The copies an import set aside, listed with their sizes
 - [ ] Import from a network drive that counts from the start and can be stopped
 - [ ] Zip and rar archives opened in the Inbox
