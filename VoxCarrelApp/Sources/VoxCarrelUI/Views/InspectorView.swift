@@ -670,14 +670,11 @@ private struct ReadingControls: View {
     @Environment(AppModel.self) private var model
     let detail: BookDetail
 
-    var body: some View {
-        let book = detail.row.book
-        let id = detail.row.id
-
+    private func statusPicker(_ status: ReadStatus, _ id: Int64) -> some View {
         Picker(
             "Read status",
             selection: Binding(
-                get: { book.readStatus },
+                get: { status },
                 set: { status in
                     Task { await model.setReadStatus(status, for: [id]) }
                 })
@@ -686,8 +683,19 @@ private struct ReadingControls: View {
                 Text(status.title).tag(status)
             }
         }
-        .pickerStyle(.segmented)
         .labelsHidden()
+    }
+
+    var body: some View {
+        let book = detail.row.book
+        let id = detail.row.id
+
+        // Side by side where all four fit the column; else as a menu. They must not make
+        // the column, and the window with it, wider.
+        ViewThatFits(in: .horizontal) {
+            statusPicker(book.readStatus, id).pickerStyle(.segmented)
+            statusPicker(book.readStatus, id).pickerStyle(.menu).fixedSize()
+        }
         .accessibilityIdentifier("inspector.readStatus")
 
         ForEach(book.readDateLines(), id: \.self) { line in
