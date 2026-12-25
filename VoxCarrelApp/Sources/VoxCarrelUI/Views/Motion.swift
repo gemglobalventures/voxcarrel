@@ -123,7 +123,7 @@ struct PassingLight: View {
 
     var body: some View {
         GeometryReader { box in
-            LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, .white.opacity(0.32), .clear], startPoint: .leading, endPoint: .trailing)
                 .frame(width: box.size.width * 0.7, height: box.size.height * 1.5)
                 .rotationEffect(.degrees(18))
                 .offset(x: hasPassed ? box.size.width * 1.4 : -box.size.width * 1.2, y: -box.size.height * 0.25)

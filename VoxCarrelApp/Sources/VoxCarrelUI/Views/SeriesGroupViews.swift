@@ -228,7 +228,7 @@ private struct CoverStack: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How far each turns, about its foot, when the stack is fanned out.
-    private static let turns: [Double] = [-3, 4, 11]
+    private static let turns: [Double] = [-3, 3, 7]
 
     /// How much of the box one cover takes: the rest is the steps of those behind it.
     private static let scale: CGFloat = 0.86

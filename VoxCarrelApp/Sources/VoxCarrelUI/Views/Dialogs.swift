@@ -382,15 +382,22 @@ private struct Questions: ViewModifier {
 private struct ProgressSheet: View {
     @Environment(AppModel.self) private var model
     let label: String
+    /// The import as it last was: the shelf stays until the sheet has gone.
+    @State private var lastShow: ImportShow?
 
     var body: some View {
-        if let show = model.importShow, show.total > 1 {
-            ImportShowView(show: show, label: label)
-                .padding(20)
-                .frame(width: 500)
-                .interactiveDismissDisabled()
-        } else {
-            spinner
+        Group {
+            if let show = model.importShow ?? lastShow, show.total > 1 {
+                ImportShowView(show: show, label: label)
+                    .padding(20)
+                    .frame(width: 500)
+                    .interactiveDismissDisabled()
+            } else {
+                spinner
+            }
+        }
+        .onChange(of: model.importShow, initial: true) { _, show in
+            if let show { lastShow = show }
         }
     }
 
