@@ -384,6 +384,17 @@ private struct ProgressSheet: View {
     let label: String
 
     var body: some View {
+        if let show = model.importShow, show.total > 1 {
+            ImportShowView(show: show, label: label)
+                .padding(20)
+                .frame(width: 500)
+                .interactiveDismissDisabled()
+        } else {
+            spinner
+        }
+    }
+
+    private var spinner: some View {
         HStack(spacing: 12) {
             ProgressView()
                 .controlSize(.small)

@@ -66,6 +66,7 @@ extension AppModel {
         // Edits that were written are the book's own values now. Edits that were not
         // stay in the draft, to be tried again or discarded.
         let everyBookSaved = await write(edits, with: worker)
+        if everyBookSaved { editingBook = nil }
         await finish(keepEdits: !everyBookSaved)
     }
 

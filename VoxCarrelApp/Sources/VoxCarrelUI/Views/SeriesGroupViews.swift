@@ -122,12 +122,15 @@ struct SeriesGroupFormatBadges: View {
 struct SeriesGridItem: View {
     let model: AppModel
     let group: SeriesGroup
+    let motion: GridMotion
     var isGridFocused: FocusState<Bool>.Binding
+    @State private var isLifted = false
 
     var body: some View {
         let isSelected = model.itemSelection.contains(group.id)
         SeriesGridCell(
-            model: model, group: group, isSelected: isSelected, isPartlySelected: model.isPartlySelected(group)
+            model: model, group: group, isSelected: isSelected, isPartlySelected: model.isPartlySelected(group),
+            isLifted: isLifted
         )
         .overlay {
             ClickCatcher(toolTip: group.summaryText) {
@@ -140,6 +143,8 @@ struct SeriesGridItem: View {
         .contextMenu {
             BookContextMenu(model: model, ids: model.contextTarget(forItem: group.id))
         }
+        .liftsUnderPointer($isLifted, in: motion)
+        .comingOutOfStack(motion.opening)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(group.summaryText)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -153,7 +158,9 @@ struct SeriesGridItem: View {
     private func clicked(modifiers: NSEvent.ModifierFlags, clickCount: Int) {
         switch clickCount {
         case 1: model.clickItem(group.id, modifiers: GridClicks.selectionModifiers(modifiers))
-        case 2: model.openItems([group.id])
+        case 2:
+            motion.noteOpening()
+            model.openItems([group.id])
         default: break
         }
     }
@@ -167,6 +174,8 @@ private struct SeriesGridCell: View {
     let group: SeriesGroup
     let isSelected: Bool
     let isPartlySelected: Bool
+    /// The pointer is on it: the books behind the first spread out.
+    var isLifted = false
 
     var body: some View {
         let outline = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -175,7 +184,7 @@ private struct SeriesGridCell: View {
             Color.clear
                 .aspectRatio(CoverPlaceholder.aspectRatio, contentMode: .fit)
                 .overlay {
-                    CoverStack(rows: group.coverRows)
+                    CoverStack(rows: group.coverRows, isFanned: isLifted)
                 }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(group.titleText)
@@ -215,6 +224,11 @@ private struct SeriesGridCell: View {
 /// behind it, each a step up and to the right and a little fainter.
 private struct CoverStack: View {
     let rows: [BookRow]
+    var isFanned = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far each turns, about its foot, when the stack is fanned out.
+    private static let turns: [Double] = [-3, 4, 11]
 
     /// How much of the box one cover takes: the rest is the steps of those behind it.
     private static let scale: CGFloat = 0.86
@@ -228,11 +242,13 @@ private struct CoverStack: View {
             ForEach(Array(rows.prefix(Self.anchors.count).enumerated()).reversed(), id: \.element.id) { place, row in
                 Color.clear
                     .overlay(alignment: .bottom) {
-                        CoverView(row: row, maxSide: GridMetrics.coverSide, dimsWithoutFiles: true)
+                        CoverView(row: row, maxSide: GridMetrics.coverSide, dimsWithoutFiles: true, isObject: true)
                     }
                     .scaleEffect(Self.scale, anchor: Self.anchors[place])
-                    .opacity(Self.opacities[place])
+                    .rotationEffect(.degrees(isFanned && !reduceMotion ? Self.turns[place] : 0), anchor: .bottom)
+                    .opacity(isFanned ? 1 : Self.opacities[place])
             }
         }
+        .animation(reduceMotion ? nil : Motion.lift, value: isFanned)
     }
 }

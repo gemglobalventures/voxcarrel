@@ -13,7 +13,12 @@ struct CoverView: View {
     /// is drawn dimmed, so that it is told from the books that are on this Mac; that of
     /// a book the library does not have, fainter still (`BookRow.dimmedCoverOpacity`).
     var dimsWithoutFiles = false
+    /// Drawn as a book that stands on the page, with a spine and a shadow, rather than
+    /// as a flat picture; and as one that is raised a little from it.
+    var isObject = false
+    var isLifted = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     /// The outcome of the last read: the request it was for, and the image if there was one.
     @State private var loaded: (request: CoverThumbnails.Request, image: CGImage?)?
@@ -35,8 +40,11 @@ struct CoverView: View {
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
+                        // An audiobook's square cover has no spine.
+                        .overlay { if isObject, image.height > image.width { SpineEdge() } }
                         .clipShape(shape)
                         .overlay(shape.strokeBorder(.primary.opacity(0.15), lineWidth: 0.5))
+                        .transition(.opacity)
                 } else if loaded?.request == request {
                     // The file is there and is not a picture.
                     CoverPlaceholder(row: row, side: maxSide, cornerRadius: cornerRadius)
@@ -49,11 +57,21 @@ struct CoverView: View {
                 CoverPlaceholder(row: row, side: maxSide, cornerRadius: cornerRadius)
             }
         }
+        .background {
+            if isObject {
+                shape.fill(.black)
+                    .shadow(
+                        color: .black.opacity(isLifted ? 0.42 : 0.30), radius: isLifted ? 9 : 3, y: isLifted ? 7 : 2)
+            }
+        }
         .opacity(dimsWithoutFiles ? row.dimmedCoverOpacity : 1)
         .task(id: request) {
             guard let request else { return }
+            // One that was in memory is on screen already.
+            let isNew = CoverThumbnails.shared.cached(request) == nil
             let image = await CoverThumbnails.shared.image(for: request)
-            if !Task.isCancelled { loaded = (request, image) }
+            guard !Task.isCancelled else { return }
+            withAnimation(isNew && !reduceMotion ? Motion.fade : nil) { loaded = (request, image) }
         }
     }
 

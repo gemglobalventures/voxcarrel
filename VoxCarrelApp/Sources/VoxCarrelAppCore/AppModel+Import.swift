@@ -270,6 +270,8 @@ extension AppModel {
         importRun += 1
         let run = importRun
         isImporting = true
+        importShow = ImportShow(items: items, entries: review.entries)
+        defer { importShow = nil }
         // Many books at once: the catalogue is kept as it is first.
         if items.count >= Self.largeImport { await backUpBefore("before import", with: worker, always: false) }
         var imported = Set<Int64>()
@@ -281,6 +283,7 @@ extension AppModel {
                     Task { @MainActor [weak self] in
                         guard let self, self.isImporting, self.importRun == run, self.busyLabel != nil else { return }
                         self.busyLabel = ImportText.progress(done, of: total)
+                        self.importShow?.advance(to: done)
                     }
                 })
             isImporting = false
@@ -322,6 +325,7 @@ extension AppModel {
         }
         if let summary, !summary.isClean { result = summary }
         busyLabel = nil
+        if !imported.isEmpty { landed = LandedBooks(count: landed.count + 1, ids: imported) }
     }
 
     public func cancelImport() {

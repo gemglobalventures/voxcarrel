@@ -32,6 +32,8 @@ struct BookGridView: View {
     @FocusState private var isFocused: Bool
     /// How many columns the grid has made, for the arrow keys.
     @State private var columnCount = 1
+    @State private var motion = GridMotion()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -41,11 +43,17 @@ struct BookGridView: View {
                         ForEach(model.items) { item in
                             switch item {
                             case .book(let row):
-                                BookGridItem(model: model, row: row, isGridFocused: $isFocused)
+                                BookGridItem(model: model, row: row, motion: motion, isGridFocused: $isFocused)
                             case .series(let group):
-                                SeriesGridItem(model: model, group: group, isGridFocused: $isFocused)
+                                SeriesGridItem(model: model, group: group, motion: motion, isGridFocused: $isFocused)
                             }
                         }
+                    }
+                    // The same list in another order, or with other books in it: they go
+                    // to their new places. Another list is simply shown.
+                    .transaction(value: model.itemsMove.count) { transaction in
+                        let glides = model.itemsMove.staysInList && !reduceMotion && !motion.isScrolling
+                        transaction.animation = glides ? Motion.glide : nil
                     }
                     .onGeometryChange(for: Int.self) { grid in
                         GridMetrics.columnCount(inWidth: grid.size.width)
@@ -62,6 +70,12 @@ struct BookGridView: View {
                             model.select([])
                         }
                     }
+                }
+                .onScrollPhaseChange { _, phase in motion.isScrolling = phase != .idle }
+                .onChange(of: model.itemsMove.count) { motion.itemsChanged(reduceMotion: reduceMotion) }
+                .onChange(of: model.landed.count) {
+                    if let id = model.itemScrollTarget { scroller.scrollTo(id) }
+                    if !reduceMotion { motion.point(out: model.landed.ids) }
                 }
                 .focusable(true, interactions: .edit)
                 .focused($isFocused)
@@ -117,11 +131,16 @@ struct BookGridView: View {
 private struct BookGridItem: View {
     let model: AppModel
     let row: BookRow
+    let motion: GridMotion
     var isGridFocused: FocusState<Bool>.Binding
+    @State private var isLifted = false
 
     var body: some View {
         let isSelected = model.selection.contains(row.id)
-        BookGridCell(model: model, row: row, isSelected: isSelected, formatsAreDrawnAbove: true)
+        BookGridCell(
+            model: model, row: row, isSelected: isSelected, formatsAreDrawnAbove: true, isLifted: isLifted,
+            hasLanded: motion.landed.contains(row.id)
+        )
             .overlay {
                 ClickCatcher(toolTip: row.summaryText) {
                     model.contextClickItem(.book(row.id))
@@ -141,6 +160,8 @@ private struct BookGridItem: View {
             .contextMenu {
                 BookContextMenu(model: model, ids: model.contextTarget(forItem: .book(row.id)))
             }
+            .liftsUnderPointer($isLifted, in: motion)
+            .comingOutOfStack(motion.opening)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(row.summaryText)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -177,6 +198,11 @@ private struct BookGridCell: View {
     /// True when the format symbols are drawn over the cell as buttons; the cell then
     /// only keeps their room.
     var formatsAreDrawnAbove = false
+    /// The pointer is on it.
+    var isLifted = false
+    /// An import has just brought it in.
+    var hasLanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let outline = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -185,7 +211,13 @@ private struct BookGridCell: View {
             Color.clear
                 .aspectRatio(CoverPlaceholder.aspectRatio, contentMode: .fit)
                 .overlay(alignment: .bottom) {
-                    CoverView(row: row, maxSide: GridMetrics.coverSide, dimsWithoutFiles: true)
+                    CoverView(
+                        row: row, maxSide: GridMetrics.coverSide, dimsWithoutFiles: true, isObject: true,
+                        isLifted: isLifted
+                    )
+                    .overlay {
+                        if hasLanded { PassingLight().clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous)) }
+                    }
                 }
                 // Plan 6, V2: only for a book that is on Audible and has no files here.
                 .overlay(alignment: .bottomTrailing) {
@@ -195,6 +227,9 @@ private struct BookGridCell: View {
                 .overlay(alignment: .bottomTrailing) {
                     MissingCoverLabel(row: row)
                 }
+                .scaleEffect(isLifted && !reduceMotion ? 1.025 : 1, anchor: .bottom)
+                .offset(y: isLifted && !reduceMotion ? -3 : 0)
+                .animation(reduceMotion ? nil : Motion.lift, value: isLifted)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(row.book.title)
                     .font(.callout.weight(.medium))

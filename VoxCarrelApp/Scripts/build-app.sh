@@ -15,6 +15,8 @@ STAGED="$STAGE/VoxCarrel.app"
 mkdir -p "$STAGED/Contents/MacOS" "$STAGED/Contents/Resources"
 cp "$BIN/VoxCarrel" "$STAGED/Contents/MacOS/VoxCarrel"
 cp Resources/Info.plist "$STAGED/Contents/Info.plist"
+# The accent colour, made from Resources/Assets.xcassets by actool.
+cp Resources/Assets.car "$STAGED/Contents/Resources/Assets.car"
 cp Resources/AppIcon.icns "$STAGED/Contents/Resources/AppIcon.icns"
 cp Resources/Acknowledgements.txt "$STAGED/Contents/Resources/Acknowledgements.txt"
 xattr -cr "$STAGED"

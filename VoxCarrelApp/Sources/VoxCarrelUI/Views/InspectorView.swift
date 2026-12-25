@@ -6,8 +6,18 @@ import VoxCarrelCore
 /// fields, or a few words when nothing is selected.
 struct InspectorView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        ZStack { shown }
+            // The column says how wide this is, and never what is in it: the window must
+            // not grow when a book goes from its page to its form.
+            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            // From the page to the form and back. Another book is shown at once.
+            .animation(reduceMotion ? nil : Motion.fade, value: model.showsBookPage)
+    }
+
+    @ViewBuilder private var shown: some View {
         switch model.inspecting {
         case .nothing:
             InspectorEmptyView()
@@ -15,6 +25,9 @@ struct InspectorView: View {
             // Plan 9: a book that is on Audible's list of the series and not in the library.
             MissingBookInspector()
                 .id(entry.id)
+        case .one(let detail, _) where model.showsBookPage:
+            BookPageView(detail: detail)
+                .id(detail.row.id)
         case .one(let detail, let draft):
             BookInspector(detail: detail, draft: draft)
                 // Another book is another form: its own scroll position, and no field
@@ -64,6 +77,24 @@ private struct BookInspector: View {
                 }
             }
 
+            if model.formHasPage {
+                // The book has its page: here a small cover says which book it is.
+                HStack(spacing: 12) {
+                    CoverWell(row: detail.row, cover: model.draftCover, height: 84)
+                        .frame(width: 74)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(detail.row.book.title)
+                            .font(.headline)
+                            .lineLimit(2)
+                        Button("Change Cover…") { Panels.chooseCover(for: model) }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.tint)
+                            .accessibilityIdentifier("inspector.changeCover")
+                        if markers.contains(.cover) { AppOnlyMarker() }
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
             VStack(spacing: 6) {
                 CoverWell(row: detail.row, cover: model.draftCover)
                 if markers.contains(.cover) {
@@ -73,6 +104,7 @@ private struct BookInspector: View {
                     .padding(.top, 4)
             }
             .frame(maxWidth: .infinity)
+            }
 
             InspectorSection("Details") {
                 field("Title", \.title, .title, id: "title")
@@ -430,7 +462,7 @@ struct AppOnlyMarker: View {
 
 /// I7: why the book needs attention, and under a reason what can be done about it:
 /// merging with the book that has this book's folder.
-private struct AttentionBanner: View {
+struct AttentionBanner: View {
     let lines: [AttentionLine]
     let canAcceptOffer: Bool
     let accept: (MergeOffer) -> Void
@@ -587,9 +619,11 @@ private struct InspectorHighlights: View {
 }
 
 /// Listen and Read, under the cover: the first things to hand for a book with files.
-private struct OpenButtons: View {
+struct OpenButtons: View {
     @Environment(AppModel.self) private var model
     let detail: BookDetail
+    /// On the book's page the first of the two is the one to press.
+    var isPage = false
 
     var body: some View {
         let id = detail.row.id
@@ -602,6 +636,7 @@ private struct OpenButtons: View {
                     } label: {
                         Label(detail.row.listenTitle, systemImage: detail.row.listenSymbol)
                     }
+                    .modifier(MainButton(isMain: isPage))
                     .help(detail.row.listenHelpText)
                     .accessibilityIdentifier("inspector.listen")
                 }
@@ -611,11 +646,21 @@ private struct OpenButtons: View {
                     } label: {
                         Label(detail.row.readTitle, systemImage: detail.row.readSymbol)
                     }
+                    .modifier(MainButton(isMain: isPage && !detail.row.hasAudio))
                     .help(detail.row.readHelpText)
                     .accessibilityIdentifier("inspector.read")
                 }
             }
         }
+    }
+}
+
+/// The one button of a few that is drawn as the one to press.
+private struct MainButton: ViewModifier {
+    let isMain: Bool
+
+    func body(content: Content) -> some View {
+        if isMain { content.buttonStyle(.borderedProminent) } else { content }
     }
 }
 
@@ -919,15 +964,23 @@ struct InspectorActions: View {
                 .accessibilityIdentifier("inspector.lookup")
             }
 
-            Button("Revert") {
-                model.discardChanges()
-            }
-            .fixedSize()
-            .disabled(!model.hasUnsavedChanges)
-            .help("Put back the values as they were last saved")
-            .accessibilityIdentifier("inspector.revert")
+            if model.formHasPage {
+                Spacer(minLength: 8)
+                Button("Cancel") { model.cancelEditingBook() }
+                    .fixedSize()
+                    .help("Go back to the book without saving")
+                    .accessibilityIdentifier("inspector.cancel")
+            } else {
+                Button("Revert") {
+                    model.discardChanges()
+                }
+                .fixedSize()
+                .disabled(!model.hasUnsavedChanges)
+                .help("Put back the values as they were last saved")
+                .accessibilityIdentifier("inspector.revert")
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
+            }
 
             // ⌘S belongs to File ▸ Save, which works when the inspector is hidden too.
             Button("Save") {

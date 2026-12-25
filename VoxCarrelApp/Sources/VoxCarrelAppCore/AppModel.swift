@@ -178,6 +178,7 @@ public final class AppModel {
         kept.fieldKey = defaults.string(forKey: Keys.sortField)
         storedSort = kept
         storedCopyOnImport = defaults.object(forKey: Keys.copyOnImport) as? Bool ?? false
+        storedOpensReadyToEdit = defaults.bool(forKey: Self.opensReadyToEditKey)
         // GS10
         storedGroupsBySeries = defaults.object(forKey: Keys.groupsBySeries) as? Bool ?? false
         storedSendSquareCover = defaults.object(forKey: SendKeys.squareCover) as? Bool ?? true
@@ -698,6 +699,11 @@ public final class AppModel {
     /// Changes whenever `rowsVersion` does, and whenever the items become grouped or
     /// stop being: when the list view should make its table again.
     public private(set) var itemsVersion = 0
+    /// One more each time the items are other items or in another order, so that the
+    /// grid can show them going to their new places.
+    public private(set) var itemsMove = ItemsMove()
+    /// The list `items` were last worked out for.
+    @ObservationIgnored private var itemsList: SidebarItem?
     @ObservationIgnored private var itemsRowsVersion = 0
     @ObservationIgnored private var itemsBySeries = false
     /// GS13: the names of the groups that are open. None at first; not remembered.
@@ -741,7 +747,12 @@ public final class AppModel {
         }
         itemsBySeries = bySeries
         if grouping != isGrouping { isGrouping = grouping }
+        let before = items.map(\.id)
         items = SeriesGrouping.items(from: rows, sort: storedSort, grouped: bySeries, editions: byEditions)
+        if items.map(\.id) != before {
+            itemsMove = ItemsMove(count: itemsMove.count + 1, staysInList: itemsList == shown.item)
+        }
+        itemsList = shown.item
         if grouping {
             let names = Set(groups.map(\.name))
             if let seen = groupsSeen, seen.item == shown.item {
@@ -1475,6 +1486,10 @@ public final class AppModel {
 
     /// Whether an import is running, and which: see `confirmImport`.
     @ObservationIgnored var isImporting = false
+    /// The covers of the import that is running; nil when none is.
+    public internal(set) var importShow: ImportShow?
+    /// The books the last import brought in, for the grid to point out.
+    public internal(set) var landed = LandedBooks()
     @ObservationIgnored var importRun = 0
 
     private func answerQuit(_ quit: Bool) {
@@ -1606,7 +1621,27 @@ public final class AppModel {
 
     /// What the inspector shows. Follows `selection`.
     public internal(set) var inspecting: Inspecting = .nothing {
-        didSet { closeLookupIfItsTargetHasGone() }
+        didSet {
+            closeLookupIfItsTargetHasGone()
+            // Another book is shown as a page again.
+            if let editingBook {
+                guard case .one(let detail, _) = inspecting, detail.row.id == editingBook else {
+                    self.editingBook = nil
+                    return
+                }
+            }
+        }
+    }
+    /// The book whose form was asked for from its page; nil while pages are shown.
+    var editingBook: Int64?
+    private var storedOpensReadyToEdit: Bool
+    /// Whether a book opens as the form that edits it, as it did before it had a page.
+    public var opensBooksReadyToEdit: Bool {
+        get { storedOpensReadyToEdit }
+        set {
+            storedOpensReadyToEdit = newValue
+            defaults.set(newValue, forKey: Self.opensReadyToEditKey)
+        }
     }
     /// While a save runs: the draft as it was when it was sent, to tell what has been
     /// typed since. Nil at any other time.

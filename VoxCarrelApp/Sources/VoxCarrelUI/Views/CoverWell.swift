@@ -13,23 +13,26 @@ struct CoverWell: View {
     @Environment(AppModel.self) private var model
     let row: BookRow
     let cover: DraftCover
+    var height: CGFloat = side
+    /// Drawn as a book that stands on the page.
+    var isObject = false
     @State private var isTargeted = false
 
     var body: some View {
         Group {
             switch cover {
             case .stored:
-                CoverView(row: row, maxSide: Self.side, cornerRadius: Self.cornerRadius)
+                CoverView(row: row, maxSide: height, cornerRadius: isObject ? 4 : Self.cornerRadius, isObject: isObject)
             case .chosen(let data):
-                DataCover(data: data, maxSide: Self.side, cornerRadius: Self.cornerRadius)
+                DataCover(data: data, maxSide: height, cornerRadius: Self.cornerRadius)
                     .equatable()
             case .none:
-                CoverPlaceholder(row: row, side: Self.side, cornerRadius: Self.cornerRadius)
+                CoverPlaceholder(row: row, side: height, cornerRadius: Self.cornerRadius)
             }
         }
-        .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+        .shadow(color: .black.opacity(isObject ? 0.35 : 0.2), radius: isObject ? 11 : 3, y: isObject ? 7 : 1)
         .frame(maxWidth: .infinity)
-        .frame(height: Self.side)
+        .frame(height: height)
         .padding(6)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
