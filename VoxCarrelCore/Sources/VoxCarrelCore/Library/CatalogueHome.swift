@@ -14,6 +14,7 @@ import Foundation
 /// comes back under another name or path.
 public enum CatalogueHome {
     static let recordName = "library.json"
+    static let setAsideRecordName = "library-set-aside.json"
     static let markerName = "catalogue-on-mac.json"
     /// What the catalogue that was inside the books' folder is called once it has been
     /// moved: kept, in the hidden folder, as the way back should it ever be needed.
@@ -133,12 +134,45 @@ public enum CatalogueHome {
         try files.copyItem(at: from, to: to)
     }
 
+    /// Sets aside a catalogue that is already where one is to be put: its folder is given
+    /// another name, and its record too, so that it is no longer taken for a library's.
+    /// Nil when there is none.
+    private static func setAside(_ home: URL, now: Date) throws -> URL? {
+        let files = FileManager.default
+        guard files.fileExists(atPath: home.appendingPathComponent(LibraryStore.databaseFileName).path) else { return nil }
+        var date = now
+        var aside: URL
+        repeat {
+            aside = home.deletingLastPathComponent().appendingPathComponent(
+                "set-aside-\(CatalogueBackups.stamp(date))-\(home.lastPathComponent)", isDirectory: true)
+            date = date.addingTimeInterval(1)
+        } while files.fileExists(atPath: aside.path)
+        try files.moveItem(at: home, to: aside)
+        do {
+            let record = aside.appendingPathComponent(recordName)
+            if files.fileExists(atPath: record.path) {
+                try files.moveItem(at: record, to: aside.appendingPathComponent(setAsideRecordName))
+            }
+        } catch {
+            try? files.moveItem(at: aside, to: home)
+            throw error
+        }
+        return aside
+    }
+
+    private static func putBack(_ aside: URL, to home: URL) throws {
+        let files = FileManager.default
+        try? files.moveItem(at: aside.appendingPathComponent(setAsideRecordName), to: aside.appendingPathComponent(recordName))
+        try files.moveItem(at: aside, to: home)
+    }
+
     /// Moves the catalogue of the library at `root` to this Mac, with its covers. The
     /// library must not be open. Nothing of the books is touched.
     ///
     /// The catalogue is copied whole and checked before the one inside the books'
     /// folder is set aside (`catalogue-before-move.sqlite`, in the hidden folder): it
     /// is renamed, never deleted. If anything fails before then, the library is as it was.
+    /// A catalogue of the same library that is already on this Mac is set aside as well.
     ///
     /// - Returns: The folder the catalogue is now in.
     @discardableResult
@@ -155,19 +189,28 @@ public enum CatalogueHome {
         }
         let layout = LibraryLayout(root: root)
         let home: URL
+        var setAside: (folder: URL, home: URL)?
+        var isMoved = false
+        defer {
+            // Whatever stopped it, a catalogue that was on this Mac is where it was.
+            if !isMoved, let setAside {
+                try? files.removeItem(at: setAside.home)
+                try? putBack(setAside.folder, to: setAside.home)
+            }
+        }
         do {
             // Opened as it is, which also folds in anything waiting in its log.
             let store = try LibraryStore(libraryRoot: root)
             let id = try store.libraryId()
             try files.createDirectory(at: libraries, withIntermediateDirectories: true)
             home = LibraryLayout.canonicalFolder(libraries).appendingPathComponent(id, isDirectory: true)
+            setAside = try Self.setAside(home, now: now).map { ($0, home) }
             try files.createDirectory(at: home, withIntermediateDirectories: true)
             let making = home.appendingPathComponent(".making-\(UUID().uuidString).sqlite")
             defer { try? files.removeItem(at: making) }
             try store.copyCatalogue(to: making)
             guard CatalogueBackups.bookCount(of: making) == (try store.books().count) else { throw Problem.noCatalogue }
             let placed = home.appendingPathComponent(LibraryStore.databaseFileName)
-            for extra in ["", "-wal", "-shm"] { try? files.removeItem(atPath: placed.path + extra) }
             try files.moveItem(at: making, to: placed)
             try copyFolder(layout.coversFolder, to: LibraryLayout(root: root, home: home).coversFolder)
             try write(Record(id: id, root: root.path, moved: now), in: home)
@@ -185,6 +228,7 @@ public enum CatalogueHome {
             try? files.removeItem(at: home)
             throw error
         }
+        isMoved = true
         for extra in ["-wal", "-shm", "-journal"] { try? files.removeItem(atPath: inside.path + extra) }
         // As it is found from now on, so that every spelling of the folder is the same one.
         return find(forRoot: root, in: libraries) ?? home

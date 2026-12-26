@@ -21,6 +21,9 @@ public struct AudiobookshelfOutcome: Equatable, Sendable {
 public enum AudiobookshelfText {
     /// What a bookmark with no title is called.
     public static let bookmark = "Bookmark from Audiobookshelf"
+    /// Why a book is left on the server: nothing could be brought in without a place for it.
+    public static let cannotBeFiled =
+        "it lacks something this library names its folders by, an author for example. Add it on the server, then import it again"
     /// What marks where the listener had got to.
     public static let place = "Where you were in Audiobookshelf"
 }
@@ -63,6 +66,13 @@ extension LibraryService {
             guard !files.isEmpty else { return outcome }
             let candidate = CandidateBook(
                 files: files.map { CandidateFile(url: $0, role: FileFormat(url: $0)?.defaultRole ?? .extra) }, metadata: book.metadata)
+            // Such a book is catalogued where its files are, and these are in a folder that
+            // is about to go: it is left on the server.
+            let sources = candidate.files.map { FilingSource(url: $0.url, role: $0.role) }
+            guard filingPlan(for: sources, metadata: candidate.metadata, pattern: try folderPattern()) != nil else {
+                outcome.problem = AudiobookshelfText.cannotBeFiled
+                return outcome
+            }
             let image = cover.flatMap { data in CoverImage.sniffedMIME(data).map { CoverImage(data: data, mime: $0) } }
             let result = try importItems(
                 [ImportItem(candidate: candidate, cover: image.map(CoverChange.set) ?? .keep)], options: ImportOptions(mode: .move))
