@@ -149,6 +149,16 @@ struct MergeSnapshot: Codable, Equatable {
         /// gave to the kept book. Older code ignores these and the two below.
         var highlightIds: [Int64] = []
         var markIds: [Int64] = []
+        /// Those of them that a phone keeps, with what it knows each by (see `takeOver`).
+        var phoneHighlights: [PhoneMark] = []
+        var phoneMarks: [PhoneMark] = []
+
+        struct PhoneMark: Codable, Equatable {
+            var id: Int64
+            var source: HighlightSource
+            var sourceId: String
+        }
+
         /// Its tie to Hardcover, and its place in Up Next.
         var hardcoverTie: HardcoverTie?
         var upNextPosition: Int?
@@ -171,6 +181,8 @@ struct MergeSnapshot: Codable, Equatable {
             sentRecordIds = try c.decodeIfPresent([Int64].self, forKey: .sentRecordIds) ?? []
             highlightIds = try c.decodeIfPresent([Int64].self, forKey: .highlightIds) ?? []
             markIds = try c.decodeIfPresent([Int64].self, forKey: .markIds) ?? []
+            phoneHighlights = try c.decodeIfPresent([PhoneMark].self, forKey: .phoneHighlights) ?? []
+            phoneMarks = try c.decodeIfPresent([PhoneMark].self, forKey: .phoneMarks) ?? []
             hardcoverTie = try c.decodeIfPresent(HardcoverTie.self, forKey: .hardcoverTie)
             upNextPosition = try c.decodeIfPresent(Int.self, forKey: .upNextPosition)
         }

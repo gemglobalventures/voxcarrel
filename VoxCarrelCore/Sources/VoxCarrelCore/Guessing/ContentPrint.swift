@@ -105,7 +105,7 @@ public enum ContentPrint {
     static func hasSameSound(_ copy: URL, as original: URL) -> Bool {
         func sound(_ url: URL) -> [Stretch]? {
             switch FileFormat(url: url) {
-            case .mp3: mp3Sound(url).map { [$0] }
+            case .mp3: tagMayBeFartherIn(url) ? nil : mp3Sound(url).map { [$0] }
             case .m4b, .m4a: mp4Sound(url)
             default: nil
             }
@@ -135,6 +135,17 @@ public enum ContentPrint {
             }
         }
         return true
+    }
+
+    /// Whether an MP3's tag may be after other bytes, where TagLib finds it and writes it
+    /// again: what lies round it cannot then be told from the sound.
+    private static func tagMayBeFartherIn(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url), let head = try? handle.read(upToCount: 1024 * 1024) else { return false }
+        try? handle.close()
+        let mark = Data("ID3".utf8)
+        guard !head.starts(with: mark) else { return false }
+        let startsWithSound = head.count > 1 && head[head.startIndex] == 0xFF && head[head.startIndex + 1] & 0xE0 == 0xE0
+        return !startsWithSound || head.range(of: mark) != nil
     }
 
     // MARK: MP3

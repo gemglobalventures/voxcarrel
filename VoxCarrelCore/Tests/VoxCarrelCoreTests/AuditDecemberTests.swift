@@ -229,4 +229,21 @@ import VoxCarrelFixtures
         #expect(ContentPrint.total(of: [UInt64.max - 4, 10]) == nil)
         #expect(ContentPrint.total(of: [4, 10]) == 14)
     }
+
+    /// TagLib finds a tag that other bytes come before, and writes it where it found it.
+    @Test(arguments: [Data(repeating: 0, count: 300), Data([0x20]), Data("RIFF....WAVEdata....".utf8)])
+    func anMP3WithBytesBeforeItsTagIsStillWritten(before: Data) throws {
+        let f = try F()
+        let file = try f.makeMP3("book.mp3", tags: BookMetadata(title: "Dune", authors: ["A"]), seconds: 2)
+        try (before + Data(contentsOf: file)).write(to: file)
+        var changed = BookMetadata(title: "Dune", authors: ["A"])
+        changed.summary = String(repeating: "Sand and spice. ", count: 4_000)
+        try AudioTagIO.write(changed, cover: .keep, part: nil, to: file)
+        #expect(try AudioTagIO.read(file).metadata.summary?.hasPrefix("Sand and spice.") == true)
+    }
+
+    @Test func aRatingBeyondReasonIsHeldToTheScale() {
+        #expect(CustomValue(.number(1e30), as: .rating) == .rating(10))
+        #expect(CustomValue(.number(-1e30), as: .rating) == .rating(0))
+    }
 }

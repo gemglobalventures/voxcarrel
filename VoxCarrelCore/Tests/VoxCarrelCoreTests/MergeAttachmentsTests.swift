@@ -114,4 +114,30 @@ import VoxCarrelFixtures
         _ = try m.f.service.undoLast()
         #expect(try attached(m.f) == before)
     }
+
+    /// A phone's marks of a book are kept as one set, which a mark made later replaces. What came with the
+    /// entry that went is not in the set the phone has for the kept book, and must not go with it.
+    @Test(arguments: [HighlightSource.player, .gleeman]) func aPhonesNextSyncLeavesWhatTheMergeBrought(source: HighlightSource) throws {
+        let m = try made()
+        let service = m.f.service
+        try service.keepHighlights([mark("p1", note: "On the bus"), mark("p2")], from: source, ofBook: m.gone)
+        try service.keepHighlights([mark("k2")], from: source, ofBook: m.keep)
+        try service.keepMarks([mark("a2")], from: source, ofBook: m.gone, for: m.amy)
+        let before = try attached(m.f)
+        try merge(m)
+        _ = try service.undoLast()
+        #expect(try attached(m.f) == before)
+
+        try merge(m)
+        try service.keepHighlights([mark("k2"), mark("k3")], from: source, ofBook: m.keep)
+        try service.keepMarks([mark("a3")], from: source, ofBook: m.keep, for: m.amy)
+        let kept = try service.highlights(forBook: m.keep)
+        #expect(Set(kept.map(\.text)) == ["Words k1", "Words g1", "Words g2", "Words p1", "Words p2", "Words k2", "Words k3"])
+        #expect(kept.first { $0.text == "Words p1" }?.note == "On the bus")
+        #expect(try service.marks(ofBook: m.keep, for: m.amy).contains { $0.text == "Words a2" })
+        // Undone after that, the phone finds its marks of the entry that is back as it left them.
+        _ = try service.undoLast()
+        #expect(Set(try service.highlights(forBook: m.gone).filter { $0.source == source }.map(\.sourceId)) == ["p1", "p2"])
+        #expect(Set(try service.highlights(forBook: m.keep).filter { $0.source == source }.map(\.sourceId)) == ["k2", "k3"])
+    }
 }
