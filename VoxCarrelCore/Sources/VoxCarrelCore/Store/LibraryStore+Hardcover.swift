@@ -5,7 +5,7 @@ import GRDB
 /// Mac the library is opened on sees the same: whether the book is kept in step there,
 /// which book and entry it is there, and how it stood on both sides when the two were
 /// last put in step. The sign-in itself is never kept here.
-public struct HardcoverTie: Equatable, Sendable {
+public struct HardcoverTie: Codable, Equatable, Sendable {
     public var bookId: Int64
     /// The owner has asked for this book to be kept in step.
     public var tracked: Bool
@@ -56,26 +56,32 @@ extension LibraryStore {
         }
     }
 
+    static func hardcoverTie(ofBook bookId: Int64, in db: Database) throws -> HardcoverTie? {
+        try Row.fetchOne(db, sql: "SELECT * FROM hardcoverLink WHERE bookId = ?", arguments: [bookId]).map(link(from:))
+    }
+
     /// Keeps a book's tie, in place of any it had. A book that is not in the library has none kept.
     public func saveHardcoverTie(_ link: HardcoverTie) throws {
-        try dbQueue.write { db in
-            guard try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM book WHERE id = ?)", arguments: [link.bookId]) == true
-            else { return }
-            try db.execute(
-                sql: """
-                    INSERT INTO hardcoverLink
-                        (bookId, tracked, hardcoverBookId, userBookId, editionId, hereStatus, hereRating, thereStatus, thereRating, syncedAt)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(bookId) DO UPDATE SET tracked = excluded.tracked, hardcoverBookId = excluded.hardcoverBookId,
-                        userBookId = excluded.userBookId, editionId = excluded.editionId, hereStatus = excluded.hereStatus,
-                        hereRating = excluded.hereRating, thereStatus = excluded.thereStatus, thereRating = excluded.thereRating,
-                        syncedAt = excluded.syncedAt
-                    """,
-                arguments: [
-                    link.bookId, link.tracked, link.hardcoverBookId, link.userBookId, link.editionId, link.before?.here.rawValue,
-                    link.before?.hereRating, link.before?.there?.rawValue, link.before?.thereRating, link.syncedAt,
-                ])
-        }
+        try dbQueue.write { db in try Self.saveHardcoverTie(link, in: db) }
+    }
+
+    static func saveHardcoverTie(_ link: HardcoverTie, in db: Database) throws {
+        guard try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM book WHERE id = ?)", arguments: [link.bookId]) == true
+        else { return }
+        try db.execute(
+            sql: """
+                INSERT INTO hardcoverLink
+                    (bookId, tracked, hardcoverBookId, userBookId, editionId, hereStatus, hereRating, thereStatus, thereRating, syncedAt)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(bookId) DO UPDATE SET tracked = excluded.tracked, hardcoverBookId = excluded.hardcoverBookId,
+                    userBookId = excluded.userBookId, editionId = excluded.editionId, hereStatus = excluded.hereStatus,
+                    hereRating = excluded.hereRating, thereStatus = excluded.thereStatus, thereRating = excluded.thereRating,
+                    syncedAt = excluded.syncedAt
+                """,
+            arguments: [
+                link.bookId, link.tracked, link.hardcoverBookId, link.userBookId, link.editionId, link.before?.here.rawValue,
+                link.before?.hereRating, link.before?.there?.rawValue, link.before?.thereRating, link.syncedAt,
+            ])
     }
 
     /// Says for these books whether they are to be kept in step with Hardcover. What

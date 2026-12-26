@@ -301,6 +301,7 @@ extension LibraryService {
             change.membershipsAdded += removed.collectionIds.map { .init(collectionId: $0, bookId: id) }
         }
         if let merge, let keptId = snapshot?.books.first?.bookId {
+            change.unmerge = (keptId, merge)
             change.membershipsRemoved = merge.collectionsJoined.map { .init(collectionId: $0, bookId: keptId) }
         }
         // The originals of an import by copy are not imported any more.
