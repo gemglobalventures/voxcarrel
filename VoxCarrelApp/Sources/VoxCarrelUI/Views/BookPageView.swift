@@ -152,6 +152,12 @@ struct BookPageView: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("bookPage.files")
+                // Opened when there is something to say of a file; never closed by a mend, whose
+                // last words would go with it.
+                .onChange(of: detail.filesNeedALook, initial: true) { _, needed in
+                    if needed { filesAreShown = true }
+                }
+                .onChange(of: detail.row.id) { filesAreShown = detail.filesNeedALook }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

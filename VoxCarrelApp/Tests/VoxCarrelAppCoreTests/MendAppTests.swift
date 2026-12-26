@@ -137,6 +137,25 @@ import VoxCarrelFixtures
         #expect(h.detail?.files.dropFirst().allSatisfy(\.mendButtons.isEmpty) == true && h.detail?.showsMendAll == false)
     }
 
+    /// The book's page keeps its files folded away: not when there is something to say of one.
+    @Test func thePageOpensItsFilesWhenSomethingIsSaidOfOne() async throws {
+        let h = try await library([("Broken", [broken]), ("Sound", [part("1.m4a", track: "1")])])
+        #expect(h.detail?.filesNeedALook == true)
+        try await h.select("Sound")
+        #expect(h.detail?.files.first?.checkFindingTexts == [])
+        #expect(h.detail?.filesNeedALook == false)
+        // Filled with silence: nothing is left to do, and what was lost is still told of.
+        try await h.select("Broken")
+        try damage(try url(h))
+        await h.model.listenThrough(for: [try h.id("Broken")])
+        await h.model.settle()
+        await h.model.mendAll()
+        await h.model.writeChapters()
+        await h.model.settle()
+        #expect(h.detail?.files.first?.filledWithSilenceText != nil)
+        #expect(h.detail?.filesNeedALook == true)
+    }
+
     @Test func AM34n_whatWasFilledWithSilenceIsToldOfWithNoButton() async throws {
         let h = try await library([("Broken", [part("a.m4b", seconds: 6)])])
         try damage(try url(h))

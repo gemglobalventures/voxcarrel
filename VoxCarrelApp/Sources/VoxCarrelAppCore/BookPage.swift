@@ -51,6 +51,17 @@ public struct BookPage: Equatable, Sendable {
     }
 }
 
+extension BookDetail {
+    /// Whether something is said of one of the files beyond its name: the page then opens
+    /// their list, which is where it is said and mended.
+    public var filesNeedALook: Bool {
+        files.contains {
+            $0.missingText != nil || $0.file.writeProblem != nil || $0.lengthProblemText != nil
+                || !$0.checkFindingTexts.isEmpty || $0.filledWithSilenceText != nil
+        }
+    }
+}
+
 extension AppModel {
     static let opensReadyToEditKey = "opensBooksReadyToEdit"
 
