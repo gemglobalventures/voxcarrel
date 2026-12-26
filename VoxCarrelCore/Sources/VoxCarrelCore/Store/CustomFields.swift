@@ -68,7 +68,7 @@ public enum CustomValue: Equatable, Sendable {
         case (.names, .string(let name)): self = .names([name])
         case (.number, .number(let number)): self = .number(number)
         case (.yesNo, .bool(let said)): self = .yesNo(said)
-        case (.rating, .number(let halves)): self = .rating(max(0, min(10, Int(halves.rounded()))))
+        case (.rating, .number(let halves)): self = .rating(Int(max(0, min(10, halves.rounded()))))
         case (.date, .string(let day)) where Self.isDay(day): self = .date(day)
         case (.series, .object(let object)):
             guard case .string(let name)? = object["name"] else { return nil }

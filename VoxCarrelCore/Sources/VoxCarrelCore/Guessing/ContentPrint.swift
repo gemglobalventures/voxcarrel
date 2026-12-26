@@ -149,35 +149,71 @@ public enum ContentPrint {
     /// is how `other` begins, or the sound of both is the same. Every byte is compared, and
     /// not only the ends of a long stretch, until one differs. The format is that of `other`.
     static func holdsAll(of copy: URL, in other: URL) throws -> Bool {
-        func same(_ first: [Stretch], _ second: [Stretch]) throws -> Bool {
-            guard first.map(\.length) == second.map(\.length) else { return false }
-            let one = try FileHandle(forReadingFrom: copy), two = try FileHandle(forReadingFrom: other)
-            defer {
-                try? one.close()
-                try? two.close()
-            }
-            for (a, b) in zip(first, second) {
-                var done: UInt64 = 0
-                while done < a.length {
-                    let count = Int(min(a.length - done, 1024 * 1024))
-                    let equal = try autoreleasepool {
-                        guard let left = try read(one, at: a.start + done, count: count) else { return false }
-                        return try read(two, at: b.start + done, count: count) == left
-                    }
-                    guard equal else { return false }
-                    done += UInt64(count)
-                }
-            }
-            return true
-        }
         guard let size = QuickFileStamp(of: copy)?.size, let whole = QuickFileStamp(of: other)?.size else { return false }
         let all = [Stretch(start: 0, length: UInt64(size))]
-        if size <= whole, try same(all, all) { return true }
+        if size <= whole, try sameBytes(all, of: copy, all, of: other) { return true }
         func sound(_ url: URL) throws -> [Stretch]? {
             FileFormat(url: other) == .mp3 ? try readingMP3Sound(url).map { [$0] } : try readingMP4Sound(url)
         }
         guard let first = try sound(copy), let second = try sound(other) else { return false }
-        return try same(first, second)
+        return try sameBytes(first, of: copy, second, of: other)
+    }
+
+    /// Whether two files hold the same bytes in these stretches. Every byte is compared.
+    private static func sameBytes(_ first: [Stretch], of copy: URL, _ second: [Stretch], of other: URL) throws -> Bool {
+        guard first.map(\.length) == second.map(\.length) else { return false }
+        let one = try FileHandle(forReadingFrom: copy), two = try FileHandle(forReadingFrom: other)
+        defer {
+            try? one.close()
+            try? two.close()
+        }
+        for (a, b) in zip(first, second) {
+            var done: UInt64 = 0
+            while done < a.length {
+                let count = Int(min(a.length - done, 1024 * 1024))
+                let equal = try autoreleasepool {
+                    guard let left = try read(one, at: a.start + done, count: count) else { return false }
+                    return try read(two, at: b.start + done, count: count) == left
+                }
+                guard equal else { return false }
+                done += UInt64(count)
+            }
+        }
+        return true
+    }
+
+    // MARK: The same sound
+
+    /// Whether a changed copy of an audio file still has the sound of the file. Where the
+    /// sound was moved along to make room for longer tags, every byte of it was written
+    /// again, and every byte is compared; where it stayed in its place, its ends are.
+    /// True for a file whose sound cannot be found, which says nothing of the copy.
+    static func hasSameSound(_ copy: URL, as original: URL) throws -> Bool {
+        func sound(_ url: URL) throws -> [Stretch]? {
+            switch FileFormat(url: url) {
+            case .mp3: tagMayBeFartherIn(url) ? nil : try readingMP3Sound(url).map { [$0] }
+            case .m4b, .m4a: try readingMP4Sound(url)
+            default: nil
+            }
+        }
+        guard let was = try sound(original) else { return true }
+        guard let now = try sound(copy), now.map(\.length) == was.map(\.length) else { return false }
+        if now == was {
+            guard let digest = try digest(of: original, was) else { return false }
+            return try digest == Self.digest(of: copy, now)
+        }
+        return try sameBytes(was, of: original, now, of: copy)
+    }
+
+    /// Whether an MP3's tag may be after other bytes, where TagLib finds it and writes it
+    /// again: what lies round it cannot then be told from the sound.
+    private static func tagMayBeFartherIn(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url), let head = try? handle.read(upToCount: 1024 * 1024) else { return false }
+        try? handle.close()
+        let mark = Data("ID3".utf8)
+        guard !head.starts(with: mark) else { return false }
+        let startsWithSound = head.count > 1 && head[head.startIndex] == 0xFF && head[head.startIndex + 1] & 0xE0 == 0xE0
+        return !startsWithSound || head.range(of: mark) != nil
     }
 
     // MARK: MP3
@@ -266,7 +302,7 @@ public enum ContentPrint {
             } else if length == 0 {
                 length = size - offset
             }
-            guard length >= headLength, offset + length <= size else { return nil }
+            guard length >= headLength, length <= size - offset else { return nil }
             if kind == "ftyp" { sawFileType = true }
             if kind == "mdat", length > headLength {
                 found.append(Stretch(start: offset + headLength, length: length - headLength))
@@ -305,12 +341,23 @@ public enum ContentPrint {
         }
         guard !parts.isEmpty else { return nil }
         parts.sort { $0.path < $1.path }
-        let total = parts.reduce(UInt64(0)) { $0 + $1.size }
+        guard let total = total(of: parts.map(\.size)) else { return nil }
         return Key(prefix: "epub:\(parts.count):\(total)") {
             var hasher = SHA256()
             for part in parts { hasher.update(data: Data("\(part.path)\u{0}\(part.sum)\u{0}\(part.size)\n".utf8)) }
             return hasher.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
         }
+    }
+
+    /// Nil when they add up to more than can be counted, as only made-up sizes do.
+    static func total(of sizes: [UInt64]) -> UInt64? {
+        var total: UInt64 = 0
+        for size in sizes {
+            let (sum, tooLarge) = total.addingReportingOverflow(size)
+            if tooLarge { return nil }
+            total = sum
+        }
+        return total
     }
 
     // MARK: PDF

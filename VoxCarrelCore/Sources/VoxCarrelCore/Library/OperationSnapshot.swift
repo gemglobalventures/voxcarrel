@@ -142,6 +142,12 @@ struct MergeSnapshot: Codable, Equatable {
     var removed: [RemovedBook]
     /// The collections the kept book was put in by the merge: it was in none of them before.
     var collectionsJoined: [Int64]
+    /// The removed entry whose tie to Hardcover the kept book took; nil when it took none.
+    var tieTakenFrom: Int64?
+    /// The kept book's own tie, when it gave way to that one.
+    var keptTieBefore: HardcoverTie?
+    /// Whether the kept book took a removed entry's place in Up Next, having none itself.
+    var tookPlaceInUpNext = false
 
     /// One entry that was merged away, with everything that was attached to it.
     struct RemovedBook: Codable, Equatable {
@@ -155,6 +161,23 @@ struct MergeSnapshot: Codable, Equatable {
         var collectionIds: [Int64]
         /// The rows of its sent records, which the merge gave to the kept book.
         var sentRecordIds: [Int64]
+        /// Its highlights and other people's marks of it, by their rows, which the merge
+        /// gave to the kept book. Older code ignores these and the two below.
+        var highlightIds: [Int64] = []
+        var markIds: [Int64] = []
+        /// Those of them that a phone keeps, with what it knows each by (see `takeOver`).
+        var phoneHighlights: [PhoneMark] = []
+        var phoneMarks: [PhoneMark] = []
+
+        struct PhoneMark: Codable, Equatable {
+            var id: Int64
+            var source: HighlightSource
+            var sourceId: String
+        }
+
+        /// Its tie to Hardcover, and its place in Up Next.
+        var hardcoverTie: HardcoverTie?
+        var upNextPosition: Int?
 
         init(book: Book, files: [BookFile], storedCover: String?, collectionIds: [Int64], sentRecordIds: [Int64]) {
             self.book = book
@@ -172,6 +195,12 @@ struct MergeSnapshot: Codable, Equatable {
             storedCover = try c.decodeIfPresent(String.self, forKey: .storedCover)
             collectionIds = try c.decodeIfPresent([Int64].self, forKey: .collectionIds) ?? []
             sentRecordIds = try c.decodeIfPresent([Int64].self, forKey: .sentRecordIds) ?? []
+            highlightIds = try c.decodeIfPresent([Int64].self, forKey: .highlightIds) ?? []
+            markIds = try c.decodeIfPresent([Int64].self, forKey: .markIds) ?? []
+            phoneHighlights = try c.decodeIfPresent([PhoneMark].self, forKey: .phoneHighlights) ?? []
+            phoneMarks = try c.decodeIfPresent([PhoneMark].self, forKey: .phoneMarks) ?? []
+            hardcoverTie = try c.decodeIfPresent(HardcoverTie.self, forKey: .hardcoverTie)
+            upNextPosition = try c.decodeIfPresent(Int.self, forKey: .upNextPosition)
         }
     }
 
@@ -184,6 +213,9 @@ struct MergeSnapshot: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         removed = try c.decodeIfPresent([RemovedBook].self, forKey: .removed) ?? []
         collectionsJoined = try c.decodeIfPresent([Int64].self, forKey: .collectionsJoined) ?? []
+        tieTakenFrom = try c.decodeIfPresent(Int64.self, forKey: .tieTakenFrom)
+        keptTieBefore = try c.decodeIfPresent(HardcoverTie.self, forKey: .keptTieBefore)
+        tookPlaceInUpNext = try c.decodeIfPresent(Bool.self, forKey: .tookPlaceInUpNext) ?? false
     }
 }
 

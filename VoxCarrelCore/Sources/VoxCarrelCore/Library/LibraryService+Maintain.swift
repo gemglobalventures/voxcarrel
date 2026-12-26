@@ -520,6 +520,11 @@ extension LibraryService {
         // Their names are theirs alone.
         let toldCopies = Set(report.mendCopies.map(\.lastPathComponent))
         var copies: [URL] = []
+        var missingKinds = Set<String>()
+        for row in report.booksWithMissingFiles.flatMap({ rowsByBook[$0] ?? [] }) {
+            let url = store.url(for: row)
+            if !fm.fileExists(atPath: url.path) { missingKinds.insert(Self.kindInFolder(comparable(url))) }
+        }
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -558,8 +563,14 @@ extension LibraryService {
                     }
                 } else if Self.isBookMendWriterFile(name) {
                     if isLeftBehind(url) { copies.append(url) }
-                } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
-                    report.removedWorkingCopies += 1
+                } else if Self.isWorkingCopy(name) {
+                    // Beside a book's file of its kind that is missing, it may be all that is
+                    // left of it: a write that broke off as the two changed places.
+                    if missingKinds.contains(Self.kindInFolder(comparable(url))) {
+                        report.strandedFiles.append(url)
+                    } else if (try? fm.removeItem(at: url)) != nil {
+                        report.removedWorkingCopies += 1
+                    }
                 }
             } else if FileFormat(url: url) != nil, !tracked.contains(comparable(url)) {
                 if BookScanner.isKeptOriginal(name) {
@@ -888,6 +899,11 @@ extension LibraryService {
         guard lstat(url.path, &info) == 0 else { return false }
         let latest = max(info.st_mtimespec.tv_sec, info.st_ctimespec.tv_sec, info.st_birthtimespec.tv_sec)
         return today().timeIntervalSince1970 - Double(latest) > 86400
+    }
+
+    /// A file's folder and its ending, from its path as it is compared.
+    static func kindInFolder(_ path: String) -> String {
+        (path as NSString).deletingLastPathComponent + "/*." + (path as NSString).pathExtension.lowercased()
     }
 
     /// `.voxcarrel-moving-<UUID>`: a real file parked mid-move by the organiser.

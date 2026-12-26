@@ -163,7 +163,7 @@ public struct GCDProvider: LookupProvider {
             metadata.genreSource = genres.joined(separator: ", ")
         }
         candidate.metadata = metadata
-        let pages = (issue["page_count"] as? String).flatMap(Double.init).map { "\(Int($0.rounded())) pages" }
+        let pages = (issue["page_count"] as? String).flatMap(Double.init).map { "\($0.rounded().plainText) pages" }
         let said = [(issue["publication_date"] as? String)?.nonBlank, (issue["price"] as? String)?.nonBlank, pages]
             .compactMap { $0 }
         if !said.isEmpty { candidate.note = said.joined(separator: " · ") }

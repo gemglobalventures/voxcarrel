@@ -15,7 +15,8 @@ enum SafeFileUpdate {
     static func update(
         _ url: URL,
         change: (_ copy: URL) throws -> Void,
-        verify: (_ copy: URL) throws -> Void
+        verify: (_ copy: URL) throws -> Void,
+        swap: (_ url: URL, _ copy: URL) throws -> Void = { _ = try FileManager.default.replaceItemAt($0, withItemAt: $1) }
     ) throws {
         let fm = FileManager.default
         let name = url.lastPathComponent
@@ -41,11 +42,33 @@ enum SafeFileUpdate {
             try fm.copyFile(at: url, to: copy)
             try change(copy)
             try verify(copy)
-            _ = try fm.replaceItemAt(url, withItemAt: copy)
         } catch {
             try discard(copy)
             throw error
         }
+        do {
+            try swap(url, copy)
+        } catch {
+            // A swap that breaks off on a network or an exFAT drive may leave no file under
+            // the name. The copy is whole and checked: it is then the book, not clutter.
+            if Self.isMissing(url), !Self.isMissing(copy) {
+                do {
+                    try fm.moveItem(at: copy, to: url)
+                    return
+                } catch {
+                    throw MetadataIOError.cleanupFailed(copy.path)
+                }
+            }
+            try discard(copy)
+            throw error
+        }
+    }
+
+    /// True only when the file system says there is nothing there: a drive that does not
+    /// answer says something else.
+    private static func isMissing(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) != 0 && errno == ENOENT
     }
 
     /// Deletes the working copy. A copy that has become immutable or read-only is unlocked

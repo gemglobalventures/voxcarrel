@@ -142,7 +142,7 @@ public enum HardcoverChanges {
         let isAudio = (edition?["reading_format_id"] as? Int) == 2
         return Added(
             read: ((entry["user_book_reads"] as? [[String: Any]])?.first?["id"]) as? Int, edition: entry["edition_id"] as? Int,
-            audioSeconds: isAudio ? HardcoverLibraryReader.number(edition?["audio_seconds"]).map { Int($0) } : nil)
+            audioSeconds: isAudio ? HardcoverLibraryReader.number(edition?["audio_seconds"]).flatMap { Int(exactly: $0.rounded(.towardZero)) } : nil)
     }
 
     // MARK: Changing

@@ -195,7 +195,7 @@ extension LibraryService {
                 let works = Set(sharing.map { $0.workKey ?? "alone \($0.id ?? 0)" })
                 if works.count > 1 { for book in sharing { if let id = book.id { found[.seriesSameNumber, default: []].insert(id) } } }
             }
-            let whole = byNumber.keys.filter { $0 == $0.rounded() && $0 >= 1 }.map { Int($0) }
+            let whole = byNumber.keys.filter { $0 == $0.rounded() && $0 >= 1 }.compactMap { Int(exactly: $0) }
             if let first = whole.min(), let last = whole.max(), last - first + 1 > Set(whole).count, last - first < 200 {
                 for book in members { if let id = book.id { found[.seriesGap, default: []].insert(id) } }
             }

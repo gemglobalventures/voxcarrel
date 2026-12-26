@@ -605,6 +605,11 @@ public struct ImportReview: Equatable, Sendable {
         // A choice made for the book offered until now stays with that book.
         let offered = entry.existingMatch?.id
         if let offered, entry.ownerSetSwitch { entry.switchChoices[offered] = entry.addToExisting }
+        // "Replace the audio that book has" was said of that book, and of no other.
+        if match?.book.id != offered {
+            entry.replacesAudio = false
+            entry.replacesEbook = false
+        }
         entry.existingMatch = match?.book
         entry.matchStrength = match?.strength ?? .sure
         entry.matchHasAudio = match?.hasAudio ?? false

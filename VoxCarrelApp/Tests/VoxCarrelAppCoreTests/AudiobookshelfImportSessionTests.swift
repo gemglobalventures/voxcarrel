@@ -11,8 +11,12 @@ final class FakeAudiobookshelfDownload: @unchecked Sendable {
     private let lock = NSLock()
     private var storedAsked: [URLRequest] = []
     private var storedStatus = 200
+    private var storedPlaces: [URL] = []
 
     var asked: [URLRequest] { lock.withLock { storedAsked } }
+
+    /// Where each file was to be put.
+    var places: [URL] { lock.withLock { storedPlaces } }
 
     /// What every fetch answers with. Nothing is written when it is not 200.
     var status: Int {
@@ -21,7 +25,10 @@ final class FakeAudiobookshelfDownload: @unchecked Sendable {
     }
 
     func fetch(_ request: URLRequest, to destination: URL) throws -> Int {
-        lock.withLock { storedAsked.append(request) }
+        lock.withLock {
+            storedAsked.append(request)
+            storedPlaces.append(destination)
+        }
         guard status == 200 else { return status }
         switch destination.pathExtension.lowercased() {
         case "mp3": try MediaFixtures.makeSilentMP3(seconds: 1).write(to: destination)
@@ -217,5 +224,33 @@ final class FakeAudiobookshelfDownload: @unchecked Sendable {
         #expect(session.phase == .done)
         #expect(session.outcome == ["1 book could not be brought in: The Clockmaker's Apprentice."])
         #expect(try h.store().books().isEmpty)
+    }
+
+    // AS8
+    /// The name of a file is the server's to say: it never leads out of the file's own folder, and two of one
+    /// name (a disc to a folder) are two files.
+    @Test(arguments: ["..", ".", "/", "../../elsewhere.mp3", "Track 01.mp3"])
+    func aFilesNameOnTheServerDecidesNothingButItsName(name: String) async throws {
+        let h = try await Harness.empty()
+        let (session, fetch) = try await reviewed(h)
+        var item = AudiobookshelfSamples.item
+        for said in ["Part 2.mp3", "The Clockmaker's Apprentice.m4b"] {
+            item = item.replacingOccurrences(of: "\"filename\": \"\(said)\"", with: "\"filename\": \"\(name)\"")
+        }
+        h.audible.answer("/api/items/\(AudiobookshelfSamples.itemId)", with: try object(item))
+        session.start()
+        await session.running?.value
+        let places = fetch.places
+        #expect(places.count >= 2 && Set(places.map { $0.deletingLastPathComponent().path }).count == places.count)
+        let temporary = FileManager.default.temporaryDirectory.standardizedFileURL.path
+        for place in places {
+            let steps = place.path.dropFirst(temporary.count).split(separator: "/")
+            #expect(place.path.hasPrefix(temporary) && steps.count == 3 && !steps.contains("..") && !steps.contains("."), "\(place.path)")
+            #expect(steps.first?.hasPrefix("VoxCarrel-Audiobookshelf-") == true)
+        }
+        if name == "Track 01.mp3" {
+            #expect(session.outcome.first == "Brought in 1 book.")
+            #expect(try h.fileURLs(try h.id("The Clockmaker's Apprentice")).count == places.count)
+        }
     }
 }

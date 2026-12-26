@@ -23,18 +23,22 @@ enum HighlightText {
         count == 1 ? "1 mark" : "\(number(count)) marks"
     }
 
+    /// Farther than any book goes, in seconds, pages or locations: a place beyond it, as
+    /// only a faulty source gives, is not named.
+    private static let farthest = 1e9
+
     /// "Location 1,204", "Page 87", "at 16 h 54 min", and for a clip with an end
     /// "at 16 h 54 min, 30 seconds long". Nil when there is no place to name: none
     /// given, or only the highlight's turn in its source's own order.
     static func place(location: Double?, end: Double?, kind: HighlightLocationKind?) -> String? {
-        guard let location, location.isFinite, location >= 0, let kind else { return nil }
+        guard let location, (0...farthest).contains(location), let kind else { return nil }
         switch kind {
         case .location: return "Location \(number(Int(location.rounded())))"
         case .page: return "Page \(number(Int(location.rounded())))"
         case .order: return nil
         case .time:
             let at = "at \(time(location))"
-            guard let end, end.isFinite, let long = length(end - location) else { return at }
+            guard let end, (0...farthest).contains(end), let long = length(end - location) else { return at }
             return "\(at), \(long) long"
         }
     }

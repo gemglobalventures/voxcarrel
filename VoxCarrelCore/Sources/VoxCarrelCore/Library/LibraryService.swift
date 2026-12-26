@@ -1306,6 +1306,7 @@ public final class LibraryService {
         change.partsMove = operation.partsMove
         change.shelfRules = operation.shelfRules
         if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
+        change.merge = operation.merge
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
         let books: [Book]

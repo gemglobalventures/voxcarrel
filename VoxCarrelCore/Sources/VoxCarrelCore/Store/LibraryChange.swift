@@ -152,6 +152,11 @@ public struct LibraryChange: Sendable {
     /// For a merge: the book the deleted entries were merged into. Their going is then
     /// written in the history as a merge into that book, not as books that left.
     var mergedInto: Int64?
+    /// For a merge: what the kept book takes of the deleted entries. Their highlights and
+    /// other people's marks of them all become its own.
+    var merge: MergeSnapshot?
+    /// For undo of a merge: the kept book, and what it took, which goes back.
+    var unmerge: (keptId: Int64, merge: MergeSnapshot)?
     /// More for the history than the change shows of itself, written with it and, when
     /// the change records a batch, undone with it.
     public var events: [BookEvent] = []
@@ -219,6 +224,10 @@ extension LibraryStore {
                     file.bookId = book.id
                     try file.insert(db)
                 }
+            }
+            if let (keptId, merge) = change.unmerge { try Self.giveBack(merge, from: keptId, in: db) }
+            if let keptId = change.mergedInto, let merge = change.merge {
+                try Self.takeOver(from: change.deletedBookIds, merge, to: keptId, in: db)
             }
             for move in change.sentRecordMoves {
                 for id in move.recordIds {

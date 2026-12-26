@@ -82,7 +82,8 @@ extension LibraryService {
             }
             let saved = SaveOutcome.saved(bookId: edit.bookId, refiled: false, appOnlyFields: [], fileProblems: [])
             if metadata == book.metadata, edit.cover == .keep, edit.tags == book.tags, edit.rating == book.rating,
-               edit.editionKind == book.editionKind, edit.editionSuffix == book.editionSuffix {
+               edit.editionKind == book.editionKind, edit.editionSuffix == book.editionSuffix,
+               edit.customValues == book.customValues {
                 outcomes.append(saved)
                 continue
             }
@@ -92,6 +93,7 @@ extension LibraryService {
             updated.tags = edit.tags
             updated.rating = edit.rating
             updated.editionKind = edit.editionKind
+            updated.customValues = edit.customValues
             try store.update(updated)
             // The covers are kept beside the catalogue, on this Mac.
             switch edit.cover {

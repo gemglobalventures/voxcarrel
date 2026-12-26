@@ -539,6 +539,7 @@ extension LibraryService {
         var operation = PendingOperation()
         var originals: [Int: SavedOriginal] = [:]
         var removed: [MergeSnapshot.RemovedBook] = []
+        var attached = MergeSnapshot(removed: [], collectionsJoined: [])
         let storedCoverBefore: String?
         let keptCollections: Set<Int64>
         do {
@@ -546,13 +547,16 @@ extension LibraryService {
             keptCollections = Set(try store.collectionIds(bookId: keepId))
             for other in work.others {
                 guard let id = other.book.id else { continue }
-                removed.append(
-                    MergeSnapshot.RemovedBook(
-                        book: other.book, files: other.rows,
-                        storedCover: try saveStoredCoverForUndo(bookId: id, token: operation.token),
-                        collectionIds: try store.collectionIds(bookId: id),
-                        sentRecordIds: try store.sentRecordIds(bookId: id)))
+                var leaving = MergeSnapshot.RemovedBook(
+                    book: other.book, files: other.rows,
+                    storedCover: try saveStoredCoverForUndo(bookId: id, token: operation.token),
+                    collectionIds: try store.collectionIds(bookId: id),
+                    sentRecordIds: try store.sentRecordIds(bookId: id))
+                try store.addAttachments(to: &leaving)
+                removed.append(leaving)
             }
+            attached.removed = removed
+            try store.settleAttachments(of: &attached, keptId: keepId)
             for index in files.indices where writes[index] {
                 originals[index] = try saveOriginal(of: files[index].url, token: operation.token)
             }
@@ -695,7 +699,8 @@ extension LibraryService {
         }
         operation.membershipsAdded = joined.map { .init(collectionId: $0, bookId: keepId) }
         operation.sentRecordMoves = [.init(recordIds: removed.flatMap(\.sentRecordIds), toBookId: keepId)]
-        operation.merge = MergeSnapshot(removed: removed, collectionsJoined: joined)
+        attached.collectionsJoined = joined
+        operation.merge = attached
 
         do {
             _ = try commit(operation, label: "Merge Books")

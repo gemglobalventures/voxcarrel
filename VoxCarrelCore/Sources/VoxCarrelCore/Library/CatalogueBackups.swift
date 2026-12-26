@@ -181,29 +181,34 @@ extension LibraryService {
 
 extension CatalogueBackups {
     /// Puts a backup in the place of the catalogue of the library at `root`. The
-    /// library must not be open: nothing may hold its catalogue while this runs.
+    /// library must not be open: nothing may hold its catalogue while this runs. A
+    /// catalogue kept on this Mac (`CatalogueHome`, in `libraries`) is replaced there.
     ///
     /// The catalogue as it is now is first copied into `folder` as a backup of its own
     /// ("before restore"), so that the restore can be taken back. A backup of another
     /// library is refused, and so is a file that is no catalogue; nothing changes then.
     /// The books' files are not touched: those moved or added since the backup was made
     /// are found by the library's check afterwards.
-    public static func restore(_ backup: URL, toLibraryAt root: URL, backups folder: URL, now: Date = Date()) throws {
+    public static func restore(
+        _ backup: URL, toLibraryAt root: URL, backups folder: URL, libraries: URL = CatalogueHome.standardFolder, now: Date = Date()
+    ) throws {
         guard bookCount(of: backup) != nil else { throw CatalogueBackupError.notACatalogue }
         let root = LibraryLayout.canonicalFolder(root)
-        let catalogue = root.appendingPathComponent(LibraryStore.databaseFileName)
+        let kept = CatalogueHome.find(forRoot: root, in: libraries) ?? root
+        let catalogue = kept.appendingPathComponent(LibraryStore.databaseFileName)
         let files = FileManager.default
+        // A copy is put in place, not the backup itself: the backup stays where it is. It
+        // is made first, as the backup made next may push the oldest one out.
+        let incoming = kept.appendingPathComponent(".restoring-\(UUID().uuidString).sqlite")
+        defer { try? files.removeItem(at: incoming) }
+        try files.copyItem(at: backup, to: incoming)
         if files.fileExists(atPath: catalogue.path) {
             // Opened as it is, which also folds in anything waiting in its log.
-            let store = try LibraryStore(libraryRoot: root)
+            let store = try LibraryStore.opening(root, libraries: libraries)
             let own = try store.libraryId()
             if let other = libraryId(of: backup), other != own { throw CatalogueBackupError.anotherLibrary }
             try LibraryService(store: store).backUpCatalogue(to: folder, now: now, reason: "before restore")
         }
-        // A copy is put in place, not the backup itself: the backup stays where it is.
-        let incoming = root.appendingPathComponent(".restoring-\(UUID().uuidString).sqlite")
-        defer { try? files.removeItem(at: incoming) }
-        try files.copyItem(at: backup, to: incoming)
         for extra in ["-wal", "-shm"] { try? files.removeItem(atPath: catalogue.path + extra) }
         if files.fileExists(atPath: catalogue.path) {
             _ = try files.replaceItemAt(catalogue, withItemAt: incoming)
