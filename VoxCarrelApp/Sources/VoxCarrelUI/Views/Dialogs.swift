@@ -125,6 +125,12 @@ struct Dialogs: ViewModifier {
                 case .highlightsImport(let shown):
                     HighlightsImportSheet(session: shown.state)
                         .modifier(Questions(isActive: true))
+                case .mendChapters(let shown):
+                    MendChaptersSheet(model: model, sheet: shown)
+                        .modifier(Questions(isActive: true))
+                case .partsOrder(let shown):
+                    PartsOrderSheet(model: model, sheet: shown)
+                        .modifier(Questions(isActive: true))
                 case .problemReport(let draft):
                     ProblemReportSheet(draft: draft)
                 case .hardcoverSync(let shown):
@@ -312,6 +318,20 @@ private struct Questions: ViewModifier {
                 Text(model.prompt?.message ?? "")
             }
             .confirmationDialog(
+                model.prompt?.title ?? "", isPresented: isAsking(reencode), titleVisibility: .visible
+            ) {
+                Button(model.prompt?.reencodeTitle ?? "") {
+                    Task { await model.confirmReencode() }
+                }
+                .accessibilityIdentifier("prompt.reencode.reencode")
+                Button(MendText.reencodeCancel, role: .cancel) {
+                    model.prompt = nil
+                }
+                .accessibilityIdentifier("prompt.reencode.cancel")
+            } message: {
+                Text(model.prompt?.message ?? "")
+            }
+            .confirmationDialog(
                 model.prompt?.title ?? "", isPresented: isAsking(unlinkAudible), titleVisibility: .visible
             ) {
                 Button(model.prompt?.unlinkAudibleTitle ?? "", role: .destructive) {
@@ -351,6 +371,10 @@ private struct Questions: ViewModifier {
 
     private var repairOutside: Bool {
         model.prompt?.repairOutsideTitle != nil
+    }
+
+    private var reencode: Bool {
+        model.prompt?.reencodeTitle != nil
     }
 
     private var stopLayoutRecovery: Bool {

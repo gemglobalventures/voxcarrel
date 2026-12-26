@@ -23,6 +23,17 @@ public struct ExtensionFeature: Hashable, Sendable {
     }
 }
 
+/// Finding and mending damaged audiobook files: the app's own menus show it, marked as
+/// Pro's where it is not unlocked.
+public enum AudioMending {
+    public static let featureId = "mendAudio"
+}
+
+extension ExtensionFeature {
+    public static let mendAudio = ExtensionFeature(
+        id: AudioMending.featureId, title: "Find and mend damaged audiobook files")
+}
+
 /// Says which features may be used.
 public protocol Entitlements: Sendable {
     /// Whether the feature may be used. The open app's own answer is always no.

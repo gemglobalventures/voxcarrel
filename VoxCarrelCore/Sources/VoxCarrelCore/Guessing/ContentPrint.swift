@@ -16,11 +16,16 @@ public enum ContentPrint {
     public struct Key {
         /// "mp3:36043271", "m4b:1:35990012", "epub:14:820331", "pdf:212".
         public let prefix: String
-        fileprivate let finish: () -> String?
+        fileprivate let finish: () throws -> String?
 
         /// The whole print; nil when the file's contents could not be read through.
         public func full() -> String? {
-            finish().map { "\(prefix):\($0)" }
+            (try? reading()) ?? nil
+        }
+
+        /// The same, with the error of a read that failed.
+        func reading() throws -> String? {
+            try finish().map { "\(prefix):\($0)" }
         }
     }
 
@@ -29,13 +34,24 @@ public enum ContentPrint {
         key(of: url)?.full()
     }
 
+    /// The whole print of an audio file: nil only when the file is not put together as
+    /// its name says. A read that fails is thrown, as it says nothing about the file.
+    /// `format`: where the file's name does not say it, as on its way to another name.
+    static func ofAudio(_ url: URL, as format: FileFormat? = nil) throws -> String? {
+        switch format ?? FileFormat(url: url) {
+        case .mp3: try mp3Key(url)?.reading()
+        case .m4b, .m4a: try mp4Key(url)?.reading()
+        default: nil
+        }
+    }
+
     /// The part of a print that says which files could be the same; nil for a format
     /// that has no tags to set aside (its bytes are its print: `BookScanner.fingerprint`),
     /// for a file that is not what its name says, and for one that cannot be read.
     public static func key(of url: URL) -> Key? {
         switch FileFormat(url: url) {
-        case .mp3: mp3(url)
-        case .m4b, .m4a: mp4(url)
+        case .mp3: (try? mp3Key(url)) ?? nil
+        case .m4b, .m4a: (try? mp4Key(url)) ?? nil
         case .epub: epub(url)
         case .pdf: pdf(url)
         default: nil
@@ -60,53 +76,123 @@ public enum ContentPrint {
         var length: UInt64
     }
 
-    /// A digest of stretches of a file, each with its length; nil when one cannot be read.
-    static func digest(of url: URL, _ stretches: [Stretch]) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    /// Test seam: called before each read of a file with where it begins and how much
+    /// is asked for. Throwing from it stands in for a read that fails.
+    @TaskLocal static var willRead: ((_ offset: UInt64, _ count: Int) throws -> Void)?
+
+    /// A digest of stretches of a file, each with its length; nil when the file ends
+    /// before one of them does.
+    static func digest(of url: URL, _ stretches: [Stretch]) throws -> String? {
+        let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()
-        func feed(from start: UInt64, count: UInt64) -> Bool {
-            guard (try? handle.seek(toOffset: start)) != nil else { return false }
-            var left = count
-            while left > 0 {
-                guard let chunk = try? handle.read(upToCount: Int(min(left, 1024 * 1024))), !chunk.isEmpty else { return false }
-                hasher.update(data: chunk)
-                left -= UInt64(chunk.count)
-            }
-            return true
+        func feed(from start: UInt64, count: UInt64) throws -> Bool {
+            try readThrough(handle, Stretch(start: start, length: count)) { hasher.update(data: $0) }
         }
         for stretch in stretches {
             var length = stretch.length.littleEndian
             hasher.update(data: Data(bytes: &length, count: 8))
             if stretch.length <= whole {
-                guard feed(from: stretch.start, count: stretch.length) else { return nil }
+                guard try feed(from: stretch.start, count: stretch.length) else { return nil }
             } else {
-                guard feed(from: stretch.start, count: edge),
-                      feed(from: stretch.start + stretch.length - edge, count: edge)
+                guard try feed(from: stretch.start, count: edge),
+                      try feed(from: stretch.start + stretch.length - edge, count: edge)
                 else { return nil }
             }
         }
         return hasher.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func read(_ handle: FileHandle, at offset: UInt64, count: Int) -> Data? {
-        guard (try? handle.seek(toOffset: offset)) != nil, let data = try? handle.read(upToCount: count),
-              data.count == count
-        else { return nil }
+    /// Reads a stretch in pieces; false when the file ends before it does.
+    private static func readThrough(_ handle: FileHandle, _ stretch: Stretch, _ body: (Data) -> Void) throws -> Bool {
+        try handle.seek(toOffset: stretch.start)
+        var left = stretch.length
+        while left > 0 {
+            let count = Int(min(left, 1024 * 1024))
+            try willRead?(stretch.start + stretch.length - left, count)
+            // Each piece is let go of before the next is read.
+            let got = try autoreleasepool {
+                guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else { return 0 }
+                body(chunk)
+                return chunk.count
+            }
+            guard got > 0 else { return false }
+            left -= UInt64(got)
+        }
+        return true
+    }
+
+    /// Reads all of an audio file that its tags and its length are read from, and keeps
+    /// nothing: all of an MP3, and all but the sound of an MPEG-4 file. Throws when
+    /// any of it cannot be read now.
+    static func readAllButSound(_ url: URL) throws {
+        let sound = FileFormat(url: url) == .mp3 ? [] : try readingMP4Sound(url) ?? []
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let size = try handle.seekToEnd()
+        var at: UInt64 = 0
+        for next in sound + [Stretch(start: size, length: 0)] {
+            if next.start > at { _ = try readThrough(handle, Stretch(start: at, length: next.start - at)) { _ in } }
+            at = next.start + next.length
+        }
+    }
+
+    /// Nil when the file ends before that many bytes.
+    private static func read(_ handle: FileHandle, at offset: UInt64, count: Int) throws -> Data? {
+        try willRead?(offset, count)
+        try handle.seek(toOffset: offset)
+        guard let data = try handle.read(upToCount: count), data.count == count else { return nil }
         return data
+    }
+
+    /// Whether nothing would be lost with an audio file while `other` is there: all of it
+    /// is how `other` begins, or the sound of both is the same. Every byte is compared, and
+    /// not only the ends of a long stretch, until one differs. The format is that of `other`.
+    static func holdsAll(of copy: URL, in other: URL) throws -> Bool {
+        func same(_ first: [Stretch], _ second: [Stretch]) throws -> Bool {
+            guard first.map(\.length) == second.map(\.length) else { return false }
+            let one = try FileHandle(forReadingFrom: copy), two = try FileHandle(forReadingFrom: other)
+            defer {
+                try? one.close()
+                try? two.close()
+            }
+            for (a, b) in zip(first, second) {
+                var done: UInt64 = 0
+                while done < a.length {
+                    let count = Int(min(a.length - done, 1024 * 1024))
+                    let equal = try autoreleasepool {
+                        guard let left = try read(one, at: a.start + done, count: count) else { return false }
+                        return try read(two, at: b.start + done, count: count) == left
+                    }
+                    guard equal else { return false }
+                    done += UInt64(count)
+                }
+            }
+            return true
+        }
+        guard let size = QuickFileStamp(of: copy)?.size, let whole = QuickFileStamp(of: other)?.size else { return false }
+        let all = [Stretch(start: 0, length: UInt64(size))]
+        if size <= whole, try same(all, all) { return true }
+        func sound(_ url: URL) throws -> [Stretch]? {
+            FileFormat(url: other) == .mp3 ? try readingMP3Sound(url).map { [$0] } : try readingMP4Sound(url)
+        }
+        guard let first = try sound(copy), let second = try sound(other) else { return false }
+        return try same(first, second)
     }
 
     // MARK: MP3
 
     /// The sound of an MP3: what lies between the tags at its start (ID3v2, however
     /// many) and the tags at its end (ID3v1, APE, and an ID3v2 written last).
-    static func mp3Sound(_ url: URL) -> Stretch? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    /// Nil when there is none. Throws when the file could not be read now.
+    static func readingMP3Sound(_ url: URL) throws -> Stretch? {
+        let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd(), size > 0 else { return nil }
+        let size = try handle.seekToEnd()
+        guard size > 0 else { return nil }
         var start: UInt64 = 0
         // Tags at the start.
-        while start + 10 <= size, let head = read(handle, at: start, count: 10), head.starts(with: [0x49, 0x44, 0x33]) {
+        while start + 10 <= size, let head = try read(handle, at: start, count: 10), head.starts(with: [0x49, 0x44, 0x33]) {
             let bytes = [UInt8](head)
             guard bytes[6] < 0x80, bytes[7] < 0x80, bytes[8] < 0x80, bytes[9] < 0x80 else { break }
             let body = UInt64(bytes[6]) << 21 | UInt64(bytes[7]) << 14 | UInt64(bytes[8]) << 7 | UInt64(bytes[9])
@@ -119,11 +205,11 @@ public enum ContentPrint {
         var found = true
         while found {
             found = false
-            if end >= start + 128, let tail = read(handle, at: end - 128, count: 3), tail.elementsEqual([0x54, 0x41, 0x47]) {
+            if end >= start + 128, let tail = try read(handle, at: end - 128, count: 3), tail.elementsEqual([0x54, 0x41, 0x47]) {
                 end -= 128
                 found = true
             }
-            if end >= start + 32, let foot = read(handle, at: end - 32, count: 32),
+            if end >= start + 32, let foot = try read(handle, at: end - 32, count: 32),
                foot.prefix(8).elementsEqual(Array("APETAGEX".utf8)) {
                 let bytes = [UInt8](foot)
                 let body = UInt64(bytes[12]) | UInt64(bytes[13]) << 8 | UInt64(bytes[14]) << 16 | UInt64(bytes[15]) << 24
@@ -134,7 +220,7 @@ public enum ContentPrint {
                     found = true
                 }
             }
-            if end >= start + 10, let foot = read(handle, at: end - 10, count: 10), foot.starts(with: [0x33, 0x44, 0x49]) {
+            if end >= start + 10, let foot = try read(handle, at: end - 10, count: 10), foot.starts(with: [0x33, 0x44, 0x49]) {
                 let bytes = [UInt8](foot)
                 let body = UInt64(bytes[6]) << 21 | UInt64(bytes[7]) << 14 | UInt64(bytes[8]) << 7 | UInt64(bytes[9])
                 if end >= start + body + 20 {
@@ -147,31 +233,34 @@ public enum ContentPrint {
         return Stretch(start: start, length: end - start)
     }
 
-    private static func mp3(_ url: URL) -> Key? {
-        guard let sound = mp3Sound(url) else { return nil }
-        return Key(prefix: "mp3:\(sound.length)") { digest(of: url, [sound]) }
+    private static func mp3Key(_ url: URL) throws -> Key? {
+        guard let sound = try readingMP3Sound(url) else { return nil }
+        return Key(prefix: "mp3:\(sound.length)") { try digest(of: url, [sound]) }
     }
 
     // MARK: M4B and M4A
 
     /// The sound of an MPEG-4 file: the contents of its `mdat` boxes, in order.
-    static func mp4Sound(_ url: URL) -> [Stretch]? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    /// Nil when it is not put together as one, or its end is missing. Throws when the
+    /// file could not be read now.
+    static func readingMP4Sound(_ url: URL) throws -> [Stretch]? {
+        let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd(), size >= 8 else { return nil }
+        let size = try handle.seekToEnd()
+        guard size >= 8 else { return nil }
         var offset: UInt64 = 0
         var found: [Stretch] = []
         var sawFileType = false
         var boxes = 0
         while offset + 8 <= size {
             boxes += 1
-            guard boxes < 10_000, let head = read(handle, at: offset, count: 8) else { return nil }
+            guard boxes < 10_000, let head = try read(handle, at: offset, count: 8) else { return nil }
             let bytes = [UInt8](head)
             var length = UInt64(bytes[0]) << 24 | UInt64(bytes[1]) << 16 | UInt64(bytes[2]) << 8 | UInt64(bytes[3])
             let kind = String(decoding: bytes[4..<8], as: UTF8.self)
             var headLength: UInt64 = 8
             if length == 1 {
-                guard let wide = read(handle, at: offset + 8, count: 8) else { return nil }
+                guard let wide = try read(handle, at: offset + 8, count: 8) else { return nil }
                 length = [UInt8](wide).reduce(0) { $0 << 8 | UInt64($1) }
                 headLength = 16
             } else if length == 0 {
@@ -187,10 +276,10 @@ public enum ContentPrint {
         return sawFileType && !found.isEmpty ? found : nil
     }
 
-    private static func mp4(_ url: URL) -> Key? {
-        guard let sound = mp4Sound(url) else { return nil }
+    private static func mp4Key(_ url: URL) throws -> Key? {
+        guard let sound = try readingMP4Sound(url) else { return nil }
         let total = sound.reduce(UInt64(0)) { $0 + $1.length }
-        return Key(prefix: "m4b:\(sound.count):\(total)") { digest(of: url, sound) }
+        return Key(prefix: "m4b:\(sound.count):\(total)") { try digest(of: url, sound) }
     }
 
     // MARK: EPUB

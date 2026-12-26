@@ -72,6 +72,30 @@ struct LibraryCheckSheet: View {
                 }
             }
 
+            if let copies = summary.mendCopies {
+                CheckSection(section: copies, symbol: "doc.on.doc", id: "mendCopies") { line in
+                    reveal(line, id: "mendCopies")
+                } action: {
+                    EmptyView()
+                }
+            }
+
+            if let copies = summary.spareCopies {
+                CheckSection(section: copies, symbol: "doc.on.doc", id: "spareCopies") { line in
+                    reveal(line, id: "spareCopies")
+                } action: {
+                    EmptyView()
+                }
+            }
+
+            if let originals = summary.reencodeOriginals {
+                CheckSection(section: originals, symbol: "waveform", id: "reencodeOriginals") { line in
+                    reveal(line, id: "reencodeOriginals")
+                } action: {
+                    EmptyView()
+                }
+            }
+
             if let setAside = summary.setAside {
                 CheckSection(section: setAside, symbol: "folder.badge.questionmark", id: "setAside", wrapsLines: true) { line in
                     reveal(line, id: "setAside")

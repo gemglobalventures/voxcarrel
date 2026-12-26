@@ -45,6 +45,10 @@ public enum PendingPrompt: Equatable {
     case stopLayoutRecovery
     /// The same for a merge of books that was interrupted and cannot be put right.
     case stopMergeRecovery
+    /// The same for a mend of audio files that was interrupted and cannot be put right.
+    case stopMendRecovery
+    /// The same for an order of parts that was interrupted and cannot be put right.
+    case stopPartsOrderRecovery
     /// Whether to delete a smart shelf. Answered with `AppModel.confirmDeleteShelf`, or
     /// dismissed by setting `prompt` to nil.
     case deleteShelf(id: Int64, name: String)
@@ -56,6 +60,10 @@ public enum PendingPrompt: Equatable {
     /// how many files would be rewritten where they are. Answered with
     /// `AppModel.confirmRepairOutside`, or dismissed by setting `prompt` to nil.
     case repairOutside(ids: [Int64], files: Int)
+    /// Whether to re-encode the files of a book that differ in format, which Undo cannot take
+    /// back. Answered with `AppModel.confirmReencode`, or dismissed by setting `prompt` to nil.
+    /// `left` says which of them would be left as they are, and why; nil when none would.
+    case reencode(bookId: Int64, isOneFile: Bool, left: String?)
 }
 
 public enum UnsavedChoice: Sendable {
@@ -359,6 +367,9 @@ public final class AppModel {
         endSend()
         // MG7: a merge was of books of the library shown before.
         mergeSession = nil
+        // The same for a mend that was being asked about.
+        mendChapters = nil
+        partsToOrder = nil
         // The genres, and anything open about them, were those of the library shown before.
         closeGenreSheets()
         // The Statistics page was of the library shown before.
@@ -423,6 +434,8 @@ public final class AppModel {
         layoutPreview = nil
         layoutChangeIsUnresolved = false
         mergeRecoveryIsUnresolved = false
+        mendRecoveryIsUnresolved = false
+        partsOrderRecoveryIsUnresolved = false
         libraryPattern = .standard
         layoutPatternRead = false
         layoutStoredIsUnreadable = false
@@ -499,11 +512,13 @@ public final class AppModel {
         // The list first: a large library takes a few seconds to check against the
         // disk, and its books are there to be looked at meanwhile. What the owner
         // begins before the check is over waits its turn behind it, as the library
-        // does one thing at a time. Not when a change of folders or a merge was cut
-        // short: then the check puts the library right before anything is offered.
+        // does one thing at a time. Not when a change of folders, a merge, a mend
+        // or an order of parts was cut short: then the check puts the library right before anything is offered.
         let layoutCutShort = await worker.hasInterruptedLayoutChange()
         let mergeCutShort = await worker.hasInterruptedMerge()
-        let mustPutRightFirst = layoutCutShort || mergeCutShort
+        let mendCutShort = await worker.hasInterruptedMend()
+        let orderCutShort = await worker.hasInterruptedPartsOrder()
+        let mustPutRightFirst = layoutCutShort || mergeCutShort || mendCutShort || orderCutShort
         if !mustPutRightFirst {
             isOpening = false
             busyLabel = nil
@@ -1359,7 +1374,9 @@ public final class AppModel {
             undone = last
         }
         await perform("Undoing…") { worker in
-            _ = try await worker.undoLast()
+            let report = try await worker.undoLast()
+            if !report.leftMended.isEmpty { self.alert = UserMessage.leftMended(report) }
+            if let part = report.marksLeft { self.alert = UserMessage.marksLeft(part) }
             // GH27: what is not saved yet goes back with the list, before it is read again.
             if let undone { self.returnUnsavedGenres(undone) }
         }
@@ -1415,6 +1432,10 @@ public final class AppModel {
     public internal(set) var layoutChangeIsUnresolved = false
     /// True while what is unresolved is a merge of books that was interrupted.
     public internal(set) var mergeRecoveryIsUnresolved = false
+    /// True while what is unresolved is a mend of audio files that was interrupted.
+    public internal(set) var mendRecoveryIsUnresolved = false
+    /// True while what is unresolved is an order of parts that was interrupted.
+    public internal(set) var partsOrderRecoveryIsUnresolved = false
 
     /// True while there is a question or a message for the user: the window that shows
     /// them must be brought in front of whatever else is open (Settings, say), and
@@ -1692,6 +1713,7 @@ public final class AppModel {
                     }
                 }
                 inspecting = .one(detail, draft)
+                workOutMends()
             } else {
                 // In row order; then any book that is selected only because it has unsaved edits.
                 var books = rows.filter { selection.contains($0.id) }.map(\.book)
@@ -2110,13 +2132,20 @@ public final class AppModel {
     /// the merge itself), which the sheet being open does not stop.
     @ObservationIgnored var mergeIsActing = false
 
+    // MARK: Mending audio
+
+    /// The chapters a mend would write, waiting for a yes; not nil shows the sheet.
+    public internal(set) var mendChapters: MendChapters?
+    /// The choice of an order for the inspected book's parts; not nil shows the sheet.
+    public internal(set) var partsToOrder: PartsToOrder?
+
     // MARK: Checking editions
 
     /// K8: true while Check Edition is looking books up: it can be cancelled.
     public internal(set) var isCheckingEdition = false
-    /// Not nil while Check Files runs: set to true to stop it after the file in hand.
+    /// Not nil while Check Files or a listen for damage runs: set to true to stop it.
     @ObservationIgnored var fileCheckStop: OSAllocatedUnfairLock<Bool>?
-    /// True while Check Files runs, so that the progress sheet offers to stop it.
+    /// True while Check Files or a listen for damage runs, so that the progress sheet offers to stop it.
     public internal(set) var isCheckingFiles = false
     /// The lookups of a Check Edition that is running.
     @ObservationIgnored var editionCheck: Task<EditionLookups?, Never>?
@@ -2171,6 +2200,11 @@ public final class AppModel {
     @ObservationIgnored var beforeApplyingRows: (@Sendable (String) async -> Void)?
     /// Awaited when a cover's file has been read, before the cover is given to the draft.
     @ObservationIgnored var beforeUsingCover: (@Sendable () async -> Void)?
+    /// Whether what can be mended was last worked out with the licence for it.
+    @ObservationIgnored var mendsAreWorkedOut = false
+    /// Awaited when what can be mended in a book has been worked out, before it is shown.
+    /// Given the book.
+    @ObservationIgnored var beforeUsingMends: (@Sendable (Int64) async -> Void)?
     /// Awaited by every check of the inbox before the library is asked. An error it
     /// throws is taken as the check failing.
     @ObservationIgnored var beforeInboxCheck: (@Sendable () async throws -> Void)?

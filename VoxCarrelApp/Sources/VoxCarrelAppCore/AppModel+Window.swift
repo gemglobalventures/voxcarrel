@@ -31,6 +31,8 @@ public struct SelectionCommands: Equatable, Sendable {
     public var addToCollection = false
     /// A collection is what the sidebar shows, so the books can be taken out of it.
     public var removeFromCollection = false
+    /// One of the books has an audio file that can be listened through for damage.
+    public var listenThrough = false
     public var rewriteTags = false
     /// One of the books has a file whose wrong length header can be repaired.
     public var repairLengthHeaders = false
@@ -168,6 +170,8 @@ extension AppModel {
         commands.mark = true
         commands.addToCollection = !sidebar.collections.isEmpty
         commands.removeFromCollection = shownCollection != nil
+        // Reads the files and changes none, wherever they are kept.
+        commands.listenThrough = !libraryIsAway && chosen.contains(where: \.hasAudioFiles)
         // FL12: what the library refuses while an interrupted change of layout is unresolved.
         guard !layoutChangeIsUnresolved else { return commands }
         commands.rewriteTags = someHaveFiles
@@ -347,7 +351,10 @@ extension PendingPrompt {
     /// FL13: what the button that gives up on an interrupted change of folder layout
     /// says; nil for any other question.
     public var stopLayoutRecoveryTitle: String? {
-        self == .stopLayoutRecovery || self == .stopMergeRecovery ? "Stop Trying" : nil
+        switch self {
+        case .stopLayoutRecovery, .stopMergeRecovery, .stopMendRecovery, .stopPartsOrderRecovery: "Stop Trying"
+        default: nil
+        }
     }
 
     /// What the button that deletes a smart shelf says; nil for any other question.
@@ -365,6 +372,11 @@ extension PendingPrompt {
         if case .repairOutside = self { "Repair" } else { nil }
     }
 
+    /// What the button that re-encodes a book's files says; nil for any other question.
+    public var reencodeTitle: String? {
+        if case .reencode = self { MendText.reencodeButton } else { nil }
+    }
+
     /// The question, as the dialog's heading.
     public var title: String {
         switch self {
@@ -378,7 +390,7 @@ extension PendingPrompt {
             return "Use \"\(folder.lastPathComponent)\" as your library?"
         case .stopLayoutRecovery:
             return "Stop trying to put the folders back?"
-        case .stopMergeRecovery:
+        case .stopMergeRecovery, .stopMendRecovery, .stopPartsOrderRecovery:
             return "Stop trying to put the files back?"
         case .deleteShelf(_, let name):
             return "Delete the shelf \"\(name)\"?"
@@ -388,6 +400,8 @@ extension PendingPrompt {
             return files == 1
                 ? "Repair 1 file where it is, outside the library?"
                 : "Repair \(files) files where they are, outside the library?"
+        case .reencode(_, let isOneFile, _):
+            return isOneFile ? MendText.reencodeFileTitle : MendText.reencodeTitle
         }
     }
 
@@ -437,6 +451,13 @@ extension PendingPrompt {
             return "VoxCarrel will stop trying to put the files of the interrupted merge back. Books whose files "
                 + "moved will show as missing until you move the files back or locate them yourself. Nothing "
                 + "is deleted."
+        case .stopMendRecovery:
+            return "VoxCarrel will stop trying to put the files of the interrupted mend back. Files that were "
+                + "mended stay mended, and Undo cannot put them back. Nothing is deleted."
+        case .stopPartsOrderRecovery:
+            return "VoxCarrel will stop trying to put the parts back in their places. Each file stays where it is "
+                + "now, so a part can play in another's place until you give the files their right names in the "
+                + "Finder. Nothing is deleted."
         case .deleteShelf:
             return "The books on it stay in the library."
         case .unlinkAudible(let deviceName):
@@ -449,6 +470,8 @@ extension PendingPrompt {
                 + " when the book was added, and VoxCarrel does not otherwise change "
                 + (files == 1 ? "it" : "them") + ". Repairing rewrites the length header in the file itself. "
                 + "Undo puts the file back exactly as it was."
+        case .reencode(_, _, let left):
+            return [MendText.reencodeLoss, MendText.reencodeWait, left].compactMap { $0 }.joined(separator: " ")
         }
     }
 }

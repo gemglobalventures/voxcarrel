@@ -251,7 +251,7 @@ public struct LibraryLocation {
                 if FileFormat(url: url) != nil { walker.skipDescendants() }
                 continue
             }
-            if values.isRegularFile == true, FileFormat(url: url) != nil {
+            if values.isRegularFile == true, FileFormat(url: url) != nil, !BookScanner.isKeptOriginal(url.lastPathComponent) {
                 count += 1
                 if count > limit { break }
             }

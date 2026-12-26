@@ -7,7 +7,7 @@ import VoxCarrelFixtures
 @testable import VoxCarrelAppCore
 
 /// A drive that answers each question about a file only once it is let, and counts them.
-private final class SlowDrive: @unchecked Sendable {
+final class SlowDrive: @unchecked Sendable {
     private let gate = NSCondition()
     private var isHeld = true
     private var count = 0

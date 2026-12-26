@@ -115,6 +115,9 @@ public struct BookRow: Identifiable, Equatable, Sendable {
     /// the drive they are on is not connected.
     public var isOutOfReach = false
 
+    /// Whether the book has an audio file, and is not only owned as an audiobook elsewhere.
+    public var hasAudioFiles: Bool { formats.contains { $0.defaultRole == .audio } }
+
     /// Whether the row stands for a book the library does not have.
     public var isMissing: Bool { missing != nil }
 
@@ -171,6 +174,12 @@ public struct FileRow: Identifiable, Equatable, Sendable {
 
     /// True for a file of a book kept where its files are, outside the library folder.
     public var isKeptOutside = false
+    /// The chapters inside the file, where they have been read: those of a book's first
+    /// audio file.
+    public var chapters: [Chapter] = []
+    /// What can be mended in the file. Empty until it has been worked out, which is done for
+    /// the inspected book only, after it is shown (`AppModel.workOutMends`).
+    public var mends = FileMends()
 
     /// What is said under a file that cannot be found; nil for one that is there. A
     /// file kept outside the library may only be on a drive that is not connected, so
@@ -187,10 +196,15 @@ public struct FileRow: Identifiable, Equatable, Sendable {
         file.lengthProblem.map(LengthText.problem)
     }
 
-    /// What Check Files found wrong with the file, a sentence a finding; empty when it
-    /// found nothing or has not read the file.
+    /// What Check Files and listening through it found wrong with the file, a sentence a
+    /// finding; empty when nothing was found or the file has not been read.
     public var checkFindingTexts: [String] {
-        (file.checked?.findings ?? []).map(FileCheckText.sentence)
+        (file.checked?.allFindings ?? []).map { FileCheckText.sentence($0, chapters: chapters) }
+    }
+
+    /// What is said of damaged sound in the file that was filled with silence; nil when none was.
+    public var filledWithSilenceText: String? {
+        file.checked?.filled.map { FileCheckText.filledWithSilence($0.damage, chapters: chapters) }
     }
 
     /// Whether Check Files found something in this EPUB that can be mended without

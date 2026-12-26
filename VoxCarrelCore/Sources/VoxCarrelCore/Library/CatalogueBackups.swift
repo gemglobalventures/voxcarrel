@@ -109,17 +109,19 @@ extension LibraryStore {
     /// What this library is known by, wherever its folder is and whatever it is called:
     /// made the first time it is asked for, and kept in the catalogue.
     public func libraryId() throws -> String {
-        try dbQueue.write { db in
-            if let kept = try String.fetchOne(
-                db, sql: "SELECT value FROM librarySetting WHERE key = ?", arguments: [Self.libraryIdSetting]), !kept.isEmpty {
-                return kept
-            }
-            let made = UUID().uuidString
-            try db.execute(
-                sql: "INSERT INTO librarySetting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                arguments: [Self.libraryIdSetting, made])
-            return made
+        try dbQueue.write { db in try Self.libraryId(in: db) }
+    }
+
+    static func libraryId(in db: Database) throws -> String {
+        if let kept = try String.fetchOne(
+            db, sql: "SELECT value FROM librarySetting WHERE key = ?", arguments: [libraryIdSetting]), !kept.isEmpty {
+            return kept
         }
+        let made = UUID().uuidString
+        try db.execute(
+            sql: "INSERT INTO librarySetting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            arguments: [libraryIdSetting, made])
+        return made
     }
 
     /// The id this library has been given, read without writing anything: nil when it

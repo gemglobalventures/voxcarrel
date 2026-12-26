@@ -12,6 +12,8 @@ let package = Package(
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0"),
         .package(url: "https://github.com/sbooth/CXXTagLib", from: "2.3.2"),
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.20"),
+        // Finds and mends damaged audiobook files. Exact: before 1.0 a minor version may change the API.
+        .package(url: "https://github.com/gvdb-dev/bookmend", exact: "0.2.4"),
     ],
     targets: [
         // Objective-C++ shim: the only target that sees TagLib's C++ headers. It also asks
@@ -27,6 +29,7 @@ let package = Package(
                 "CTagBridge",
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
+                .product(name: "BookMend", package: "bookmend"),
             ]
         ),
         // Sample media files generated in code, shared by this package's tests and the app's.
@@ -42,6 +45,7 @@ let package = Package(
                 "VoxCarrelFixtures",
                 "CTagBridge",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
+                .product(name: "BookMend", package: "bookmend"),
             ],
             // Recorded lookup responses; no test touches the network.
             resources: [.copy("Fixtures")],

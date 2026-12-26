@@ -14,8 +14,7 @@ public enum MediaFixtures {
 
     /// Encodes a quiet sine tone to AAC with AVAudioFile. The container is identical for .m4a and
     /// .m4b, so the file is written as .m4a and then renamed to whatever `url` asks for.
-    public static func makeAAC(at url: URL, seconds: Double) throws {
-        let sampleRate = 44_100.0
+    public static func makeAAC(at url: URL, seconds: Double, sampleRate: Double = 44_100) throws {
         let pcm = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
         let scratch = url.deletingPathExtension().appendingPathExtension("tmp.m4a")
         do {
@@ -40,6 +39,66 @@ public enum MediaFixtures {
         try makeAAC(at: url, seconds: seconds)
         let list = chapters.map { CTBChapter(startSeconds: $0.start, title: $0.title) }
         try CTBTagFile.setMP4Chapters(list, quickTime: true, atPath: url.path)
+    }
+
+    /// Gives an M4B both chapter lists a file can hold: the first is broken, two of its
+    /// chapters starting together, and the second is whole, so the two disagree.
+    public static func setDisagreeingChapters(_ url: URL) throws {
+        func list(_ all: [(Double, String)]) -> [CTBChapter] { all.map { CTBChapter(startSeconds: $0.0, title: $0.1) } }
+        try CTBTagFile.setMP4Chapters(list([(0, "A"), (2, "B"), (2, "C"), (4, "D")]), quickTime: true, atPath: url.path)
+        try CTBTagFile.setMP4Chapters(list([(0, "Alpha"), (2, "Beta"), (4, "Gamma")]), quickTime: false, atPath: url.path)
+    }
+
+    /// Spoils the second of the two lists of `setDisagreeingChapters`, so that it cannot be
+    /// read, and leaves the first.
+    public static func spoilNeroChapters(_ url: URL) throws {
+        var bytes = try Data(contentsOf: url)
+        guard let at = bytes.range(of: Data("chpl".utf8)) else { throw CocoaError(.fileReadCorruptFile) }
+        // The length of the first title: it runs past the end of the list.
+        let version1 = bytes[at.upperBound] == 1
+        bytes[at.upperBound + (version1 ? 9 : 5) + 8] = 0xFF
+        try bytes.write(to: url)
+    }
+
+    /// Writes the track number of an MPEG-4 file ("2/3"), and the number of its disc when given.
+    public static func setTrack(_ track: String, disc: String? = nil, in url: URL) throws {
+        let changes = CTBChanges()
+        changes.setItems = ["trkn": [track]].merging(disc.map { ["disk": [$0]] } ?? [:]) { first, _ in first }
+        try CTBTagFile.writeMP4(atPath: url.path, changes: changes)
+    }
+
+    /// Adds an hour to the lengths an MPEG-4 file states.
+    public static func overstateLength(_ url: URL) throws {
+        var bytes = try Data(contentsOf: url)
+        for name in ["mvhd", "mdhd"] {
+            guard let at = bytes.range(of: Data(name.utf8))?.lowerBound, bytes[at + 4] == 0 else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            func word(_ offset: Int) -> UInt32 { bytes[(at + offset)..<(at + offset + 4)].reduce(0) { $0 << 8 | UInt32($1) } }
+            let longer = word(20) + 3600 * word(16)
+            bytes.replaceSubrange((at + 20)..<(at + 24), with: withUnsafeBytes(of: longer.bigEndian) { Data($0) })
+        }
+        try bytes.write(to: url)
+    }
+
+    /// Moves the index of an MPEG-4 file to its end, as many encoders leave it: the box
+    /// where it was is made free space, so the sound stays where the index says it is.
+    public static func moveIndexToEnd(_ url: URL) throws {
+        var bytes = [UInt8](try Data(contentsOf: url))
+        var at = 0
+        while at + 8 <= bytes.count {
+            var size = bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }
+            if size == 1, at + 16 <= bytes.count { size = bytes[at + 8..<at + 16].reduce(0) { $0 << 8 | Int($1) } }
+            guard size >= 8, at + size <= bytes.count else { break }
+            if bytes[at + 4..<at + 8].elementsEqual("moov".utf8) {
+                let index = Array(bytes[at..<at + size])
+                bytes.replaceSubrange(at + 4..<at + 8, with: "free".utf8)
+                try Data(bytes + index).write(to: url)
+                return
+            }
+            at += size
+        }
+        throw CocoaError(.fileReadCorruptFile)
     }
 
     // MARK: MP3 without an encoder

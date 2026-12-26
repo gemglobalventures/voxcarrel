@@ -128,7 +128,7 @@ extension LibraryService {
     /// (a repair does not change it), a file that could not be measured for the length
     /// it states, and every other file is read. Nil when a file cannot be read: a sum
     /// over some of the parts would be wrong.
-    private func measuredLength(of rows: [BookFile]) -> Double? {
+    func measuredLength(of rows: [BookFile]) -> Double? {
         var total = 0.0
         for row in rows where row.role == .audio {
             let url = store.url(for: row)

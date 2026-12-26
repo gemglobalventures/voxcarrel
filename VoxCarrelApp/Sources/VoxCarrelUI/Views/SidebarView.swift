@@ -100,7 +100,7 @@ struct SidebarView: View {
             if model.showsTidy {
                 Section("Tidy", isExpanded: tidyOpen) {
                     ForEach(model.sidebar.tidy) { line in
-                        Label(line.check.title, systemImage: line.item.symbol)
+                        Label(line.check.sidebarTitle, systemImage: line.item.symbol)
                             .lineLimit(1)
                             // Nothing listed now, but books let off it that can be put back.
                             .badge(line.count > 0 ? Text("\(line.count)") : nil)

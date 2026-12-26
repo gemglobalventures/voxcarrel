@@ -46,8 +46,8 @@ public struct CandidateBook: Equatable, Sendable {
 public struct ScanResult: Equatable, Sendable {
     public var candidates: [CandidateBook] = []
     /// Everything that was not scanned: files with unsupported extensions,
-    /// symlinks, paths that do not exist, folders that could not be read, and
-    /// packages or folders named like a book file.
+    /// symlinks, paths that do not exist, folders that could not be read, packages or
+    /// folders named like a book file, and files as they were before a re-encode.
     public var skipped: [URL] = []
     /// Files that are byte for byte the same as a file the library already has. They
     /// are not offered: the book is there. Filled in only by a library's own scan.
@@ -84,6 +84,15 @@ public struct BookScanner {
         self.isOnThisMac = isOnThisMac
         self.tidies = tidies
     }
+
+    /// What BookMend puts in the name of a file it has re-encoded, for the file as it was:
+    /// `<name>.before-bookmend.<ext>`, beside the new one. VoxCarrel makes that
+    /// `<name>.changed.before-bookmend.<ext>` where the file beside it is another.
+    static let originalMark = ".before-bookmend."
+
+    /// True for the name of a file as it was before a re-encode. It is never a book, nor a
+    /// part of one: the file made from it is.
+    public static func isKeptOriginal(_ name: String) -> Bool { name.contains(originalMark) }
 
     /// False for a file kept in iCloud, or by any other service that keeps files
     /// elsewhere, whose contents have not been fetched: reading it would fetch it,
@@ -223,7 +232,8 @@ public struct BookScanner {
         case folder
         /// A package, or a folder named like a book file: one unsupported item.
         case opaqueFolder
-        /// A symlink, or nothing readable at the path.
+        /// A symlink, a file kept as it was before a re-encode, or nothing readable at
+        /// the path.
         case unusable
     }
 
@@ -232,7 +242,7 @@ public struct BookScanner {
             forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isPackageKey]),
             values.isSymbolicLink != true
         else { return .unusable }
-        guard values.isDirectory == true else { return .file }
+        guard values.isDirectory == true else { return Self.isKeptOriginal(url.lastPathComponent) ? .unusable : .file }
         return values.isPackage == true || FileFormat(url: url) != nil ? .opaqueFolder : .folder
     }
 
@@ -336,6 +346,10 @@ public struct BookScanner {
             guard let inside = source.children(folder) else { return [:] }
             var parts = DiscParts(audio: [], others: [])
             for item in Self.inNameOrder(inside) {
+                if Self.isKeptOriginal(item.lastPathComponent) {
+                    parts.others.append(item)
+                    continue
+                }
                 guard source.kind(item) == .file else { return [:] }
                 if let format = FileFormat(url: item), format.defaultRole == .audio {
                     formats.insert(format)

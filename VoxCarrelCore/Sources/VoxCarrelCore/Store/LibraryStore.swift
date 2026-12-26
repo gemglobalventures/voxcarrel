@@ -677,6 +677,16 @@ public final class LibraryStore: Sendable {
             // What Readwise Books said when it was brought in: the same is not brought in again.
             try addReadwiseTaken(db)
         }
+        migrator.registerMigration("v36") { db in
+            // The content prints a file had before it was mended, as a JSON list of
+            // texts, newest first. Added only when it is missing: a library opened by a
+            // test build of this version has the column without the migration done.
+            if try !db.columns(in: "bookFile").contains(where: { $0.name == "earlierPrints" }) {
+                try db.alter(table: "bookFile") { t in
+                    t.add(column: "earlierPrints", .text)
+                }
+            }
+        }
         return migrator
     }
 
@@ -1273,6 +1283,13 @@ public final class LibraryStore: Sendable {
         }
     }
 
+    /// The path of every audio file of every book, hidden ones too, whatever `BookScope` says.
+    public func audioFilePaths() throws -> [String] {
+        try dbQueue.read { db in
+            try String.fetchAll(db, sql: "SELECT path FROM bookFile WHERE role = ?", arguments: [FileRole.audio.rawValue])
+        }
+    }
+
     /// One file row by its id. Ids are replaced whenever a book's file list is rewritten,
     /// so fetch them afresh after each operation.
     public func file(id: Int64) throws -> BookFile? {
@@ -1643,6 +1660,22 @@ extension LibraryStore {
                 ).map { MoveRecord(from: $0["fromPath"], to: $0["toPath"], wasCopy: $0["wasCopy"]) }
                 return OperationBatch(id: id, label: row["label"], moves: moves, snapshot: row["snapshot"])
             }
+        }
+    }
+
+    /// The undo data of the oldest batch that mended audio files and of every batch since,
+    /// the oldest first; nothing when no batch did. No moves are read.
+    func snapshotsSinceFirstMend() throws -> [Data] {
+        try dbQueue.read { db in
+            try Data.fetchAll(
+                db, sql: """
+                    SELECT snapshot FROM operationBatch
+                    WHERE snapshot IS NOT NULL AND id >= (
+                        SELECT MIN(id) FROM operationBatch
+                        WHERE CASE WHEN json_valid(CAST(snapshot AS TEXT))
+                            THEN json_extract(CAST(snapshot AS TEXT), '$.version') >= 6 ELSE 0 END)
+                    ORDER BY id
+                    """)
         }
     }
 

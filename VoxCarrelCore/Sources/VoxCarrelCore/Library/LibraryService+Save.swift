@@ -59,11 +59,11 @@ extension LibraryService {
         // this same operation. Those that are only renamed come after the edits asked for.
         let edits = namingEditions(in: edits)
         let asked = edits.prefix(askedCount)
-        let prepared = edits.map { edit -> PreparedEdit in
+        let prepared = try edits.map { edit -> PreparedEdit in
             guard !handled.contains(edit.bookId) else {
                 return .failed("Another edit in the same save already changes that book")
             }
-            let result = prepareEdit(edit, pattern: pattern, owners: &owners, into: &operation)
+            let result = try prepareEdit(edit, pattern: pattern, owners: &owners, into: &operation)
             switch result {
             case .failed: break
             case .unchanged: handled.insert(edit.bookId)
@@ -77,9 +77,14 @@ extension LibraryService {
         var books: [Book] = []
         let count = operation.writes.count
         if count > 0 {
+            if operation.partsOrder != nil { try partsOrderCheckpoint?(.written) }
             operation.shelfRules = try rules(prepared.allSatisfy { if case .failed = $0 { false } else { true } })
             books = try commit(operation, label: label(count, title))
-        } else {
+            if operation.partsOrder != nil {
+                try partsOrderCheckpoint?(.committed)
+                if !operation.leftPartsOut { removePartsOrderIntent() }
+            }
+        } else if operation.partsOrder == nil {
             // E12: nothing to commit; the journal and earlier undo data stay as they were.
             removeUndoData(token: operation.token)
         }
@@ -106,10 +111,11 @@ extension LibraryService {
         case saved(writeIndex: Int, refiled: Bool, problems: [FileProblem])
     }
 
+    /// - Throws: Only what `partsOrderCheckpoint` throws.
     private func prepareEdit(
         _ edit: BookEdit, pattern: FolderPattern, owners: inout FolderOwners?,
         into operation: inout PendingOperation
-    ) -> PreparedEdit {
+    ) throws -> PreparedEdit {
         let book: Book
         let rows: [BookFile]
         do {
@@ -129,6 +135,17 @@ extension LibraryService {
         if let name = added.first(where: { GenreName.valid($0) == nil }) {
             return .failed("A genre's name cannot have a comma, a semicolon or a slash in it: \"\(name)\"")
         }
+        // The rows as the edit leaves them: its audio files in the order it gives.
+        var ordered = rows
+        if let order = edit.audioOrder {
+            guard !book.keptOutside || bringingIn.contains(edit.bookId) else {
+                return .failed(MendReason.partsKeptOutside)
+            }
+            // There is one record of an order in progress.
+            guard operation.partsOrder == nil else { return .failed("The parts of one book at a time can be put in order") }
+            guard let inOrder = Self.rows(rows, audioOrder: order) else { return .failed(MendReason.partsChanged) }
+            ordered = inOrder
+        }
         if rows.isEmpty { return prepareEditWithoutFiles(edit, book: book, into: &operation) }
         // A book kept where its files are: they are never moved or written to, so the
         // edit is the catalogue's alone, as for a book with no files.
@@ -145,10 +162,17 @@ extension LibraryService {
         let metadataChanged = metadata != book.metadata || forcedWrites.contains(edit.bookId)
         // E7: files are opened only when what goes inside them changed.
         let writesTags = metadataChanged || edit.cover != .keep
+        // For an order of the parts alone, only those whose number is not right for it.
+        let written: Set<Int>
+        do {
+            written = writesTags ? Set(rows.indices) : edit.audioOrder == nil ? [] : try partsToNumber(in: ordered)
+        } catch {
+            return .failed(Self.reason(for: error))
+        }
 
         // E3: plan over the files where they really are; a move that differs from its
         // source only in capitalisation is not made (`filingPlan`).
-        let current = rows.map { FilingSource(url: store.url(for: $0), role: $0.role) }
+        let current = ordered.map { FilingSource(url: store.url(for: $0), role: $0.role) }
         var moves: [(index: Int, move: PlannedMove)] = []
         var folderPath = book.folderPath
         let plan = filingPlan(for: current, metadata: metadata, pattern: pattern, titleSuffix: edit.editionSuffix)
@@ -183,7 +207,8 @@ extension LibraryService {
             needsAttention = book.needsAttention
         }
 
-        if !writesTags, moves.isEmpty, edit.tags == book.tags, edit.rating == book.rating,
+        if written.isEmpty, ordered.map(\.id) == rows.map(\.id), moves.isEmpty,
+           edit.tags == book.tags, edit.rating == book.rating,
            edit.editionKind == book.editionKind, edit.editionSuffix == book.editionSuffix,
            edit.customValues == book.customValues,
            needsAttention == book.needsAttention, folderPath == book.folderPath {
@@ -191,7 +216,10 @@ extension LibraryService {
         }
 
         // E10: what undo needs is saved before anything is overwritten.
-        var files = workingFiles(for: rows, read: writesTags)
+        var files = ordered.enumerated().map { index, row in
+            workingFile(
+                at: store.url(for: row), format: row.format, role: row.role, existing: row, read: written.contains(index))
+        }
         let coversBefore: [CoverBefore?]
         let storedCoverBefore: String?
         do {
@@ -203,14 +231,46 @@ extension LibraryService {
             return .failed(Self.reason(for: error))
         }
 
+        // The marks of the book go with its parts. Worked out while nothing has been touched.
+        var marks = MarksOfOrder()
+        if edit.audioOrder != nil {
+            do {
+                marks = try marksOfOrder(of: edit.bookId, from: rows, to: files, written: written)
+            } catch {
+                return .failed(Self.reason(for: error))
+            }
+        }
+
+        let partsBefore = Dictionary(
+            zip(rows.map(\.id), Self.partPositions(for: rows.map(\.role))), uniquingKeysWith: { first, _ in first })
+        if edit.audioOrder != nil {
+            // The parts take each other's names: cut short, nothing would look missing.
+            do {
+                let intent = try partsOrderIntent(
+                    of: edit.bookId, files, moves: moves.map { ($0.index, $0.move.to) }, written: written, token: operation.token,
+                    states: files.indices.map { (partsBefore[ordered[$0].id] ?? nil, coversBefore[$0]) })
+                try writePartsOrderIntent(intent)
+                operation.partsOrder = intent
+            } catch {
+                return .failed(Self.reason(for: error))
+            }
+            try partsOrderCheckpoint?(.recorded)
+        }
+
         // E6
         let records: [MoveRecord]
         do {
             records = try organiser.transfer(moves.map(\.move), mode: saveTransferMode, pruneRoot: layout.root)
         } catch {
+            // Every file is where it was, or the record stays to say where it belongs.
+            if edit.audioOrder != nil, !Self.leftFilesOut(error) {
+                removePartsOrderIntent()
+                operation.partsOrder = nil
+            }
             return .failed(Self.reason(for: error))
         }
         for (index, move) in moves { files[index].url = move.to }
+        if edit.audioOrder != nil { try partsOrderCheckpoint?(.moved) }
         // The folder is this book's from here on, for the edits of this call that follow.
         if folderPath != book.folderPath, let folderPath, let id = book.id {
             owners?.set(folderKey(store.url(forFolder: folderPath)), for: id, kind: BookKind(of: current))
@@ -218,12 +278,14 @@ extension LibraryService {
 
         // E7, E8
         var updated = book
-        if writesTags {
+        if !written.isEmpty {
             let parts = Self.partPositions(for: files.map(\.role))
-            for index in files.indices {
+            for index in files.indices where written.contains(index) {
                 writeTags(
                     metadata, cover: edit.cover, part: parts[index], to: &files[index],
-                    restorePart: parts[index], coverBefore: coversBefore[index])
+                    restorePart: partsBefore[ordered[index].id] ?? nil, coverBefore: coversBefore[index],
+                    token: operation.token)
+                if edit.audioOrder != nil { try partsOrderCheckpoint?(.tagged(files.filter(\.wasWritten).count)) }
             }
             // E9: from what the writes really stored.
             let hasStoredCover: Bool
@@ -240,9 +302,9 @@ extension LibraryService {
         updated.editionSuffix = edit.editionSuffix
         // Brought in: once it has a folder of the library's, it is a book of the library.
         if folderPath != nil, !folderTaken { updated.keptOutside = false }
-        if writesTags { updated.genreTag = Self.genreTag(after: files, of: updated, recorded: book.genreTag) }
+        if !written.isEmpty { updated.genreTag = Self.genreTag(after: files, of: updated, recorded: book.genreTag) }
         // The length is not editable, but what the files were just read to hold counts.
-        if writesTags { updated.durationSeconds = Self.remeasuredDuration(files, recorded: book.durationSeconds) }
+        if !written.isEmpty { updated.durationSeconds = Self.remeasuredDuration(files, recorded: book.durationSeconds) }
         Self.keepAudibleIdInStep(&updated, asinBefore: book.asin)
         updated.tags = edit.tags
         updated.rating = edit.rating
@@ -252,15 +314,22 @@ extension LibraryService {
         updated.folderPath = folderPath
         updated.needsAttention = needsAttention
 
+        var newRows = bookFiles(files)
+        if edit.audioOrder != nil { Self.forgetComparison(of: &newRows, dropping: .partsOrder) }
+
         operation.add(
-            .init(book: updated, files: bookFiles(files)),
+            .init(book: updated, files: newRows),
             snapshot: BookSnapshot(
                 bookId: edit.bookId, bookBefore: book, filesBefore: rows,
                 fileStates: files.compactMap(\.state), storedCoverBefore: storedCoverBefore),
             storedCover: edit.cover, records: records)
-        return .saved(
-            writeIndex: operation.writes.count - 1, refiled: !moves.isEmpty,
-            problems: Self.fileProblems(files))
+        if edit.audioOrder != nil { (operation.partsMove, operation.partsOrdered) = (marks.move, marks.unmarked) }
+        var problems = Self.fileProblems(files)
+        if let withoutLength = marks.withoutLength {
+            problems.append(
+                FileProblem(file: files[withoutLength].url.lastPathComponent, reason: MendReason.marksLeft, isNote: true))
+        }
+        return .saved(writeIndex: operation.writes.count - 1, refiled: !moves.isEmpty, problems: problems)
     }
 
     /// An edit to a book with no files (one owned elsewhere): only the database and the

@@ -187,6 +187,11 @@ public enum UserMessage {
                 "Undo could not put the files back, so nothing was changed.", sentence(reason),
                 "Once that is sorted out, you can try Undo again.",
             ])
+        case .undoUnfinished(let reason):
+            joined([
+                "Undo put some of the files back, but not all of them yet.", sentence(reason),
+                "Once that is sorted out, you can try Undo again.",
+            ])
         case .undoCutShort(let reason, let canTryAgain):
             joined([
                 "Undo could not put all the files back, and some of them may be back already.", sentence(reason),
@@ -217,6 +222,14 @@ public enum UserMessage {
         case .mergeInterrupted:
             "A merge of books was interrupted and has not been put right yet, so nothing else can be changed "
                 + "for now. Close the library and open it again: VoxCarrel will try once more to put every "
+                + "file back."
+        case .mendInterrupted:
+            "Mending audio files was interrupted and has not been put right yet, so nothing else can be changed "
+                + "for now. Close the library and open it again: VoxCarrel will try once more to put every "
+                + "file back."
+        case .partsOrderInterrupted:
+            "Putting the parts of a book in order was interrupted and has not been put right yet, so nothing else can "
+                + "be changed for now. Close the library and open it again: VoxCarrel will try once more to put every "
                 + "file back."
         case .layoutChangeFailed(let book, let reason):
             joined([
@@ -339,7 +352,7 @@ public enum UserMessage {
             // App-only fields are marked in the inspector; they are not a problem.
             case .saved(let bookId, _, _, let fileProblems):
                 saved += 1
-                files += fileProblems.count
+                files += fileProblems.filter { !$0.isNote }.count
                 problems += fileProblems.map { line(shownTitle(titles[bookId]), $0) }
             case .failed(let bookId, let reason):
                 failed += 1
@@ -363,7 +376,7 @@ public enum UserMessage {
         for outcome in outcomes {
             switch outcome {
             case .saved(let bookId, _, _, let fileProblems):
-                files += fileProblems.count
+                files += fileProblems.filter { !$0.isNote }.count
                 problems += fileProblems.map { line(shownTitle(titles[bookId]), $0) }
             case .failed(let bookId, let reason):
                 books += 1
@@ -376,6 +389,98 @@ public enum UserMessage {
         return ResultSummary(
             headline: parts.isEmpty ? "Length headers repaired" : parts.joined(separator: ", "),
             problems: problems, isClean: problems.isEmpty)
+    }
+
+    /// What was left of a mend, and why; clean when nothing was.
+    static func mendSummary(of done: MendDone) -> ResultSummary {
+        let (mended, left) = (done.mended, done.refused.count)
+        var headline = mended == 0 ? "Nothing was mended" : "\(mended) \(mended == 1 ? "file" : "files") mended"
+        if done.stopped {
+            headline = "Stopped. " + headline + (mended == 0 ? "" : "; the rest is as it was")
+        } else if mended > 0, left > 0 {
+            headline += ", but not everything"
+        }
+        var problems = done.refused
+        if mended == 0, left == 0, !done.stopped {
+            problems = [.init(title: "Nothing was left to mend", detail: MendText.noLongerFound)]
+        }
+        return ResultSummary(headline: headline, problems: problems, isClean: problems.isEmpty && !done.stopped)
+    }
+
+    /// Why a file was left as it was. `name` is nil for one that is no longer in the library.
+    static func leftLine(_ name: String?, _ reason: String) -> ResultSummary.Line {
+        .init(title: name ?? "A file that is no longer in the library", detail: sentence(reason))
+    }
+
+    /// What a re-encode left as it was and why, and the files from before it that are still
+    /// in the library folder; clean when there are none of either.
+    static func reencodeSummary(of done: ReencodeDone) -> ResultSummary {
+        let (made, left) = (done.reencoded, done.left)
+        var headline = made == 0 ? "Nothing was re-encoded" : "\(made) \(made == 1 ? "file was" : "files were") re-encoded"
+        if made > 0, left > 0 { headline += ", \(left) \(left == 1 ? "was left as it was" : "were left as they were")" }
+        var problems = done.refused + done.keptAt.map { url in
+            ResultSummary.Line(
+                title: url.lastPathComponent,
+                detail: "This file from before the re-encode is still in the library folder, and not in the Trash: \(url.path). "
+                    + "Listen to the book before you delete it yourself.")
+        }
+        if made == 0, problems.isEmpty {
+            problems = [.init(title: "Nothing was left to re-encode", detail: MendText.noLongerFound)]
+        }
+        let isClean = problems.isEmpty
+        if !isClean, done.trashed > 0 {
+            problems.append(.init(title: made == 1 ? "The file as it was" : "The files as they were", detail: originals(of: done)))
+        }
+        return ResultSummary(headline: headline, problems: problems, isClean: isClean)
+    }
+
+    /// Where the originals of the files that were re-encoded are, as far as they are in the Trash.
+    private static func originals(of done: ReencodeDone) -> String {
+        if done.trashed < done.reencoded {
+            return done.trashed == 1
+                ? "1 original of the files that were re-encoded is in the Trash."
+                : "\(done.trashed) originals of the files that were re-encoded are in the Trash."
+        }
+        return done.reencoded == 1
+            ? "The original of the file that was re-encoded is in the Trash."
+            : "The originals of the files that were re-encoded are in the Trash."
+    }
+
+    /// Said when every file that differed was re-encoded.
+    static func reencoded(_ done: ReencodeDone) -> String {
+        let made = done.reencoded == 1 ? "1 file was re-encoded." : "\(done.reencoded) files were re-encoded."
+        guard done.trashed >= done.reencoded else { return done.trashed > 0 ? made + " " + originals(of: done) : made }
+        return made + (done.reencoded == 1 ? " The file as it was is in the Trash." : " The files as they were are in the Trash.")
+    }
+
+    /// Said when Undo did not put every mended file back.
+    static func leftMended(_ report: UndoReport) -> String {
+        // A long list is cut short: the message has to fit on the screen.
+        func named(_ names: [String]) -> String {
+            names.prefix(6).map { "\"\($0)\"" }.joined(separator: ", ") + (names.count > 6 ? " and \(names.count - 6) more" : "")
+        }
+        let mended = report.leftMended.filter { !$0.isGone }.map(\.name), gone = report.leftMended.filter(\.isGone).map(\.name)
+        var said: [String] = []
+        if mended.count == 1 {
+            said.append("\(named(mended)) is still mended. It has changed since, or could not be shown to come back "
+                + "exactly as it was, so Undo left it as it is.")
+        } else if !mended.isEmpty {
+            said.append("These files are still mended: \(named(mended)). They have changed since, or could not be shown "
+                + "to come back exactly as they were, so Undo left them as they are.")
+        }
+        if gone.count == 1 {
+            said.append("\(named(gone)) is not there any more, so its mend could not be undone.")
+        } else if !gone.isEmpty {
+            said.append("These files are not there any more, so their mends could not be undone: \(named(gone)).")
+        }
+        if !report.undidNothing { said.append("Everything else was undone.") }
+        return said.joined(separator: " ")
+    }
+
+    /// Said when Undo put the parts of a book back and its marks could not go with them.
+    static func marksLeft(_ part: String) -> String {
+        "The length of \"\(part)\" could not be read, so the bookmarks and marks made since the parts were put in order "
+            + "were left at the times they have, and may now be at another spot. Everything else was undone."
     }
 
     // MARK: Field names

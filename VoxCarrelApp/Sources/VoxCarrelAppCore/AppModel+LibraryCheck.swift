@@ -26,12 +26,20 @@ public struct LibraryCheckSummary: Equatable, Sendable {
     public var untracked: Section?
     /// Files an interrupted move left under a temporary name.
     public var stranded: Section?
+    /// Hidden working copies a mend of an audio file left.
+    public var mendCopies: Section?
+    /// Those that are not needed, as no file beside them is missing.
+    public var spareCopies: Section?
+    /// Files as they were before they were re-encoded, left beside the new ones.
+    public var reencodeOriginals: Section?
     /// What the check did, under the sheet's title.
     public var intro = LibraryCheckSummary.nothingChanged
     static let nothingChanged = "VoxCarrel looked over the library folder as it opened. Nothing has been changed."
     static let allInPlace =
         "VoxCarrel looked over the library folder. Everything is where the library expects it, and nothing has been changed."
     static let noFileChanged = "VoxCarrel looked over the library folder as it opened. No file has been changed."
+    /// For a check that put mended files back: neither of the others is true of it.
+    static let filesPutBack = "VoxCarrel looked over the library folder as it opened."
 
     /// FL13: book folders left set aside by a change of folder layout that was
     /// interrupted and then given up on.
@@ -63,6 +71,11 @@ extension AppModel {
     static let checkingLabel = "Checking the library…"
     /// What the check says when it has put an interrupted merge right.
     static let recoveredMergeText = "A merge of books was interrupted. The files have been put back as they were."
+    /// The same for a mend of audio files.
+    static let recoveredMendText = "Mending audio files was interrupted. The files have been put back as they were."
+    /// Where some could not be.
+    static let recoveredOtherMendText =
+        "Mending audio files was interrupted. The other files have been put back as they were."
 
     /// A2: runs the launch check and keeps what it found worth telling.
     ///
@@ -77,30 +90,47 @@ extension AppModel {
     func runLibraryCheck(with worker: LibraryWorker, reloads: Bool = true, asked: Bool = false) async {
         libraryCheckWasAsked = asked
         do {
-            let report = try await worker.reconcile()
+            var report = try await worker.reconcile()
             // Another library was opened meanwhile: what was found is not about it.
             guard self.worker === worker else { return }
             // FL12: set before the check is shown, so that nothing is offered that is off.
             // The same for a merge of books that was interrupted.
             mergeRecoveryIsUnresolved = report.mergeProblem != nil
+            // And for a mend of audio files.
+            mendRecoveryIsUnresolved = report.mendProblem != nil
+            // And for an order of parts.
+            partsOrderRecoveryIsUnresolved = report.partsOrderProblem != nil
             layoutChangeIsUnresolved = report.layoutChangeProblem != nil || mergeRecoveryIsUnresolved
+                || mendRecoveryIsUnresolved || partsOrderRecoveryIsUnresolved
+            // On a drive with no Trash every file from before a re-encode stays, which its owner
+            // knows after one telling. Nothing was looked for while something is to be put right.
+            if !layoutChangeIsUnresolved {
+                let new = try await worker.tellOriginals(report.reencodeOriginals)
+                if !asked { report.reencodeOriginals = new }
+            }
             // The check flags books with missing files and clears the flag of books that are whole
             // again, corrects the length of books whose files stated the wrong one, and marks
             // files it finds to state the wrong length.
             if reloads,
                report.recoveredMerge || !report.booksWithMissingFiles.isEmpty || !report.booksRecovered.isEmpty
-                || report.correctedLengths > 0 || report.filesWithWrongLength > 0 || report.shopNotesCleared > 0 {
+                || report.correctedLengths > 0 || report.filesWithWrongLength > 0 || report.shopNotesCleared > 0
+                // A re-encode that was cut short was recorded, under new rows.
+                || report.reencodesRecorded > 0 {
                 await reloadAll()
             }
             // A2
             let worthTelling = !report.booksWithMissingFiles.isEmpty || !report.untrackedFiles.isEmpty
-                || !report.strandedFiles.isEmpty || report.correctedLengths > 0
-                || report.filesWithWrongLength > 0
+                || !report.strandedFiles.isEmpty || !report.mendCopies.isEmpty
+                || !report.mendCopiesNotNeeded.isEmpty || report.correctedLengths > 0
+                || report.filesWithWrongLength > 0 || !report.reencodeOriginals.isEmpty
                 // FL11, FL12, and folders still set aside after FL13.
                 || report.recoveredLayoutChange || report.layoutChangeProblem != nil
                 || !report.strandedFolders.isEmpty
                 // A merge of books that was interrupted: put right, or not.
                 || report.recoveredMerge || report.mergeProblem != nil
+                || report.recoveredMend || report.mendProblem != nil || !report.mendFilesLeft.isEmpty
+                || report.mendCopiesTrashed > 0
+                || report.partsOrderPutBack != nil || report.partsOrderProblem != nil
             var titles: [String] = []
             if !report.booksWithMissingFiles.isEmpty {
                 // Q10: named now, so that the check can list them whatever the window shows later.
@@ -111,7 +141,7 @@ extension AppModel {
                     .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             }
             missingFileTitles = titles
-            strandedNames = try await worker.likelyNames(ofStranded: report.strandedFiles)
+            strandedNames = try await worker.likelyNames(ofStranded: report.strandedFiles + report.mendCopies)
             // FL12: a folder that is nowhere the change could have left it is said to
             // be missing, not to be at the place it was last expected.
             missingStrandedFolders = Set(
@@ -121,7 +151,10 @@ extension AppModel {
             show(error)
             // FL12: the check said nothing, so the library is asked.
             mergeRecoveryIsUnresolved = await worker.hasInterruptedMerge()
+            mendRecoveryIsUnresolved = await worker.hasInterruptedMend()
+            partsOrderRecoveryIsUnresolved = await worker.hasInterruptedPartsOrder()
             layoutChangeIsUnresolved = await worker.hasInterruptedLayoutChange() || mergeRecoveryIsUnresolved
+                || mendRecoveryIsUnresolved || partsOrderRecoveryIsUnresolved
         }
     }
 
@@ -152,7 +185,10 @@ extension AppModel {
     /// FL13: "Stop Trying…": asks whether to give up on putting the folders back.
     public func requestStopLayoutRecovery() {
         guard layoutChangeIsUnresolved, busyLabel == nil, worker != nil else { return }
-        raise(mergeRecoveryIsUnresolved ? .stopMergeRecovery : .stopLayoutRecovery)
+        raise(
+            mergeRecoveryIsUnresolved ? .stopMergeRecovery
+                : mendRecoveryIsUnresolved ? .stopMendRecovery
+                : partsOrderRecoveryIsUnresolved ? .stopPartsOrderRecovery : .stopLayoutRecovery)
     }
 
     /// FL13: the answer "stop trying" to `.stopLayoutRecovery`. The record of the
@@ -160,12 +196,14 @@ extension AppModel {
     /// ordinary check then runs, and tells of the books whose folders are not where
     /// the library has them.
     public func confirmStopLayoutRecovery() async {
-        guard storedPrompt == .stopLayoutRecovery || storedPrompt == .stopMergeRecovery else { return }
+        guard storedPrompt?.stopLayoutRecoveryTitle != nil else { return }
         storedPrompt = nil
         guard layoutChangeIsUnresolved, let worker = await begin(Self.checkingLabel) else { return }
         do {
             try await worker.discardInterruptedLayoutChange()
             try await worker.discardInterruptedMerge()
+            try await worker.discardInterruptedMend()
+            try await worker.discardInterruptedPartsOrder()
             await runLibraryCheck(with: worker, reloads: false)
         } catch {
             show(error)
@@ -196,6 +234,22 @@ extension AppModel {
                         + "Importing, saving and other changes are off until this is resolved.",
                     lines: fileLines(check.mergeFilesOutOfPlace)),
                 retryTitle: "Try Again", stopTitle: "Stop Trying…")
+        } else if let reason = check.mendProblem {
+            summary.layoutProblem = LibraryCheckSummary.LayoutProblem(
+                section: LibraryCheckSummary.Section(
+                    heading: "Mending audio files was interrupted",
+                    detail: Self.sentence(reason) + " Nothing was deleted. "
+                        + "Importing, saving and other changes are off until this is resolved.",
+                    lines: fileLines(check.mendFilesOutOfReach)),
+                retryTitle: "Try Again", stopTitle: "Stop Trying…")
+        } else if let reason = check.partsOrderProblem {
+            summary.layoutProblem = LibraryCheckSummary.LayoutProblem(
+                section: LibraryCheckSummary.Section(
+                    heading: "Putting parts in order was interrupted",
+                    detail: Self.sentence(reason) + " Nothing was deleted. "
+                        + "Importing, saving and other changes are off until this is resolved.",
+                    lines: fileLines(check.partsOrderFiles)),
+                retryTitle: "Try Again", stopTitle: "Stop Trying…")
         } else if !check.strandedFolders.isEmpty {
             // FL13: folders that were set aside when the change was given up on.
             let count = check.strandedFolders.count
@@ -218,6 +272,31 @@ extension AppModel {
             summary.intro = LibraryCheckSummary.noFileChanged
             summary.recoveredLayout = [summary.recoveredLayout, Self.recoveredMergeText].compactMap { $0 }
                 .joined(separator: " ")
+        }
+        if check.recoveredMend || !check.mendFilesLeft.isEmpty || check.mendCopiesTrashed > 0 {
+            summary.intro = LibraryCheckSummary.noFileChanged
+            let allPutBack = check.mendProblem == nil && check.mendFilesLeft.isEmpty
+            let putBack = allPutBack ? Self.recoveredMendText : Self.recoveredOtherMendText
+            var texts = [summary.recoveredLayout, check.recoveredMend ? putBack : nil].compactMap { $0 }
+            if !check.mendFilesLeft.isEmpty {
+                texts.append(
+                    "These files were being mended when VoxCarrel stopped, and could not be put back as they were, "
+                        + "so they have been left as they are: "
+                        + check.mendFilesLeft.map(placeInLibrary).joined(separator: ", ") + ".")
+            }
+            if check.mendCopiesTrashed > 0 {
+                if !check.recoveredMend, check.mendFilesLeft.isEmpty { texts.append("Mending audio files was interrupted.") }
+                texts.append(
+                    check.mendCopiesTrashed == 1
+                        ? "1 hidden copy left by the mend was moved to the Trash."
+                        : "\(check.mendCopiesTrashed) hidden copies left by the mend were moved to the Trash.")
+            }
+            summary.recoveredLayout = texts.joined(separator: " ")
+        }
+        if let title = check.partsOrderPutBack {
+            let text = "Putting the parts of \(title.isEmpty ? "a book" : "\"\(title)\"") in order was interrupted. "
+                + "Its files are as they were before, and the order was not changed."
+            summary.recoveredLayout = [summary.recoveredLayout, text].compactMap { $0 }.joined(separator: " ")
         }
 
         let missing = check.booksWithMissingFiles.count
@@ -253,6 +332,63 @@ extension AppModel {
                 lines: strandedLines(check.strandedFiles))
         }
 
+        let copies = check.mendCopies.count
+        if copies > 0 {
+            let one = copies == 1
+            summary.mendCopies = LibraryCheckSummary.Section(
+                heading: one ? "1 hidden copy was left by a mend" : "\(copies) hidden copies were left by mends",
+                detail: "An audio file is mended in a hidden copy beside it, and "
+                    + (one ? "this copy was" : "these copies were")
+                    + " left behind. VoxCarrel has left "
+                    + (one ? "it" : "them")
+                    + " untouched, as it could not be shown that the files beside "
+                    + (one ? "it hold" : "them hold")
+                    + " the same sound. If an audio file is missing from the folder, "
+                    + (one ? "this" : "a copy")
+                    + " may be all there is of it: give it that file's name. If the files there are whole and play well, "
+                    + (one ? "you can delete it. It is" : "you can delete them. They are")
+                    + " hidden in the Finder: press ⌘⇧. (Command-Shift-full stop) there to show hidden files.",
+                lines: strandedLines(check.mendCopies))
+        }
+
+        let spare = check.mendCopiesNotNeeded.count
+        if spare > 0 {
+            let one = spare == 1
+            summary.spareCopies = LibraryCheckSummary.Section(
+                heading: one ? "1 hidden copy is not needed" : "\(spare) hidden copies are not needed",
+                detail: "An audio file is mended or re-encoded in a hidden copy beside it, and "
+                    + (one ? "this copy was" : "these copies were")
+                    + " left behind when that was cut short. Every audio file of that kind your library has in the same folder "
+                    + "is at its name, so no book of yours is lost with "
+                    + (one ? "it: you can delete it. It is" : "them: you can delete them. They are")
+                    + " hidden in the Finder: press ⌘⇧. (Command-Shift-full stop) there to show hidden files.",
+                lines: strandedLines(check.mendCopiesNotNeeded))
+        }
+
+        let originals = check.reencodeOriginals.count
+        if originals > 0 {
+            let one = originals == 1
+            summary.reencodeOriginals = LibraryCheckSummary.Section(
+                heading: one
+                    ? "1 file from before a re-encode is still in the library folder"
+                    : "\(originals) files from before a re-encode are still in the library folder",
+                detail: "When an audio file is re-encoded, the file as it was is kept beside it with \"before-bookmend\" in its name. "
+                    + (one ? "This one" : "These")
+                    + " could not be moved to the Trash, the re-encode was interrupted, or the book's own file was changed meanwhile:"
+                    + " then there can be \"changed\" in the name too. "
+                    + (one ? "It is" : "They are")
+                    + " not part of any book. If the book's own file beside "
+                    + (one ? "it" : "each")
+                    + " plays well, you can delete "
+                    + (one ? "this one" : "the one from before")
+                    + ". If that file is missing, or you prefer the sound from before, play "
+                    + (one ? "this one" : "the one from before")
+                    + " to its end first, as an interrupted copy can be cut short, and then give it that file's name. "
+                    + "VoxCarrel says this once as the library opens: \(Self.checkNowTitle), in the Library menu, lists "
+                    + (one ? "it" : "them") + " again.",
+                lines: fileLines(check.reencodeOriginals))
+        }
+
         if check.correctedLengths > 0 {
             summary.intro = LibraryCheckSummary.noFileChanged
             summary.correctedLengths = check.correctedLengths == 1
@@ -269,8 +405,10 @@ extension AppModel {
                 + " marked with a warning, and the inspector says what is wrong and whether it can be repaired."
         }
 
+        if check.recoveredMend || check.mendCopiesTrashed > 0 || check.partsOrderPutBack != nil { summary.intro = LibraryCheckSummary.filesPutBack }
         let isEmpty = summary.missing == nil && summary.untracked == nil && summary.stranded == nil
-            && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
+            && summary.mendCopies == nil && summary.spareCopies == nil
+            && summary.reencodeOriginals == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil
             && summary.recoveredLayout == nil && summary.layoutProblem == nil && summary.setAside == nil
         if libraryCheckWasAsked {
             // Not "as it opened": the owner asked just now.

@@ -915,7 +915,7 @@ import ZIPFoundation
         #expect(try f.snapshot().version == 4)
         try edit(f, id) { $0.metadata.genres = ["Horror"] }
         #expect(try f.snapshot().version == 4)
-        #expect(OperationSnapshot.currentVersion == 5)
+        #expect(OperationSnapshot.currentVersion == 6)
         // One this version cannot act on is still refused.
         var newer = try f.snapshot()
         newer.version = OperationSnapshot.currentVersion + 1

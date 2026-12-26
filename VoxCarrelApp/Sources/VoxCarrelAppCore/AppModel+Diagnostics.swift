@@ -167,6 +167,10 @@ public enum DiagnosticsText {
             "Book files no book uses: \(report.untrackedFiles.count)\(kinds(report.untrackedFiles))",
             "Working copies cleared away: \(report.removedWorkingCopies)",
             "Files left under a temporary name: \(report.strandedFiles.count)",
+            "Hidden copies of mends moved to the Trash: \(report.mendCopiesTrashed)",
+            "Hidden copies left by mends: \(report.mendCopies.count)",
+            "Hidden copies that are not needed: \(report.mendCopiesNotNeeded.count)",
+            "Files from before a re-encode: \(report.reencodeOriginals.count)",
             "Folders left set aside: \(report.strandedFolders.count)",
             "Lengths corrected: \(report.correctedLengths)",
             "Files found to state the wrong length: \(report.filesWithWrongLength)",
@@ -174,10 +178,16 @@ public enum DiagnosticsText {
             "A merge was put back: \(report.recoveredMerge ? "yes" : "no")",
             "A change of folder layout could not be put right: \(report.layoutChangeProblem == nil ? "no" : "yes")",
             "A merge could not be put right: \(report.mergeProblem == nil ? "no" : "yes")",
+            "A mend was put back: \(report.recoveredMend ? "yes" : "no")",
+            "A mend could not be put right: \(report.mendProblem == nil ? "no" : "yes")",
+            "An order of parts was put back: \(report.partsOrderPutBack == nil ? "no" : "yes")",
+            "An order of parts could not be put right: \(report.partsOrderProblem == nil ? "no" : "yes")",
         ]
         if includingTitles {
             if let reason = report.layoutChangeProblem { lines.append("  Layout: \(reason)") }
             if let reason = report.mergeProblem { lines.append("  Merge: \(reason)") }
+            if let reason = report.mendProblem { lines.append("  Mend: \(reason)") }
+            if let reason = report.partsOrderProblem { lines.append("  Order of parts: \(reason)") }
         }
         return lines.joined(separator: "\n") + "\n"
     }

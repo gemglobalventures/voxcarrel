@@ -25,12 +25,87 @@ extension LibraryStore {
         }
     }
 
-    /// The content prints of the library's files (`BookFile.contentPrint`), those
-    /// that could not be worked out left aside.
+    /// Every print the library's files are known by (`BookFile.allPrints`): their content
+    /// prints, and the earlier ones kept when a file was mended. Files that are no
+    /// book's, and prints that could not be worked out, are left aside. One query, and
+    /// no row is decoded whole.
     public func contentPrints() throws -> Set<String> {
         try dbQueue.read { db in
             Set(try String.fetchAll(
-                db, sql: "SELECT contentPrint FROM bookFile WHERE contentPrint IS NOT NULL AND contentPrint <> '' AND bookId IS NOT NULL"))
+                db, sql: """
+                    SELECT contentPrint FROM bookFile
+                    WHERE contentPrint IS NOT NULL AND contentPrint <> '' AND bookId IS NOT NULL
+                    UNION
+                    SELECT earlier.value FROM bookFile,
+                        json_each(CASE WHEN json_valid(bookFile.earlierPrints) THEN bookFile.earlierPrints ELSE '[]' END) AS earlier
+                    WHERE bookFile.bookId IS NOT NULL AND earlier.type = 'text' AND earlier.value <> ''
+                    """))
+        }
+    }
+
+    /// The books that have a file with earlier prints, a listen, or sound that was filled with
+    /// silence, in one query that reads no row whole: what an undo must not take back with the rest of a row.
+    func booksHoldingPrintsOrListens() throws -> Set<Int64> {
+        try dbQueue.read { db in
+            Set(try Int64.fetchAll(
+                db, sql: """
+                    SELECT DISTINCT bookId FROM bookFile
+                    WHERE bookId IS NOT NULL AND (
+                        (earlierPrints IS NOT NULL AND earlierPrints NOT IN ('', '[]', 'null'))
+                        OR CASE WHEN json_valid(checked) THEN json_extract(checked, '$.listen') IS NOT NULL
+                                OR json_extract(checked, '$.filled') IS NOT NULL ELSE 0 END)
+                    """))
+        }
+    }
+
+    /// The audio files of the books that have one with earlier prints, by book, in position
+    /// order: what it takes to say which of a book's files something kept by a print is of.
+    /// Hidden books too. One query, whatever the number of books.
+    ///
+    /// Only what places a file and what it is known by is read: its id, book, path, format,
+    /// role, position and prints. The rest is as in a new row, so these are never written back.
+    ///
+    /// - Parameter among: The books asked about; nil for every one.
+    public func audioFilesOfBooksWithEarlierPrints(among books: Set<Int64>? = nil) throws -> [Int64: [BookFile]] {
+        var narrowed = ""
+        var arguments: StatementArguments = [FileRole.audio.rawValue, FileRole.audio.rawValue]
+        if let books {
+            guard !books.isEmpty else { return [:] }
+            // One value whatever the number of books: a statement takes only so many.
+            narrowed = " AND bookId IN (SELECT value FROM json_each(?))"
+            arguments += [String(decoding: try JSONEncoder().encode(books.sorted()), as: UTF8.self)]
+        }
+        let files = try dbQueue.read { db in
+            try BookFile.fetchAll(
+                db, sql: """
+                    SELECT id, bookId, path, format, role, position, contentPrint, earlierPrints FROM bookFile
+                    WHERE role = ? AND bookId IN (
+                        SELECT bookId FROM bookFile
+                        WHERE role = ? AND bookId IS NOT NULL
+                            AND earlierPrints IS NOT NULL AND earlierPrints NOT IN ('', '[]', 'null')\(narrowed))
+                    ORDER BY bookId, position
+                    """, arguments: arguments)
+        }
+        return Dictionary(grouping: files) { $0.bookId ?? 0 }
+    }
+
+    /// A file's content print has changed (it was mended): the old one is kept among its
+    /// earlier prints (`BookFile.replacePrint`). A file that is not there is passed over.
+    public func replacePrint(ofFile id: Int64, with print: String) throws {
+        try dbQueue.write { db in
+            guard var file = try BookFile.fetchOne(db, key: id) else { return }
+            file.replacePrint(with: print)
+            try file.update(db)
+        }
+    }
+
+    /// A change to a file's sound or text is undone: it has its old print again and
+    /// keeps its earlier ones (`BookFile.restorePrint`).
+    public func restorePrint(ofFile id: Int64, to print: String?) throws {
+        try dbQueue.write { db in
+            guard var file = try BookFile.fetchOne(db, key: id) else { return }
+            file.restorePrint(to: print)
+            try file.update(db)
         }
     }
 

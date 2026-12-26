@@ -61,7 +61,10 @@ extension LibraryService {
     /// Names come from `PathBuilder.fileNames` over the whole list; each destination uses
     /// the capitalisation of folders that already exist; and a file whose destination
     /// differs from where it is in nothing but capitalisation is not moved (the
-    /// capitalisation decision): it stays exactly where and as it is spelled.
+    /// capitalisation decision): it stays exactly where and as it is spelled. A destination
+    /// that is where another of the files is now, but for capitalisation, is given that
+    /// file's spelling: the files then take each other's places, whatever the volume
+    /// makes of the two spellings.
     /// - Parameter taken: For a folder that books share: the names in it that are other
     ///   books' files, none of which is given to a file of this one.
     func filingPlan(for files: [FilingSource], title: String, folder: URL, taken: Set<String> = []) -> FilingPlan {
@@ -74,12 +77,17 @@ extension LibraryService {
                 return CandidateFile(url: named ?? file.url, role: file.role)
             }, taken: taken)
         var plan = FilingPlan(folder: folder, locations: [], moves: [])
+        func key(_ url: URL) -> String { url.path.precomposedStringWithCanonicalMapping.lowercased() }
+        let places = files.map { LibraryLayout.canonical($0.url) }
+        let now = Dictionary(zip(places.map(key), files.map(\.url)), uniquingKeysWith: { first, _ in first })
         for (index, (file, name)) in zip(files, names).enumerated() {
-            let destination = layout.adoptingExistingCapitalisation(folder.appendingPathComponent(name))
-            if LibraryLayout.samePathIgnoringCase(
-                LibraryLayout.canonical(file.url), LibraryLayout.canonical(destination)) {
+            var destination = layout.adoptingExistingCapitalisation(folder.appendingPathComponent(name))
+            let place = LibraryLayout.canonical(destination)
+            if LibraryLayout.samePathIgnoringCase(places[index], place) {
                 plan.locations.append(file.url)
             } else {
+                // Unless one of them is there under this very name.
+                if let other = now[key(place)], !places.contains(place) { destination = other }
                 plan.locations.append(destination)
                 plan.moves.append((index, PlannedMove(from: file.url, to: destination)))
             }

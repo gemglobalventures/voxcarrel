@@ -144,6 +144,12 @@ struct BookCommandItems: View {
         }
         .disabled(!applies.repairLengthHeaders)
         .accessibilityIdentifier("\(prefix).repairLength")
+        // Every second of the audio decoded, and no file changed.
+        Button(model.listenThroughTitle) {
+            Task { await model.listenThrough(for: books) }
+        }
+        .disabled(!applies.listenThrough)
+        .accessibilityIdentifier("\(prefix).listenThrough")
         // An EPUB made with calibre's converter, beside the ebook it is made of.
         Button(ConversionText.commandTitle) {
             Task { await model.convertToEPUB(for: books) }

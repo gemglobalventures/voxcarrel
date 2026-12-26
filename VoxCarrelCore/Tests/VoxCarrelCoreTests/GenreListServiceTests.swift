@@ -677,7 +677,7 @@ import VoxCarrelFixtures
         try f.service.renameGenre("Pub Quiz", to: "Quizzes")
         let snapshot = try f.snapshot()
         #expect(snapshot.version == 5)
-        #expect(OperationSnapshot.currentVersion == 5)
+        #expect(OperationSnapshot.currentVersion == 6)
         #expect(snapshot.books.isEmpty)
         #expect(snapshot.genreList?.books.map(\.genres) == [["Pub Quiz"]])
         #expect(snapshot.genreList?.rowsBefore.map(\.name) == ["Pub Quiz"])

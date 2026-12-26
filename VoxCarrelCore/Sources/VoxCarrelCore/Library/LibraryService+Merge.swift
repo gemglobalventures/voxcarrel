@@ -35,6 +35,10 @@ public enum MergeBlocker: Equatable, Sendable {
     case layoutChangeInterrupted
     /// An earlier merge was cut short and has not been put right.
     case mergeInterrupted
+    /// A mend of audio files was cut short and has not been put right.
+    case mendInterrupted
+    /// Putting the parts of a book in order was cut short and has not been put right.
+    case partsOrderInterrupted
 }
 
 /// Why the kept book will still need attention when the entries have been merged.
@@ -337,6 +341,8 @@ extension LibraryService {
         // MB3
         if hasInterruptedLayoutChange { work.blockers.append(.layoutChangeInterrupted) }
         if hasInterruptedMerge { work.blockers.append(.mergeInterrupted) }
+        if hasInterruptedMend { work.blockers.append(.mendInterrupted) }
+        if hasInterruptedPartsOrder { work.blockers.append(.partsOrderInterrupted) }
         let withAudio = entries.filter(\.hasAudio).compactMap(\.book.id)
         if withAudio.count > 1 { work.blockers.append(.bothHaveAudio(withAudio)) }
         for file in work.files where !file.isOnDisk {
@@ -486,6 +492,8 @@ extension LibraryService {
             switch blocker {
             case .layoutChangeInterrupted: throw LibraryError.layoutChangeInterrupted
             case .mergeInterrupted: throw LibraryError.mergeInterrupted
+            case .mendInterrupted: throw LibraryError.mendInterrupted
+            case .partsOrderInterrupted: throw LibraryError.partsOrderInterrupted
             default: throw LibraryError.mergeRefused(blocker)
             }
         }
@@ -588,6 +596,8 @@ extension LibraryService {
             throw error
         }
         for index in files.indices { files[index].url = work.locations[index] }
+        // What the files that were kept are on the disk they are on now.
+        let moved = originals.keys.reduce(into: [Int: FileStamp]()) { $0[$1] = FileStamp(fileAt: files[$1].url) }
         try mergeCheckpoint?(.moved)
         // From here to the commit nothing fails the merge.
 
@@ -603,12 +613,22 @@ extension LibraryService {
         for index in files.indices where writes[index] {
             writeTags(
                 merged.metadata, cover: .keep, part: partsAfter[index], to: &files[index],
-                restorePart: ordered[index].row.id.flatMap { partBefore[$0] }, coverBefore: nil)
+                restorePart: ordered[index].row.id.flatMap { partBefore[$0] }, coverBefore: nil,
+                // Every file a merge writes is kept whole already.
+                token: nil)
             tagsWritten += 1
             try mergeCheckpoint?(.tagsWritten(tagsWritten))
             guard var original = originals[index] else { continue }
             if files[index].state != nil {
-                original.written = FileStamp(fileAt: files[index].url)
+                // Only the file that was kept, as it was written over, and the file as
+                // written: one that something else changed in between, or just after, gets
+                // its tags back instead, and keeps that change.
+                let written = FileStamp(fileAt: files[index].url)
+                if let rewritten = files[index].rewritten, let moved = moved[index], let written,
+                   moved.isMoved(from: original.before),
+                   rewritten.before == QuickFileStamp(moved), rewritten.after == QuickFileStamp(written) {
+                    original.written = written
+                }
                 files[index].state?.original = original
             } else {
                 // Nothing was written, so there is nothing to put back.

@@ -139,6 +139,11 @@ public struct LibraryChange: Sendable {
     /// Rules of shelves, each written where it still reads as it did.
     var shelfRules: [ShelfRuleChange] = []
 
+    /// The order a book's parts are put in: its bookmarks and marks by time go with them.
+    var partsMove: PartsMove?
+    /// For undo of such an order: the marks it moved, which go back.
+    var marksMovedBack: MarksMoved?
+
     struct Membership: Sendable {
         var collectionId: Int64
         var bookId: Int64
@@ -187,11 +192,12 @@ extension LibraryStore {
     /// As `apply(_:)`, for a caller whose undo data must name books that this very change
     /// creates. When the change records a batch and `snapshot` is given, it is called inside
     /// the transaction with the written books (ids assigned, in the order of `writes`) and
-    /// its result is stored as the batch's snapshot in place of `change.batch.snapshot`.
+    /// the marks that went with an order of parts, if the change has one. Its result is
+    /// stored as the batch's snapshot in place of `change.batch.snapshot`.
     /// If it throws, nothing is changed.
     @discardableResult
     func apply(
-        _ change: LibraryChange, snapshot makeSnapshot: (([Book]) throws -> Data?)?
+        _ change: LibraryChange, snapshot makeSnapshot: (([Book], MarksMoved?) throws -> Data?)?
     ) throws -> (books: [Book], batchId: Int64?) {
         try dbQueue.write { db in
             // What this change does to the history. An undo writes nothing of its own:
@@ -326,9 +332,23 @@ extension LibraryStore {
                 try Self.setFolderPatternText(db, pattern.text)
             }
 
+            // With the rows, or not at all: marks in the one order and parts in the other
+            // would be at the wrong sound with nothing to show it.
+            var marksMoved: MarksMoved?
+            if let move = change.partsMove {
+                marksMoved = try Self.moveMarks(move, in: db)
+                try Self.list(move, in: db)
+            }
+            if let moved = change.marksMovedBack {
+                try Self.moveMarksBack(moved, in: db)
+                try Self.list(moved.move.inverse(), in: db)
+            }
+            // Whoever follows the list notes what it has followed by the library's id.
+            if change.partsMove != nil || change.marksMovedBack != nil { _ = try Self.libraryId(in: db) }
+
             var batchId: Int64?
             if let batch = change.batch {
-                let snapshot = try makeSnapshot.map { try $0(books) } ?? batch.snapshot
+                let snapshot = try makeSnapshot.map { try $0(books, marksMoved) } ?? batch.snapshot
                 batchId = try Self.replaceJournal(
                     db, label: batch.label, moves: batch.moves, snapshot: snapshot,
                     keepingEarlier: batch.keepsEarlier && !change.clearsJournal)

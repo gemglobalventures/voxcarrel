@@ -15,7 +15,11 @@ struct OperationSnapshot: Codable, Equatable {
     /// code that knows one genre text would put the files back without their genre tag.
     /// 5 added `genreList`: code that does not know it would empty the journal and
     /// leave the list and the books as the change made them.
-    static let currentVersion = 5
+    /// 6 is for a snapshot with mended audio files (`BookSnapshot.audioMends`): code that
+    /// does not know them would take the operation back and leave the files mended. It is also
+    /// for an order of parts that moved marks (`marksMoved`): such code would put the files
+    /// back and leave the marks at the times they have in the other order.
+    static let currentVersion = 6
 
     /// The oldest layout whose code can act on this snapshot safely: 1, unless it
     /// carries something only newer code knows what to do with. A snapshot with a
@@ -66,6 +70,16 @@ struct OperationSnapshot: Codable, Equatable {
     var sessionsBefore: [ReadingSession] = []
     var answersBefore: [ReadwiseAnswer] = []
 
+    /// Set when the operation put a book's parts in order and its marks went with them: undo
+    /// takes them back.
+    var marksMoved: MarksMoved? {
+        didSet { if marksMoved != nil { version = max(version, 6) } }
+    }
+
+    /// Set when the operation put a book's parts in order and the book had no marks to go with
+    /// them. Older code ignores it, and leaves marks made since at the times they have.
+    var partsOrdered: PartsOrdered?
+
     /// The rules of shelves that followed a genre or a person to another name. Older code
     /// ignores them, and leaves the new name in them.
     var shelfRules: [ShelfRuleChange] = []
@@ -73,7 +87,7 @@ struct OperationSnapshot: Codable, Equatable {
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
-        if !books.isEmpty { version = 4 }
+        if !books.isEmpty { version = books.contains { !$0.audioMends.isEmpty } ? 6 : 4 }
     }
 
     init(from decoder: Decoder) throws {
@@ -90,6 +104,8 @@ struct OperationSnapshot: Codable, Equatable {
         upNextRemoved = try c.decodeIfPresent([Int64].self, forKey: .upNextRemoved) ?? []
         sessionsBefore = try c.decodeIfPresent([ReadingSession].self, forKey: .sessionsBefore) ?? []
         answersBefore = try c.decodeIfPresent([ReadwiseAnswer].self, forKey: .answersBefore) ?? []
+        marksMoved = try c.decodeIfPresent(MarksMoved.self, forKey: .marksMoved)
+        partsOrdered = try c.decodeIfPresent(PartsOrdered.self, forKey: .partsOrdered)
         shelfRules = try c.decodeIfPresent([ShelfRuleChange].self, forKey: .shelfRules) ?? []
     }
 
@@ -184,12 +200,16 @@ struct BookSnapshot: Codable, Equatable {
     /// The first frame of each MP3 whose length header the operation rewrote, as it was.
     /// Empty for every other operation, and absent from snapshots saved before it existed.
     var headerRepairs: [HeaderRepairState]
+    /// The audio files the operation mended, each with where what undoes it is kept.
+    /// Empty for every other operation, and absent from snapshots saved before it existed.
+    var audioMends: [AudioMendState]
 
     init(
         bookId: Int64, bookBefore: Book?, filesBefore: [BookFile], fileStates: [FileState],
-        storedCoverBefore: String?, headerRepairs: [HeaderRepairState] = []
+        storedCoverBefore: String?, headerRepairs: [HeaderRepairState] = [], audioMends: [AudioMendState] = []
     ) {
         self.headerRepairs = headerRepairs
+        self.audioMends = audioMends
         self.bookId = bookId
         self.bookBefore = bookBefore
         self.filesBefore = filesBefore
@@ -205,6 +225,26 @@ struct BookSnapshot: Codable, Equatable {
         fileStates = try c.decodeIfPresent([FileState].self, forKey: .fileStates) ?? []
         storedCoverBefore = try c.decodeIfPresent(String.self, forKey: .storedCoverBefore)
         headerRepairs = try c.decodeIfPresent([HeaderRepairState].self, forKey: .headerRepairs) ?? []
+        audioMends = try c.decodeIfPresent([AudioMendState].self, forKey: .audioMends) ?? []
+    }
+}
+
+/// What undo needs to put one mended audio file back.
+struct AudioMendState: Codable, Equatable {
+    /// Absolute path of the file.
+    var path: String
+    /// The name, in the operation's undo folder, of the record BookMend made of the mend.
+    var undoFile: String
+    /// The file's content print before it was mended; nil when it had none.
+    var printBefore: String?
+    /// The size and date it had right before it was mended, by which what was known of it then
+    /// is known again once the mend is undone. Nil when they were not noted.
+    var sizeBefore: Int64?
+    var modifiedBefore: Double?
+
+    var stampBefore: QuickFileStamp? {
+        get { sizeBefore.flatMap { size in modifiedBefore.map { QuickFileStamp(size: size, modified: $0) } } }
+        set { (sizeBefore, modifiedBefore) = (newValue?.size, newValue?.modified) }
     }
 }
 

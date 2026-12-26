@@ -17,7 +17,7 @@ public enum TidyCheck: String, CaseIterable, Sendable {
     /// something can make one file of them (`isShownOnlyWhereActedOn`).
     case manyAudioFiles
     /// From reading the files through too.
-    case filesChanged, ebookFaults, audioNoChapters
+    case filesChanged, audioWorthReplacing, audioDamaged, audioFaults, ebookFaults, audioNoChapters
 
     /// True for a check that names no fault, only a state of things that some would
     /// rather change: it is listed only where something offers to change it, and
@@ -50,6 +50,22 @@ public enum TidyCheck: String, CaseIterable, Sendable {
         case .audioNoChapters: "Audiobooks With No Chapters"
         case .filesChanged: "Changed Since They Came In"
         case .ebookFaults: "Ebooks Put Together Wrongly"
+        case .audioFaults: "Audiobooks Put Together Wrongly"
+        case .audioDamaged: "Audiobooks With Damaged Sound"
+        case .audioWorthReplacing: "Audiobooks Worth Replacing"
+        }
+    }
+
+    /// The name in the sidebar, where a long one is cut off at its end: without the words
+    /// that several begin with. The list itself is headed by `title`.
+    public var sidebarTitle: String {
+        switch self {
+        case .audioNoChapters: "No Chapters"
+        case .ebookFaults: "Ebook Faults"
+        case .audioFaults: "Audiobook Faults"
+        case .audioDamaged: "Damaged Sound"
+        case .audioWorthReplacing: "Worth Replacing"
+        default: title
         }
     }
 
@@ -75,6 +91,9 @@ public enum TidyCheck: String, CaseIterable, Sendable {
         case .audioNoChapters: "Each of these audiobooks is one long file with no chapters in it, so a player can only move through it by time."
         case .filesChanged: "The sound or text of a file of each of these books is not what it was when the book came into the library. Editing a book's details never does that. If you replaced or edited the file yourself, let the book off this check; if you did not, the file may be going bad where it is kept."
         case .ebookFaults: "Check Files found something about how each of these EPUBs is put together that some readers and shops trip over: a cover or contents list declared wrongly, files missing from its own list, details every EPUB must state. They may open here and fail elsewhere. The book's details say what was found."
+        case .audioFaults: "Check Files found something about how the files of each of these audiobooks are put together that makes some players show the wrong time or chapters, go silent, or play the parts out of order. The book's details say what was found."
+        case .audioDamaged: "Listening through these audiobooks found stretches of sound that cannot be played. Players may freeze or stop there. The book's details say where."
+        case .audioWorthReplacing: "Listening through these audiobooks found their sound damaged in so many places, or for so long, that another copy is the better remedy: filling it with silence lets a book play on, and does not bring back the words that are lost, so a book stays here after that until its file is replaced. The book's details say where."
         case .oldFormat: "These books have an ebook in an older format (MOBI, AZW3 and the like) and no EPUB. Convert to EPUB adds one beside it."
         }
     }
@@ -109,13 +128,20 @@ extension LibraryService {
             roles[id, default: []].insert(file.role)
             if file.role == .ebook { formats[id, default: []].insert(file.format) }
             if file.role == .audio { audioFiles[id, default: 0] += 1 }
-            for finding in file.checked?.findings ?? [] {
+            for finding in file.checked?.allFindings ?? [] {
                 let fault = finding.fault
                 if fault.isGrave { fileFaults[.filesWillNotOpen, default: []].insert(id) }
                 if fault == .noChapters { fileFaults[.audioNoChapters, default: []].insert(id) }
                 if fault == .changed { fileFaults[.filesChanged, default: []].insert(id) }
+                if fault == .soundDamaged { fileFaults[.audioDamaged, default: []].insert(id) }
+                if finding.worthReplacing == true { fileFaults[.audioWorthReplacing, default: []].insert(id) }
+                if (fault.isAudioStructure || fault.isFoundAcrossParts) && !fault.isOnlyNoted {
+                    fileFaults[.audioFaults, default: []].insert(id)
+                }
                 if fault.isEbookFault { fileFaults[.ebookFaults, default: []].insert(id) }
             }
+            // Silence lets it play, and the words are still lost.
+            if file.checked?.filled?.damage.worthReplacing == true { fileFaults[.audioWorthReplacing, default: []].insert(id) }
         }
         let allCovers = covers.all()
         let withCover = Set(allCovers.keys)

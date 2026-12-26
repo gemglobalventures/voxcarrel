@@ -118,14 +118,20 @@ extension LibraryService {
 
     /// A file's place as the record has it: relative to the library, or whole for a
     /// file outside it.
-    private func recordPath(_ url: URL) -> String {
+    func recordPath(_ url: URL) -> String {
         layout.relativeComponents(of: url)?.joined(separator: "/") ?? url.path
     }
 
-    private func recordURL(_ path: String) -> URL {
-        path.hasPrefix("/")
-            ? URL(fileURLWithPath: path)
-            : (path as NSString).pathComponents.reduce(layout.root) { $0.appendingPathComponent($1) }
+    /// The place a record or the catalogue names. Whether a folder is there is said and not
+    /// found out: a URL made without that asks the disk, once for every part of the path.
+    func recordURL(_ path: String, isDirectory: Bool = false) -> URL {
+        if path.hasPrefix("/") { return URL(fileURLWithPath: path, isDirectory: isDirectory) }
+        let parts = (path as NSString).pathComponents
+        var url = layout.root
+        for (index, part) in parts.enumerated() {
+            url.appendPathComponent(part, isDirectory: isDirectory || index < parts.count - 1)
+        }
+        return url
     }
 
     /// The record of a merge that is about to make `moves` and write the tags of the
@@ -201,7 +207,7 @@ extension LibraryService {
         var parked: [UInt64: URL] = [:]
         for folder in Set(intent.moves.map { recordURL($0.to).deletingLastPathComponent() }) {
             for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where Self.isStrandedMove(name) {
-                let url = folder.appendingPathComponent(name)
+                let url = folder.appendingPathComponent(name, isDirectory: false)
                 if let number = FileStamp.fileNumber(at: url) { parked[number] = url }
             }
         }
@@ -269,7 +275,7 @@ extension LibraryService {
         }
 
         // Folders the merge made, deepest first: only ever removed empty.
-        for folder in intent.madeFolders.map(recordURL).sorted(by: { $0.pathComponents.count > $1.pathComponents.count }) {
+        for folder in intent.madeFolders.map({ recordURL($0, isDirectory: true) }).sorted(by: { $0.pathComponents.count > $1.pathComponents.count }) {
             _ = rmdir(folder.path)
         }
         return restored || !back.isEmpty

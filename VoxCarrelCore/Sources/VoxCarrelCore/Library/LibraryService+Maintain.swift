@@ -98,7 +98,7 @@ extension LibraryService {
             let parts = Self.partPositions(for: files.map(\.role))
             writeTags(
                 book.metadata, cover: .keep, part: parts[index], to: &files[index],
-                restorePart: parts[index], coverBefore: nil)
+                restorePart: parts[index], coverBefore: nil, token: operation.token)
         }
 
         var updated = book
@@ -185,7 +185,7 @@ extension LibraryService {
             for index in files.indices where writing(files[index]) {
                 writeTags(
                     book.metadata, cover: .keep, part: parts[index], to: &files[index],
-                    restorePart: parts[index], coverBefore: nil)
+                    restorePart: parts[index], coverBefore: nil, token: operation.token)
             }
             var updated = book
             updated.appOnlyFields = keepingCoverMembership(
@@ -332,7 +332,7 @@ extension LibraryService {
 
     /// Removes `folder` if it is empty (ignoring .DS_Store and a details file written here), then its parents, stopping at
     /// the first folder that is not empty. Only folders strictly inside the library.
-    private func removeEmptyFolders(from folder: URL) {
+    func removeEmptyFolders(from folder: URL) {
         let fm = FileManager.default
         let rootPrefix = layout.root.standardizedFileURL.path + "/"
         var current = folder.standardizedFileURL
@@ -377,15 +377,22 @@ extension LibraryService {
     /// (`recoverInterruptedLayoutChange`): `recoveredLayoutChange` and
     /// `layoutChangeProblem` say what came of that. Then a merge of entries that was
     /// cut short is put right (`recoverInterruptedMerge`): `recoveredMerge` and
-    /// `mergeProblem`.
+    /// `mergeProblem`. Then the same for a mend of audio files (`recoverInterruptedMend`):
+    /// `recoveredMend`, `mendFilesLeft` and `mendProblem`. And for an order of parts
+    /// (`recoverInterruptedPartsOrder`): `partsOrderPutBack` and `partsOrderProblem`.
     ///
     /// Looks only at names, sizes and whether files exist. No file is opened, except for
     /// what `checkLengths` does: the audio files of a book whose recorded length cannot
     /// be right for their size, or one of whose files is recorded as stating the wrong
     /// length, are read; and once in the life of a library, a few small reads are made
-    /// of every MP3 to look at its length header. Records nothing in the journal, and
+    /// of every MP3 to look at its length header; and where a re-encode left a file as it
+    /// was beside the new one, a few bytes of it are read for its length, and the sound of
+    /// both only when it is the file the catalogue knows (`recordInterruptedReencodes`); and
+    /// what putting parts back needs.
+    /// Records nothing in the journal, and
     /// changes no file other than deleting working copies left by an interrupted tag
-    /// write, and the empty remains of the place where a change of folder layout sets
+    /// write or mend (one of BookMend's is read through first, with the files beside it),
+    /// and the empty remains of the place where a change of folder layout sets
     /// folders aside. Symbolic links are not followed, and packages and hidden folders
     /// are not looked inside; but a book folder left set aside by an interrupted change
     /// of folder layout, or left under a half-moved name, is reported
@@ -415,6 +422,22 @@ extension LibraryService {
         report.mergeProblem = merge.problem
         report.mergeFilesOutOfPlace = merge.unresolved
         if merge.problem != nil { return report }
+        // And for a mend of audio files.
+        let mend = try recoverInterruptedMend()
+        report.recoveredMend = mend.filesPutBack
+        report.mendFilesLeft = mend.filesLeft
+        report.mendProblem = mend.problem
+        report.mendFilesOutOfReach = mend.unresolved
+        report.removedWorkingCopies = mend.removedCopies
+        report.mendCopiesTrashed = mend.copiesTrashed
+        report.mendCopies = mend.copiesLeft
+        if mend.problem != nil { return report }
+        // And for an order of parts.
+        let order = try recoverInterruptedPartsOrder()
+        report.partsOrderPutBack = order.putBack
+        report.partsOrderProblem = order.problem
+        report.partsOrderFiles = order.unresolved
+        if order.problem != nil { return report }
 
         // R1, R2
         let pattern = try folderPattern()
@@ -494,6 +517,9 @@ extension LibraryService {
             return report
         }
         let keptRoot = layout.root.standardizedFileURL.path
+        // Their names are theirs alone.
+        let toldCopies = Set(report.mendCopies.map(\.lastPathComponent))
+        var copies: [URL] = []
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -521,15 +547,38 @@ extension LibraryService {
             if hidden {
                 if Self.isStrandedMove(name) {
                     report.strandedFiles.append(url)
+                } else if Self.isBookMendCopy(name) {
+                    // It can be the only copy of a file, which could not be given its name.
+                    guard isLeftBehind(url) else { continue }
+                    if isHeldBeside(url), (try? fm.removeItem(at: url)) != nil {
+                        report.removedWorkingCopies += 1
+                        report.mendCopies.removeAll { $0.lastPathComponent == name }
+                    } else if !toldCopies.contains(name) {
+                        copies.append(url)
+                    }
+                } else if Self.isBookMendWriterFile(name) {
+                    if isLeftBehind(url) { copies.append(url) }
                 } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
                     report.removedWorkingCopies += 1
                 }
             } else if FileFormat(url: url) != nil, !tracked.contains(comparable(url)) {
-                report.untrackedFiles.append(url)
+                if BookScanner.isKeptOriginal(name) {
+                    report.reencodeOriginals.append(url)
+                } else {
+                    report.untrackedFiles.append(url)
+                }
             }
         }
+        let sorted = sortCopies(copies, files: rowsByBook.values.flatMap { $0 }, comparable: comparable)
+        report.mendCopies += sorted.needed
+        report.mendCopiesNotNeeded = sorted.notNeeded.sorted { $0.path < $1.path }
+        // A re-encode that was cut short left the file as it was beside the new one.
+        report.reencodesRecorded = try recordInterruptedReencodes(
+            report.reencodeOriginals, files: rowsByBook, comparable: comparable)
+        report.reencodeOriginals.sort { $0.path < $1.path }
         report.untrackedFiles.sort { $0.path < $1.path }
         report.strandedFiles.sort { $0.path < $1.path }
+        report.mendCopies.sort { $0.path < $1.path }
         report.strandedFolders += foldersLeftSetAside()
         report.strandedFolders.sort { $0.url.path < $1.url.path }
         // Last, each book's details file is brought into line with the catalogue.
@@ -751,9 +800,94 @@ extension LibraryService {
 
     private static let uuidPattern = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
 
-    /// `.voxcarrel-<UUID>.<ext>`: the working copy of a tag write (`SafeFileUpdate`).
+    /// `.voxcarrel-<UUID>.<ext>`: the working copy of a tag write (`SafeFileUpdate`); or one
+    /// of BookMend's (`isBookMendCopy`).
     static func isWorkingCopy(_ name: String) -> Bool {
         name.range(of: "^\\.voxcarrel-\(uuidPattern)\\.[A-Za-z0-9]+$", options: .regularExpression) != nil
+            || isBookMendCopy(name)
+    }
+
+    /// `.bookmend-<UUID>.<ext>`: the working copy of a mend, with `.rebuild` after it for the
+    /// one an undo writes beside that. The bookmend command and BookMend for Mac make them
+    /// too, and may be at work on the same files: one is cleared only once `isLeftBehind`,
+    /// and only where nothing is lost with it (`isHeldBeside`). One of a mend of
+    /// VoxCarrel's that was cut short goes as that is put right (`clearCopies`).
+    static func isBookMendCopy(_ name: String) -> Bool {
+        name.range(of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+(\\.rebuild)?$", options: .regularExpression) != nil
+    }
+
+    /// `.bookmend-<UUID>.<ext>.sb-…`: what the system's writer works in beside such a copy
+    /// while a file is re-encoded. One stays when that is killed.
+    static func isBookMendWriterFile(_ name: String) -> Bool {
+        name.range(
+            of: "^\\.bookmend-\(uuidPattern)\\.[A-Za-z0-9]+\\.sb-[A-Za-z0-9]+-[A-Za-z0-9]+$", options: .regularExpression) != nil
+    }
+
+    /// The type of the audio file a working copy of BookMend's was made from, or the system
+    /// writer's file beside such a copy.
+    private static func typeOfCopy(_ name: String) -> String {
+        // `.bookmend-<UUID>`, the type, and what comes after it.
+        let parts = name.split(separator: ".")
+        return parts.count > 1 ? parts[1].lowercased() : ""
+    }
+
+    /// Tells the working copies that may be the only copy of a file from those that are not
+    /// needed: the file they were made from keeps its name until the new one takes it, so
+    /// where every audio file of their type that the catalogue has in their folder is at its
+    /// name, none was lost. The system writer's files count only in such a folder: elsewhere
+    /// they are some other program's.
+    private func sortCopies(
+        _ copies: [URL], files rows: [BookFile], comparable: (URL) -> String
+    ) -> (needed: [URL], notNeeded: [URL]) {
+        guard !copies.isEmpty else { return ([], []) }
+        func folder(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+        let folders = Set(copies.map { folder(comparable($0)) })
+        /// By folder and type, whether every file is at its name.
+        var whole: [String: Bool] = [:]
+        for row in rows where row.role == .audio && row.bookId != nil {
+            let url = store.url(for: row), place = folder(comparable(url))
+            guard folders.contains(place) else { continue }
+            let key = place + "/" + url.pathExtension.lowercased()
+            if whole[key] != false { whole[key] = Self.isFile(at: url) }
+        }
+        var needed: [URL] = [], notNeeded: [URL] = []
+        for copy in copies {
+            let name = copy.lastPathComponent
+            switch whole[folder(comparable(copy)) + "/" + Self.typeOfCopy(name)] {
+            case true?: notNeeded.append(copy)
+            case false?: needed.append(copy)
+            case nil: if !Self.isBookMendWriterFile(name) { needed.append(copy) }
+            }
+        }
+        return (needed, notNeeded)
+    }
+
+    /// Whether a working copy of BookMend's holds nothing that a file beside it does not:
+    /// it is empty, all of it is how that file begins (a copy cut off while it was made), or
+    /// its sound is that file's, to the last byte. Nothing is said of one that cannot be read.
+    private func isHeldBeside(_ copy: URL) -> Bool {
+        guard let size = QuickFileStamp(of: copy)?.size else { return false }
+        if size == 0 { return true }
+        let named = copy.pathExtension == "rebuild" ? copy.deletingPathExtension() : copy
+        let folder = copy.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.contains { name in
+            let file = folder.appendingPathComponent(name)
+            guard !name.hasPrefix("."), file.pathExtension.lowercased() == named.pathExtension.lowercased(),
+                  (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            else { return false }
+            return (try? ContentPrint.holdsAll(of: copy, in: file)) ?? false
+        }
+    }
+
+    /// Whether nothing has been done to a working copy for over a day. A copy can have the
+    /// date of the file it was made from, so the latest of its dates counts, which is when
+    /// it was made where the disk keeps that.
+    private func isLeftBehind(_ url: URL) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return false }
+        let latest = max(info.st_mtimespec.tv_sec, info.st_ctimespec.tv_sec, info.st_birthtimespec.tv_sec)
+        return today().timeIntervalSince1970 - Double(latest) > 86400
     }
 
     /// `.voxcarrel-moving-<UUID>`: a real file parked mid-move by the organiser.

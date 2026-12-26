@@ -636,6 +636,11 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
     /// stays the same whatever the app writes into the file. Nil until it has been
     /// worked out; empty for a file it cannot be worked out for.
     public var contentPrint: String? = nil
+    /// The content prints this file had before, newest first, kept when the file's own
+    /// sound or text changed (a mend): so that the file it was made from, met again, is
+    /// still known, and what was kept against the old print can follow the new one. At
+    /// most `mostEarlierPrints`. Empty for a file that has never changed.
+    public var earlierPrints: [String] = []
     /// What reading the file through last found wrong with it, with the size and date
     /// it had then (`FileChecked`). Nil for a file that has not been read through.
     public var checked: FileChecked? = nil
@@ -647,6 +652,57 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
         self.format = format
         self.role = role
         self.position = position
+    }
+
+    /// How many earlier prints a file keeps: more than a file is ever mended, and a row
+    /// that cannot grow without end.
+    public static let mostEarlierPrints = 20
+
+    /// Every print the file is known by: its own (when it has one), then the earlier
+    /// ones, none twice.
+    public var allPrints: [String] {
+        Self.joinedPrints((contentPrint ?? "").isEmpty ? [] : [contentPrint ?? ""], earlierPrints)
+    }
+
+    /// The rule for a file whose sound or text has changed: the print it has now goes to
+    /// the front of the earlier ones (once), and the new print is its own. A file with
+    /// no print of its own has none to keep. It is a rule of the row, so that the store
+    /// and an operation that writes the rows afresh (`LibraryService.commit` deletes a
+    /// book's rows and inserts them again) change a print the same way.
+    public mutating func replacePrint(with print: String) {
+        if let old = contentPrint, !old.isEmpty {
+            // The oldest is the file's own, before the print it has now is put first.
+            let oldest = earlierPrints.last ?? old
+            earlierPrints.removeAll { $0 == old }
+            earlierPrints.insert(old, at: 0)
+            earlierPrints = Self.capped(earlierPrints, keeping: oldest)
+        }
+        contentPrint = print
+    }
+
+    /// The rule for undoing a change of sound or text: the file has the print it had
+    /// then, and the earlier prints stay as they are. They are never taken out by an
+    /// undo, since a file once had them and may be met again by any one of them.
+    public mutating func restorePrint(to print: String?) {
+        contentPrint = print
+    }
+
+    /// A list of prints, newest first, brought down to `mostEarlierPrints`. `oldest` is
+    /// the row's own oldest print, the one the file came into the library with: it stays
+    /// (at the end), and what is dropped is the oldest of the rest. Named by the caller,
+    /// since the last of a list that was joined from two is not necessarily it. With none
+    /// named, the oldest entries go.
+    static func capped(_ prints: [String], keeping oldest: String?) -> [String] {
+        guard prints.count > mostEarlierPrints else { return prints }
+        guard let oldest else { return Array(prints.prefix(mostEarlierPrints)) }
+        return Array(prints.filter { $0 != oldest }.prefix(mostEarlierPrints - 1)) + [oldest]
+    }
+
+    /// Two lists of prints as one: the first's entries, then those of the second it
+    /// lacks, none twice.
+    static func joinedPrints(_ first: [String], _ second: [String]) -> [String] {
+        var seen = Set<String>()
+        return (first + second).filter { seen.insert($0).inserted }
     }
 
     /// Tolerant of optional fields that are absent, as `Book` is; what says which file
@@ -669,6 +725,7 @@ public struct BookFile: Codable, Equatable, Identifiable, Sendable,
         arrivedPrint = (try? c.decodeIfPresent(String.self, forKey: .arrivedPrint)) ?? nil
         contentPrint = (try? c.decodeIfPresent(String.self, forKey: .contentPrint)) ?? nil
         checked = (try? c.decodeIfPresent(FileChecked.self, forKey: .checked)) ?? nil
+        earlierPrints = (try? c.decodeIfPresent([String].self, forKey: .earlierPrints)) ?? []
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {

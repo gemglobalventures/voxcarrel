@@ -44,6 +44,9 @@ public final class LibraryService {
     /// in for a failed commit.
     var beforeCommit: (() throws -> Void)?
 
+    /// Test seam: called once a book's files were re-encoded, before anything is looked at again.
+    var afterReencode: (() throws -> Void)?
+
     /// How a length header is rewritten and put back. A test seam: each of its steps
     /// can be replaced.
     var headerRepair = MP3HeaderRepair()
@@ -54,6 +57,40 @@ public final class LibraryService {
     /// Test seam: called with the file, and the number of bytes, of each read the
     /// launch check makes when it only looks at an MP3's length header.
     var didReadHeader: ((URL, Int) -> Void)?
+
+    /// How Check Files looks at one audio file, and how it compares the files of a book
+    /// in parts. Test seams.
+    var checkAudio: (_ url: URL, _ aloneInBook: Bool, _ print: String?, _ reader: FileMetadataIO) throws -> [FileFinding] = {
+        try AudioFileCheck.findings(for: $0, aloneInBook: $1, arrivedWith: $2, reader: $3)
+    }
+    var readParts: (_ root: URL, _ files: [URL]) throws -> [FileFinding] = {
+        try AudioFaults.parts(root: $0, files: $1)
+    }
+    /// How a file is listened to. Test seams.
+    var listening = ListenSteps()
+
+    /// How BookMend is asked to mend one file. A test seam.
+    var audioMender: AudioMender = LibraryService.mendWithBookMend
+
+    /// How a file's track and disc numbers are read. A test seam.
+    var readTrackNumber: TrackNumberReader = LibraryService.trackNumberWithBookMend
+
+    /// How the length of a part is read for moving the marks of its book, in place of
+    /// `metadataIO`. A test seam.
+    var readPartLength: ((URL) throws -> Double?)?
+
+    /// The numbers of the parts that `putPartsInOrder` is saving the order of, by file: read
+    /// for choosing the order, and not read again by the save.
+    var partNumbersRead: PartNumbers = [:]
+
+    /// The books the journal holds a mend of, for the operation with this token: `booksWithMends`.
+    var mendedBooks: (token: String, books: Set<Int64>?)?
+
+    /// How often the journal has been read for which books it holds a mend of. A test seam.
+    var mendLookups = 0
+
+    /// The time now, for telling a working copy that was left behind from one in use. A test seam.
+    var today: () -> Date = { Date() }
 
     /// Test seam: how `removeBook` sends one file to the Trash.
     var trashItem: (URL) throws -> Void = { _ = try LibraryService.moveToSystemTrash($0) }
@@ -113,6 +150,22 @@ public final class LibraryService {
     /// app stopping dead there: the merge ends at once, with nothing put back and
     /// nothing tidied up.
     var mergeCheckpoint: ((MergeCheckpoint) throws -> Void)?
+
+    /// Test seam: called at each stage of a mend, as `mergeCheckpoint` is of a merge.
+    var mendCheckpoint: ((MendCheckpoint) throws -> Void)?
+
+    /// Test seam: the same, for putting the parts of a book in order.
+    var partsOrderCheckpoint: ((PartsOrderCheckpoint) throws -> Void)?
+
+    /// Test seam: told of each place a record or the catalogue names, right before the disk is
+    /// asked about it while an interrupted mend is put right.
+    var willAskDisk: ((String) -> Void)?
+
+    /// How a file is kept whole before an edit (`saveOriginal`). A test seam.
+    var keepWhole: ((URL, String) throws -> SavedOriginal)?
+
+    /// How the journal is read for the mends it holds, in place of the store. A test seam.
+    var readMends: (() throws -> [Data])?
 
     /// How the squared cover is put into a copy made for sending, in place of
     /// `AudioTagIO.setCover`. A test seam.
@@ -274,6 +327,8 @@ public final class LibraryService {
     ///   that can be done now.
     @discardableResult
     public func fillInContentPrints(limit: Int = 25) throws -> Int {
+        // A file may be mended now that is put back later: its print would be another's.
+        guard !hasInterruptedMend, !hasInterruptedPartsOrder else { return 0 }
         var done = 0
         // More are fetched than asked for, so that files that must wait do not stall the rest.
         for file in try store.filesLackingContentPrint(limit: limit * 4) {
@@ -346,6 +401,12 @@ public final class LibraryService {
         /// What is wrong with an MP3's length header: as just read, or, for a file the
         /// operation did not read, as recorded.
         var lengthProblem: LengthProblem?
+        /// The file's size and date just before its tags were written and just after; nil
+        /// when they were not. What a listen found goes over with them (`FileListen.carried`).
+        var rewritten: FileRewrite?
+        /// Said of a file that was written, and can no longer be put back as an earlier mend
+        /// left it (`MendReason.mendNotUndoable`).
+        var mendNote: String?
     }
 
     /// A working file for something on disk, read once unless it is an extra.
@@ -405,17 +466,53 @@ public final class LibraryService {
     ///   - restorePart: The part to give when undo writes the old tags back (see `FileState.part`).
     ///   - coverBefore: The file's cover before, already saved for undo; needed whenever
     ///     `cover` is not `.keep`.
+    ///   - token: The operation's, so that an audio file of a book the journal holds a mend
+    ///     of is kept whole before it is written: undoing the operation then gives back the
+    ///     very file, and the mend can be undone after it. Nil for an operation that
+    ///     records no undo, or keeps the files whole itself.
     func writeTags(
         _ metadata: BookMetadata, cover: CoverChange, part: PartPosition?,
-        to file: inout WorkingFile, restorePart: PartPosition?, coverBefore: CoverBefore?
+        to file: inout WorkingFile, restorePart: PartPosition?, coverBefore: CoverBefore?,
+        token: String?
     ) {
         guard file.role != .extra else { return }
         file.wasWritten = true
+        // Where no copy can be made the edit goes on without one, and says so. Where it is
+        // not known whether the book has a mend, it is taken to have one.
+        var original: SavedOriginal?
+        file.mendNote = nil
+        if let token, file.role == .audio, let bookId = file.existing?.bookId {
+            let mended = booksWithMends(for: token)
+            if mended?.contains(bookId) ?? true {
+                original = try? (keepWhole ?? saveOriginal)(file.url, token)
+                file.mendNote = mended == nil ? MendReason.mendMaybeNotUndoable : MendReason.mendNotUndoable
+            }
+        }
+        defer {
+            // A file that could not be written is as it was.
+            if file.writeProblem != nil { file.mendNote = nil }
+            if let token, let original {
+                // Only where it was the file written over, and the file is as the write left
+                // it: one changed from outside in between, or just after, keeps that change.
+                let written = FileStamp(fileAt: file.url)
+                if file.state != nil, let rewritten = file.rewritten, let written,
+                   rewritten.before == QuickFileStamp(original.before), rewritten.after == QuickFileStamp(written) {
+                    file.state?.original = original
+                    file.state?.original?.written = written
+                    file.mendNote = nil
+                } else {
+                    try? FileManager.default.removeItem(at: undoFolder(token).appendingPathComponent(original.fileName))
+                }
+            }
+        }
         // The genres go into the file as the book keeps them.
         var metadata = metadata
         metadata.genres = GenreName.distinct(metadata.genres)
         do {
-            let report = try metadataIO.write(metadata, cover: cover, part: part, to: file.url)
+            let (report, rewritten) = try FileRewrite.noting(file.url) {
+                try metadataIO.write(metadata, cover: cover, part: part, to: file.url)
+            }
+            file.rewritten = rewritten
             file.writeProblem = nil
             file.holds = Set(MetadataField.allCases).subtracting(report.notWritten).subtracting([.cover])
             let coverChanged = cover != .keep && !report.notWritten.contains(.cover)
@@ -488,8 +585,16 @@ public final class LibraryService {
             row.originalName = file.originalName
             row.arrivedPrint = file.arrivedPrint
             row.contentPrint = file.contentPrint
+            // Rows are made afresh, so what is not named here is lost at the next save.
+            row.earlierPrints = file.existing?.earlierPrints ?? []
             row.lengthProblem = file.role == .audio ? file.lengthProblem : nil
             if file.role == .audio {
+                // The stamp of the check is left as it was, so that a file written into is
+                // read again; a listen goes over to the file as its tags were written.
+                row.checked = file.existing?.checked
+                if let rewritten = file.rewritten, let listen = row.checked?.listen {
+                    row.checked?.listen = listen.carried(over: rewritten)
+                }
                 if let before = file.before {
                     // As just read, and for the file as the operation leaves it.
                     row.lengthUnmeasured = before.lengthCouldNotBeMeasured
@@ -534,7 +639,9 @@ public final class LibraryService {
     /// The problems to report for the files this operation tried to write.
     static func fileProblems(_ files: [WorkingFile]) -> [FileProblem] {
         files.filter(\.wasWritten).compactMap { file in
-            file.writeProblem.map { FileProblem(file: file.url.lastPathComponent, reason: $0) }
+            (file.writeProblem ?? file.mendNote).map {
+                FileProblem(file: file.url.lastPathComponent, reason: $0, isNote: file.writeProblem == nil)
+            }
         }
     }
 
@@ -595,7 +702,14 @@ public final class LibraryService {
             guard let snapshot = OperationSnapshot.usable(from: data) else { return }
             kept.insert(snapshot.token)
         }
-        for name in names where !kept.contains(name) {
+        // Nor what would put right an order of parts that was cut short.
+        if hasInterruptedPartsOrder {
+            guard let order = readPartsOrderIntent() else { return }
+            kept.insert(order.token)
+        }
+        // Nor a mend.
+        let settled = settledMends
+        for name in names where !kept.contains(name) && (!holdsMendIntent(name) || settled.contains(name)) {
             try? fm.removeItem(at: layout.undoFolder.appendingPathComponent(name))
         }
         trimUndoData(batches)
@@ -678,8 +792,13 @@ public final class LibraryService {
     /// back so is left alone. Otherwise (nothing was kept, the kept file has gone, or
     /// something else has changed the file since) its earlier tags are written back
     /// into it (`restoreTags`).
-    /// - Parameter path: Where the file is now.
-    func restoreFile(_ state: FileState, at path: String, token: String) throws {
+    /// - Parameters:
+    ///   - path: Where the file is now.
+    ///   - moved: For a file that was just moved there, its stamp right before and right
+    ///     after: another disk may keep its date more coarsely.
+    func restoreFile(
+        _ state: FileState, at path: String, token: String, moved: (before: FileStamp, after: FileStamp)? = nil
+    ) throws {
         if let original = state.original {
             let url = URL(fileURLWithPath: path)
             let now = FileStamp(fileAt: url)
@@ -689,7 +808,9 @@ public final class LibraryService {
                FileStamp.fileNumber(at: url) == number, !FileManager.default.fileExists(atPath: kept.path) {
                 return
             }
-            if let written = original.written, now == written, FileManager.default.fileExists(atPath: kept.path),
+            let isAsWritten = now == original.written
+                || moved.map { $0.before == original.written && $0.after.isMoved(from: $0.before) && now == $0.after } ?? false
+            if original.written != nil, isAsWritten, FileManager.default.fileExists(atPath: kept.path),
                putKeptFile(kept, inPlaceOf: url, before: original.before) {
                 return
             }
@@ -717,23 +838,37 @@ public final class LibraryService {
         return false
     }
 
-    /// A file that an undo is to move back, as it was right before.
+    /// A file that an undo is to move back, as it was right before; or, in `moved-back`, one
+    /// that is back, as it was then.
     private struct FileToMoveBack: Codable {
         var record: MoveRecord
         var stamp: FileStamp
+        /// Where it was right before, when not where the operation put it: a file that was back
+        /// can have been given any of the operation's names by hand since.
+        var place: String?
+        /// True where only its name said which file it was.
+        var isByName: Bool?
     }
 
     /// Moves files back that took each other's names. What is at each name does not show
     /// whether an earlier attempt at the undo did that, so it is noted in the operation's undo
     /// folder: `moved-back.begun`, there before anything moves, has the size and date of each
-    /// file, and `moved-back` says that all of them are back (`noteMovedBack`).
+    /// file, and `moved-back` says that all of them are back (`noteMovedBack`), with the size
+    /// and date each has once its tags are (`noteAllBack`). Only what is known is noted so:
+    /// what was found at a name once the sizes and dates did not settle it may be another of
+    /// the files, and the next attempt would take a right repair by hand for a wrong one.
     ///
-    /// With `moved-back` there nothing is moved, unless the files plainly have their new names
-    /// again (`movesInForce`): then it begins afresh. With `moved-back.begun` alone, each file
+    /// With `moved-back` there a file is moved only where someone has given it another name
+    /// since. Its size and date show that (`placesSince`). Where they do not settle it for
+    /// every file, nothing is moved but files that plainly have their new names again
+    /// (`movesInForce`): with those it begins afresh. With `moved-back.begun` alone, each file
     /// that is not back yet is moved from where it is (`placesNow`).
+    /// - Returns: What each file was before it was moved, by the path the operation gave it;
+    ///   nothing for a file that `moved-back` says was back already. And whether it is known
+    ///   that each file is back at its own name.
     /// - Throws: `LibraryError.undoCutShort` when files may be back that the catalogue does not
     ///   know of. With any other error every file is where it was.
-    private func moveBackNoting(_ records: [MoveRecord], token: String) throws {
+    private func moveBackNoting(_ records: [MoveRecord], token: String) throws -> (before: [String: FileStamp], isKnown: Bool) {
         let fm = FileManager.default
         let done = undoFolder(token).appendingPathComponent("moved-back")
         let begun = undoFolder(token).appendingPathComponent("moved-back.begun")
@@ -741,68 +876,131 @@ public final class LibraryService {
         func cutShort(_ error: Error) -> LibraryError {
             error as? LibraryError ?? .undoCutShort(Self.describe(error), canTryAgain: true)
         }
+        func stampsBefore(_ files: [FileToMoveBack]) -> [String: FileStamp] {
+            Dictionary(files.map { ($0.record.to, $0.stamp) }, uniquingKeysWith: { first, _ in first })
+        }
 
         var files: [FileToMoveBack]?
         var afresh = records
+        // What `moved-back` says, where it is there, and the files in it where they are now.
+        var noted: Data?
+        var renamed: [FileToMoveBack]?
+        var isByName = false
         do {
             if try Self.stampNow(done) != nil {
-                // Someone can have given the files their new names again since.
-                let again = Set(try movesInForce(moves).map(\.to))
-                if again.isEmpty { return }
-                afresh = records.filter { $0.wasCopy || again.contains($0.to) }
+                let data = try Data(contentsOf: done)
+                noted = data
+                // One that could not be written in full has no files in it. One by 1.2, or from
+                // before the tags were back, has the sizes and dates from before them: a file
+                // whose tags were written since is not recognised by it.
+                var back = (try? JSONDecoder().decode([FileToMoveBack].self, from: data)) ?? []
+                if back.contains(where: { $0.isByName == true }) { back = [] }
+                let places = try placesSince(back)
+                let areBack = zip(back, places).filter { $0.record.from == $1 }.map(\.0.record.to)
+                if !back.isEmpty, !places.contains(nil) {
+                    if areBack.count == back.count { return ([:], true) }
+                    renamed = zip(back, places).map { FileToMoveBack(record: $0.record, stamp: $0.stamp, place: $1) }
+                } else {
+                    let again = Set(try movesInForce(moves, knownBack: Set(areBack)).map(\.to))
+                    // The note stays as it is, and true of the files it can recognise.
+                    if again.isEmpty { return ([:], false) }
+                    isByName = true
+                    afresh = records.filter { $0.wasCopy || again.contains($0.to) }
+                }
             } else if try Self.stampNow(begun) != nil {
                 let data = Result { try Data(contentsOf: begun) }
                 files = (try? data.get()).flatMap { try? JSONDecoder().decode([FileToMoveBack].self, from: $0) }
                 // A note that cannot be read is no hindrance where nothing was moved yet.
-                if files == nil, try movesInForce(moves).count < moves.count {
-                    _ = try data.get()
-                    throw Self.cannotTell(moves, temporary: [])
+                if files == nil {
+                    guard try movesInForce(moves).count == moves.count else {
+                        _ = try data.get()
+                        throw Self.cannotTell(moves, temporary: [])
+                    }
+                    isByName = true
                 }
             }
         } catch { throw cutShort(error) }
 
         guard let files else {
-            let files = try afresh.filter { !$0.wasCopy }.compactMap { record in
-                try Self.stampNow(URL(fileURLWithPath: record.to)).map { FileToMoveBack(record: record, stamp: $0) }
+            let files = try renamed ?? afresh.filter { !$0.wasCopy }.compactMap { record in
+                try Self.stampNow(URL(fileURLWithPath: record.to)).map {
+                    FileToMoveBack(record: record, stamp: $0, isByName: isByName ? true : nil)
+                }
             }
-            let wasNoted = fm.fileExists(atPath: done.path)
+            // The copies are gone already where the files were back.
+            let back = renamed.map(Self.movesLeft) ?? afresh
             do {
                 try fm.createDirectory(at: undoFolder(token), withIntermediateDirectories: true)
                 try JSONEncoder().encode(files).write(to: begun, options: .atomic)
-                if wasNoted { try fm.removeItem(at: done) }
+                if noted != nil { try fm.removeItem(at: done) }
                 // The disk is to have the notes so before anything moves, whatever happens then.
                 Self.forceToDisk(begun)
                 Self.forceToDisk(undoFolder(token))
-                try organiser.undo(afresh, pruneRoot: layout.root)
+                try organiser.undo(back, pruneRoot: layout.root)
             } catch {
                 // All or nothing: the note goes, so that it cannot hinder the next attempt. But
                 // not where a file is elsewhere: one could not be taken forward again, or was
                 // moved though its drive said it was not.
                 let isAsItWas = files.allSatisfy {
-                    (try? Self.stampNow(URL(fileURLWithPath: $0.record.to)))?.isMoved(from: $0.stamp) ?? false
+                    (try? Self.stampNow(URL(fileURLWithPath: $0.place ?? $0.record.to)))?.isMoved(from: $0.stamp) ?? false
                 }
                 if case OrganiserError.rollbackIncomplete = error { throw cutShort(error) }
                 guard isAsItWas else { throw cutShort(error) }
-                // `moved-back` is still true of files that swapped names beside these.
-                if wasNoted, (try? Data().write(to: done)) == nil { throw error }
+                // `moved-back` still says what the files were, and is true of those that were
+                // not to be moved.
+                if let noted, (try? noted.write(to: done)) == nil { throw error }
                 try? fm.removeItem(at: begun)
                 throw error
             }
             noteMovedBack(token)
-            return
+            return (stampsBefore(files), !isByName)
         }
 
         do {
-            let places = try placesNow(of: files)
-            let left = zip(files, places).filter { $0.record.from != $1 }.map {
-                MoveRecord(from: $0.record.from, to: $1, wasCopy: false)
-            }
+            let left = Self.movesLeft(zip(files, try placesNow(of: files)).map {
+                FileToMoveBack(record: $0.record, stamp: $0.stamp, place: $1)
+            })
             try organiser.undo(records.filter(\.wasCopy) + left, pruneRoot: layout.root)
             // All are back, so this moves nothing: it clears away the folders they were in.
             let emptied = moves.filter { !fm.fileExists(atPath: $0.to) }
             try? organiser.undo(emptied, pruneRoot: layout.root)
             noteMovedBack(token)
+            return (stampsBefore(files), !files.contains { $0.isByName == true })
         } catch { throw cutShort(error) }
+    }
+
+    /// The moves that were still to be undone for these files, each from where it is.
+    private static func movesLeft(_ files: [FileToMoveBack]) -> [MoveRecord] {
+        files.compactMap { file in
+            let place = file.place ?? file.record.to
+            return place == file.record.from ? nil : MoveRecord(from: file.record.from, to: place, wasCopy: false)
+        }
+    }
+
+    /// Where each of these files is, which were all back once, by its size and date: at any of
+    /// the names the operation had to do with, as one of them can have been given any other's
+    /// by hand. Nil for a file where that does not settle it.
+    ///
+    /// As a rule all are where they belong, and one look at each shows it.
+    /// - Throws: When a name cannot be looked at now.
+    private func placesSince(_ files: [FileToMoveBack]) throws -> [String?] {
+        var bySize: [Int64: [(path: String, stamp: FileStamp)]] = [:]
+        var looked = Set<String>()
+        func look(at path: String) throws -> FileStamp? {
+            guard looked.insert(path).inserted, let stamp = try Self.stampNow(URL(fileURLWithPath: path)) else { return nil }
+            bySize[stamp.size, default: []].append((path, stamp))
+            return stamp
+        }
+        var areBack = true
+        for file in files {
+            let isBack = try look(at: file.record.from)?.isMoved(from: file.stamp) ?? false
+            areBack = areBack && isBack
+        }
+        if areBack { return files.map(\.record.from) }
+        for file in files { _ = try look(at: file.record.to) }
+        return Self.onePlaceEach(files.map { file in
+            Set((bySize[file.stamp.size] ?? []).filter { $0.stamp.isMoved(from: file.stamp) }.map(\.path))
+        })
     }
 
     /// The moves among these whose files plainly are where the operation put them, by the names
@@ -812,8 +1010,12 @@ public final class LibraryService {
     ///
     /// Files that exchanged their names among themselves are never among them: all of those
     /// names have a file either way.
+    ///
+    /// One file of a chain that was given its last name by hand looks the same as all of them
+    /// having gone forward. So a chain with a file in it that is known to be back is left out.
+    /// - Parameter knownBack: Where the operation put the files that are known to be back.
     /// - Throws: When a name cannot be looked at now.
-    private func movesInForce(_ moves: [MoveRecord]) throws -> [MoveRecord] {
+    private func movesInForce(_ moves: [MoveRecord], knownBack: Set<String> = []) throws -> [MoveRecord] {
         let given = Set(moves.map(\.to))
         let onlyBefore = moves.filter { !given.contains($0.from) }
         // Free names first: a file found in the library after that shows that its drive was there.
@@ -828,11 +1030,13 @@ public final class LibraryService {
         var inForce: [MoveRecord] = []
         for start in onlyBefore {
             var next: MoveRecord? = start
+            var chain: [MoveRecord] = []
             while let move = next {
                 guard try Self.stampNow(URL(fileURLWithPath: move.to)) != nil else { return [] }
-                inForce.append(move)
+                chain.append(move)
                 next = byName.removeValue(forKey: move.to)
             }
+            if !chain.contains(where: { knownBack.contains($0.to) }) { inForce += chain }
         }
         return inForce
     }
@@ -851,8 +1055,23 @@ public final class LibraryService {
         }
     }
 
-    /// Where each of these files is now, after an undo that was cut short: where the operation
-    /// put it, back where it was, or beside that under the temporary name it has on the way.
+    /// Notes what each of the files is now that it is back with its tags, so that it is known
+    /// by that if someone gives it another name before the catalogue is written. Where that
+    /// cannot be noted, it stays noted that they are back.
+    private func noteAllBack(_ records: [MoveRecord], token: String) {
+        do {
+            let files = try records.filter { !$0.wasCopy }.compactMap { record in
+                try Self.stampNow(URL(fileURLWithPath: record.from)).map { FileToMoveBack(record: record, stamp: $0) }
+            }
+            try JSONEncoder().encode(files).write(to: undoFolder(token).appendingPathComponent("moved-back"), options: .atomic)
+        } catch {
+            noteMovedBack(token)
+        }
+    }
+
+    /// Where each of these files is now, after an undo that was cut short: where it was when
+    /// that began, back where it belongs, or beside that under the temporary name it has on
+    /// the way.
     /// A file is known by its size and date, and each is at a place of its own: where one can
     /// only be at one place, the others are not there.
     /// - Throws: When that does not settle it for every file, or a file cannot be looked at now.
@@ -874,7 +1093,7 @@ public final class LibraryService {
 
         let possible: [Set<String>] = try files.map { file in
             var places = Set<String>()
-            for path in [file.record.from, file.record.to] {
+            for path in Set([file.record.from, file.record.to, file.place ?? file.record.to]) {
                 if let stamp = try Self.stampNow(URL(fileURLWithPath: path)), stamp.isMoved(from: file.stamp) { places.insert(path) }
             }
             let folder = URL(fileURLWithPath: file.record.from).deletingLastPathComponent()
@@ -883,19 +1102,7 @@ public final class LibraryService {
             }
             return places
         }
-        var mayBeAt: [String: [Int]] = [:]
-        for (index, places) in possible.enumerated() { for place in places { mayBeAt[place, default: []].append(index) } }
-
-        var left = possible
-        var places = [String?](repeating: nil, count: files.count)
-        var sure = left.indices.filter { left[$0].count == 1 }
-        while let index = sure.popLast() {
-            guard let place = left[index].first else { continue }
-            places[index] = place
-            for other in mayBeAt[place] ?? [] where other != index && left[other].remove(place) != nil {
-                if left[other].count == 1 { sure.append(other) }
-            }
-        }
+        let places = Self.onePlaceEach(possible)
         let settled = places.compactMap { $0 }
         guard settled.count < files.count else { return settled }
         // Those that are not settled, and those that took a place one of them may be at.
@@ -907,9 +1114,28 @@ public final class LibraryService {
         throw Self.cannotTell(unclear.map { files[$0].record }, temporary: temporaryNames.sorted())
     }
 
+    /// Which of the places it may be at each file is at, each at one of its own: where one can
+    /// only be at one place, the others are not there. Nil for a file that is not settled so.
+    static func onePlaceEach(_ possible: [Set<String>]) -> [String?] {
+        var mayBeAt: [String: [Int]] = [:]
+        for (index, places) in possible.enumerated() { for place in places { mayBeAt[place, default: []].append(index) } }
+
+        var left = possible
+        var places = [String?](repeating: nil, count: possible.count)
+        var sure = left.indices.filter { left[$0].count == 1 }
+        while let index = sure.popLast() {
+            guard let place = left[index].first else { continue }
+            places[index] = place
+            for other in mayBeAt[place] ?? [] where other != index && left[other].remove(place) != nil {
+                if left[other].count == 1 { sure.append(other) }
+            }
+        }
+        return places
+    }
+
     /// The size and date of what is at `url`, and nil where there is nothing.
     /// - Throws: When that cannot be told now.
-    private static func stampNow(_ url: URL) throws -> FileStamp? {
+    static func stampNow(_ url: URL) throws -> FileStamp? {
         if let stamp = FileStamp(fileAt: url) { return stamp }
         guard errno == ENOENT || errno == ENOTDIR else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return nil
@@ -947,7 +1173,12 @@ public final class LibraryService {
     /// Safe to repeat. Where files took each other's names that cannot be seen from what is at
     /// each name, so with `notingMoves` it is noted in the operation's undo folder.
     /// - Parameter notingMoves: For an undo, which can be asked for again after it was cut short.
-    func undoFiles(_ records: [MoveRecord], states: [FileState], token: String, notingMoves: Bool = false) throws {
+    /// - Returns: The size and date of each file put back, just before and just after, by
+    ///   the path it is at then. A file that could not be put back is not among them.
+    @discardableResult
+    func undoFiles(
+        _ records: [MoveRecord], states: [FileState], token: String, notingMoves: Bool = false
+    ) throws -> [String: FileRewrite] {
         let fm = FileManager.default
         // Where a file at a record's destination is once the record is undone.
         var movedBack: [String: String] = [:]
@@ -962,19 +1193,38 @@ public final class LibraryService {
                 deleted.insert(record.to)
             }
         }
+        // Only a file that was kept whole is compared with what it was.
+        func stamps(_ place: (String) -> String) -> [String: FileStamp] {
+            states.reduce(into: [:]) { found, state in
+                guard state.original != nil, movedBack[state.pathAfter] != nil else { return }
+                found[state.pathAfter] = FileStamp(fileAt: URL(fileURLWithPath: place(state.pathAfter)))
+            }
+        }
+        var before = stamps { $0 }
         let left = Set(records.map(\.from))
         let isNoted = notingMoves && !token.isEmpty && records.contains { left.contains($0.to) }
+        var areKnown = false
         if isNoted {
-            try moveBackNoting(records, token: token)
+            // What is at a name now can be another of the files, put back by an earlier attempt.
+            let moved = try moveBackNoting(records, token: token)
+            areKnown = moved.isKnown
+            for record in records where !record.wasCopy { before[record.to] = moved.before[record.to] }
         } else {
             try organiser.undo(records, pruneRoot: layout.root)
         }
+        let after = stamps { movedBack[$0] ?? $0 }
+        var rewritten: [String: FileRewrite] = [:]
         for state in states where !deleted.contains(state.pathAfter) {
             let path = movedBack[state.pathAfter] ?? state.pathAfter
+            var moved: (before: FileStamp, after: FileStamp)?
+            if let before = before[state.pathAfter], let after = after[state.pathAfter] { moved = (before, after) }
             guard fm.fileExists(atPath: path) else { continue }
-            try? restoreFile(state, at: path, token: token)
+            rewritten[path] = try? FileRewrite.noting(URL(fileURLWithPath: path)) {
+                try restoreFile(state, at: path, token: token, moved: moved)
+            }.rewrite
         }
-        if isNoted { noteMovedBack(token) }
+        if areKnown { noteAllBack(records, token: token) }
+        return rewritten
     }
 
     // MARK: Committing
@@ -983,6 +1233,19 @@ public final class LibraryService {
     struct PendingOperation {
         /// Names this operation's undo data folder.
         var token = UUID().uuidString
+        /// The record of the order of a book's parts that this operation makes, while it is on
+        /// the disk (`PartsOrderIntent`).
+        var partsOrder: PartsOrderIntent?
+        /// True when that order could be neither made nor taken back: the book is not among
+        /// those written, and the record stays, whatever becomes of the others.
+        var leftPartsOut: Bool {
+            partsOrder.map { order in !snapshots.contains { $0.bookId == order.bookId } } ?? false
+        }
+        /// How the times of that book's marks change with the order; nil where it has none by
+        /// time, or they cannot be moved.
+        var partsMove: PartsMove?
+        /// That order, where the book has no marks by time.
+        var partsOrdered: PartsOrdered?
         var writes: [LibraryChange.BookWrite] = []
         /// One per write, in the same order. `bookId` is filled in at commit for new books.
         var snapshots: [BookSnapshot] = []
@@ -1040,6 +1303,7 @@ public final class LibraryService {
         change.upNextAdded = operation.upNextAdded
         change.upNextRemoved = operation.upNextRemoved
         change.readwise = operation.readwise
+        change.partsMove = operation.partsMove
         change.shelfRules = operation.shelfRules
         if operation.merge != nil { change.mergedInto = operation.writes.first?.book.id }
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
@@ -1047,7 +1311,7 @@ public final class LibraryService {
         let books: [Book]
         do {
             try beforeCommit?()
-            books = try store.apply(change) { written in
+            books = try store.apply(change) { written, marksMoved in
                 var snapshot = OperationSnapshot(token: operation.token, books: operation.snapshots)
                 snapshot.merge = operation.merge
                 snapshot.restoresReading = operation.restoresReading
@@ -1056,6 +1320,8 @@ public final class LibraryService {
                 snapshot.upNextRemoved = operation.upNextRemoved
                 snapshot.sessionsBefore = operation.readwise.sessionsBefore
                 snapshot.answersBefore = operation.readwise.answersBefore
+                snapshot.marksMoved = marksMoved
+                snapshot.partsOrdered = operation.partsOrdered
                 snapshot.shelfRules = operation.shelfRules
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
@@ -1107,6 +1373,7 @@ public final class LibraryService {
     func rollBack(_ operation: PendingOperation) -> [String] {
         let fm = FileManager.default
         var stranded: [String] = []
+        var mayBePutBack = operation.leftPartsOut
         for index in operation.writes.indices.reversed() {
             let records = operation.itemRecords[index]
             let states = operation.snapshots[index].fileStates
@@ -1114,9 +1381,23 @@ public final class LibraryService {
             for repair in operation.snapshots[index].headerRepairs {
                 try? headerRepair.restore(repair, at: URL(fileURLWithPath: repair.pathAfter))
             }
+            // So do mended audio files.
+            for mend in operation.snapshots[index].audioMends {
+                switch try? undoMend(mend, token: operation.token) {
+                case .undone:
+                    break
+                case .left(.changed), .left(.unusable):
+                    stranded.append("\(mend.path) (still mended, and it cannot be put back as it was)")
+                case .left(.notThere), nil:
+                    mayBePutBack = true
+                    stranded.append("\(mend.path) (still mended: it is put back when the library is next opened, if it can be)")
+                }
+            }
             do {
                 try undoFiles(records, states: states, token: operation.token)
             } catch {
+                // Parts that took each other's names are put back when the library is next opened.
+                if operation.partsOrder != nil { mayBePutBack = true }
                 // The book's files stay where the operation put them, but get their
                 // earlier tags back all the same (a copy has an untouched original).
                 let copies = Set(records.filter(\.wasCopy).map(\.to))
@@ -1127,7 +1408,11 @@ public final class LibraryService {
                 stranded += records.filter { fm.fileExists(atPath: $0.to) }.map { "\($0.to) (from \($0.from))" }
             }
         }
-        removeUndoData(token: operation.token)
+        // What would still put a file back is not thrown away here.
+        if !mayBePutBack {
+            if operation.partsOrder != nil { removePartsOrderIntent() }
+            removeUndoData(token: operation.token)
+        }
         return stranded
     }
 
@@ -1174,6 +1459,7 @@ public final class LibraryService {
             case .invalidName: return "It needs a name"
             case .nothingToUndo: return "There is nothing to undo"
             case .undoBlocked(let reason): return "Undo could not put the files back: \(reason)"
+            case .undoUnfinished(let reason): return "Undo could not put all the files back yet: \(reason)"
             case .undoCutShort(let reason, _): return "Undo could not put all the files back: \(reason)"
             case .rollbackIncomplete(let cause, let stranded):
                 return "The change could not be saved (\(cause)), and some files could not be put back: "
@@ -1193,6 +1479,12 @@ public final class LibraryService {
             case .mergeInterrupted:
                 return "A merge of books was interrupted and has not been put right yet, so nothing else can be "
                     + "changed"
+            case .mendInterrupted:
+                return "Mending audio files was interrupted and has not been put right yet, so nothing else can be "
+                    + "changed"
+            case .partsOrderInterrupted:
+                return "Putting the parts of a book in order was interrupted and has not been put right yet, so "
+                    + "nothing else can be changed"
             }
         default:
             return error.localizedDescription
@@ -1214,6 +1506,10 @@ public final class LibraryService {
             return describe(LibraryError.layoutChangeInterrupted)
         case .mergeInterrupted:
             return describe(LibraryError.mergeInterrupted)
+        case .mendInterrupted:
+            return describe(LibraryError.mendInterrupted)
+        case .partsOrderInterrupted:
+            return describe(LibraryError.partsOrderInterrupted)
         }
     }
 }

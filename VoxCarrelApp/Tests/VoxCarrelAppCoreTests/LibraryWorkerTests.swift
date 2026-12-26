@@ -616,7 +616,7 @@ import VoxCarrelFixtures
         #expect(after.files.first?.url.path.contains("Loud Rivers") == true)
 
         let label = try #require(try await worker.undoLabel())
-        #expect(try await worker.undoLast() == label)
+        #expect(try await worker.undoLast().label == label)
         #expect(try library.store.book(id: bookId)?.title == "Quiet Rivers")
         // What was undone is no longer next; the step before it is.
         #expect(try await worker.undoLabel() != label)
@@ -666,6 +666,55 @@ import VoxCarrelFixtures
         #expect(planned != nil)
         #expect(planned == service.plannedFolder(for: metadata))
         #expect(await library.worker.plannedFolder(for: BookMetadata(title: "No Author")) == nil)
+    }
+
+    // MARK: Re-encoding
+
+    /// A library with a book in two parts, the second of another sample rate. What the worker
+    /// sends to the Trash is deleted.
+    private func mixedLibrary(seconds: (Double, Double) = (3, 2)) throws -> (library: Fixture, book: Int64, folder: URL) {
+        let root = try makeTempDir()
+        let library = Fixture(
+            worker: try LibraryWorker(libraryRoot: root, trashItem: { try FileManager.default.removeItem(at: $0) }),
+            store: try LibraryStore(libraryRoot: root))
+        let folder = root.appendingPathComponent("Ann Author/Mixed")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try MediaFixtures.makeAAC(at: folder.appendingPathComponent("1.m4a"), seconds: seconds.0)
+        try MediaFixtures.makeAAC(at: folder.appendingPathComponent("2.m4a"), seconds: seconds.1, sampleRate: 22_050)
+        let book = try insert(
+            library.store, "Mixed",
+            files: [("Ann Author/Mixed/1.m4a", .m4a, .audio), ("Ann Author/Mixed/2.m4a", .m4a, .audio)])
+        return (library, book, folder)
+    }
+
+    /// The encode blocks the thread it is on while it waits for work on Swift's concurrency
+    /// pool: with as many at once as the pool has threads, and more, none would ever end there.
+    @Test func AM28o_manyWorkersReencodeAtOnceAndAllFinish() async throws {
+        let made = try (0..<(ProcessInfo.processInfo.activeProcessorCount * 2)).map { _ in try mixedLibrary() }
+        let done = try await withThrowingTaskGroup(of: Int.self) { group in
+            for one in made {
+                group.addTask { try await one.library.worker.reencodeMixed(bookId: one.book).reencoded.count }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(done == made.map { _ in 1 })
+    }
+
+    @Test func AM28p_aSecondCallWaitsForTheReencodeToEnd() async throws {
+        let (library, book, folder) = try mixedLibrary(seconds: (400, 300))
+        let worker = library.worker
+        #expect(try await worker.reencodePlan(bookId: book).files.count == 1)
+        func isEncoding() throws -> Bool {
+            try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.hasPrefix(".bookmend-") }
+        }
+        async let report = worker.reencodeMixed(bookId: book)
+        let end = Date(timeIntervalSinceNow: 60)
+        while try !isEncoding(), Date() < end { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(try isEncoding())
+        // Were it let in meanwhile, the part would still be there to re-encode.
+        let plan = try await worker.reencodePlan(bookId: book)
+        #expect(try plan.files.isEmpty && plan.refused.isEmpty && !isEncoding())
+        #expect(try await report.reencoded.count == 1)
     }
 
     // MARK: Collections

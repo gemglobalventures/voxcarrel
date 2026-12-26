@@ -64,10 +64,13 @@ public struct FileProblem: Equatable, Sendable {
     /// File name only.
     public var file: String
     public var reason: String
+    /// True when the file was written as asked, and this is only something to know about it.
+    public var isNote: Bool
 
-    public init(file: String, reason: String) {
+    public init(file: String, reason: String, isNote: Bool = false) {
         self.file = file
         self.reason = reason
+        self.isNote = isNote
     }
 }
 
@@ -106,6 +109,9 @@ public struct BookEdit: Sendable {
     /// The book's values for the owner's own fields, each under its field's number.
     /// Saved in the catalogue only: none is ever written into a file.
     public var customValues: [String: JSONValue]
+    /// The book's audio files by their rows' ids, each once, in the order they are to have
+    /// as its parts. The files are numbered and named in it. Nil leaves the order as it is.
+    public var audioOrder: [Int64]?
 
     /// Starts from the book's current values, so a caller changes only what it means to.
     public init(book: Book, cover: CoverChange = .keep) {
@@ -203,6 +209,21 @@ public struct ReconcileReport: Equatable, Sendable {
     public var removedWorkingCopies: Int
     /// Files left under a temporary name by an interrupted move. Never deleted.
     public var strandedFiles: [URL]
+    /// Hidden working copies left by a mend or a re-encode of an audio file, that may hold
+    /// what no file beside them does. Never deleted.
+    public var mendCopies: [URL] = []
+    /// Those that are not needed: every audio file of their type that the catalogue has in
+    /// their folder is at its name. Never deleted either.
+    public var mendCopiesNotNeeded: [URL] = []
+    /// How many working copies of an interrupted mend were moved to the Trash. Those on a
+    /// volume that has none were deleted, and are among `removedWorkingCopies`.
+    public var mendCopiesTrashed = 0
+    /// Files as they were before they were re-encoded, left beside the new ones under a name
+    /// with `.before-bookmend.` in it: the Trash would not take one, the re-encode was cut
+    /// short, or the book's own file was changed meanwhile. They are no part of any book, and never deleted or taken in.
+    public var reencodeOriginals: [URL] = []
+    /// How many files whose re-encode was cut short were recorded now, as they are after it.
+    public var reencodesRecorded = 0
     /// Book folders left set aside by a change of folder layout that was interrupted.
     /// Never deleted, and no book in the catalogue points at them.
     public var strandedFolders: [StrandedFolder] = []
@@ -224,6 +245,27 @@ public struct ReconcileReport: Equatable, Sendable {
     public var mergeProblem: String?
     /// The files that stopped an interrupted merge being put right. Never deleted.
     public var mergeFilesOutOfPlace: [URL] = []
+    /// True when a mend of audio files had been cut short and this check put the files
+    /// back as they were. Said once.
+    public var recoveredMend = false
+    /// The files of such a mend that can never be put back as they were (one has changed
+    /// since, or what would undo its mend is unusable). Each was left as it is.
+    public var mendFilesLeft: [URL] = []
+    /// Set when a mend of audio files had been cut short and a file of it could not be put
+    /// back yet: why, as a sentence. The files are `mendFilesOutOfReach`. Every operation
+    /// that changes the library is refused until a later check succeeds.
+    public var mendProblem: String?
+    /// The files that stopped an interrupted mend being put right.
+    public var mendFilesOutOfReach: [URL] = []
+    /// The title of a book whose parts were being put in order when that was cut short, and
+    /// whose files are now all as they were before: the order was not changed. Said once.
+    public var partsOrderPutBack: String?
+    /// Set when the files of such a book could not be put back: why, as a sentence. The files
+    /// are `partsOrderFiles`. Every operation that changes the library is refused until a
+    /// later check succeeds.
+    public var partsOrderProblem: String?
+    /// The files that stopped it being put right, each where it is now. None was moved.
+    public var partsOrderFiles: [URL] = []
     /// Books whose recorded length was wrong because an MP3 of theirs states the wrong
     /// length, now corrected to the measured one.
     public var correctedLengths: Int
@@ -274,6 +316,10 @@ public enum LibraryError: Error, Equatable {
     /// Undo could not put files back. Nothing was changed: not the files, not the tags
     /// inside them, not the database. Safe to retry once the obstacle is gone.
     case undoBlocked(String)
+    /// Undo put some of the files a mend changed back as they were, and could not put the
+    /// rest back yet: why. The operation is kept, and the call can simply be made again
+    /// once the obstacle is gone.
+    case undoUnfinished(String)
     /// Undo moved some of the files back and not all, now or at an earlier attempt: why. The
     /// operation is kept. With `canTryAgain` the call can be made again once the obstacle is
     /// gone; without, it would come to the same, and the reason says what can be done.
@@ -311,4 +357,14 @@ public enum LibraryError: Error, Equatable {
     /// was changed. `recoverInterruptedMerge`, which the launch check calls, puts it
     /// right or says why it cannot.
     case mergeInterrupted
+    /// A mend of audio files was cut short (by a crash or a loss of power) and the library
+    /// has not been put right yet: files may be mended that the catalogue does not know
+    /// of. Nothing was changed. `recoverInterruptedMend`, which the launch check calls,
+    /// puts it right or says why it cannot.
+    case mendInterrupted
+    /// Putting the parts of a book in order was cut short (by a crash, a loss of power or a
+    /// drive that went) and has not been put right yet: files may be at each other's names.
+    /// Nothing was changed. `recoverInterruptedPartsOrder`, which the launch check calls,
+    /// puts it right or says why it cannot.
+    case partsOrderInterrupted
 }
