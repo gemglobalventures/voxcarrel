@@ -818,6 +818,23 @@ import VoxCarrelFixtures
         #expect(review.entries[0].addToExisting)
     }
 
+    /// "Replace the audio that book has" is said of one book: it does not stand for another matched later.
+    @Test func replacingIsForgottenWhenAnotherBookIsMatched() {
+        var review = review([seed("Atlas", files: [file("c.m4b")], offered: offered(.sure, id: 1))])
+        let id = review.entries[0].id
+        let metadata = review.entries[0].candidate.metadata
+        review.setReplacesAudio(true, for: id)
+        review.setReplacesEbook(true, for: id)
+        // The same book offered again: the choice stands.
+        review.setMatch(offered(.possible, id: 1), for: id, matchingMetadata: metadata)
+        #expect(review.entries[0].replacesAudio && review.entries[0].replacesEbook)
+        review.setMatch(offered(.sure, id: 2), for: id, matchingMetadata: metadata)
+        #expect(!review.entries[0].replacesAudio && !review.entries[0].replacesEbook)
+        review.setReplacesAudio(true, for: id)
+        review.setMatch(nil, for: id, matchingMetadata: metadata)
+        #expect(!review.entries[0].replacesAudio)
+    }
+
     /// IH2: an answer for details the entry no longer has is ignored, as before.
     @Test func IH2_aLateAnswerIsIgnored() {
         var review = review([seed("Atlas", files: [file("c.m4b")], offered: nil)])

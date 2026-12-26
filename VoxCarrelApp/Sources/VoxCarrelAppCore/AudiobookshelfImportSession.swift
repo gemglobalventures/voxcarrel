@@ -257,11 +257,9 @@ public final class AudiobookshelfImportSession {
                     var cover: Data?
                     if existing == nil, fetchesFiles {
                         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                        for file in book.files {
+                        for (number, file) in book.files.enumerated() {
                             try Task.checkCancellation()
-                            // The name is the server's: only its last part is used, inside this folder.
-                            let name = (file.name as NSString).lastPathComponent
-                            let destination = folder.appendingPathComponent(name.isEmpty ? file.ino : name)
+                            let destination = try Self.place(for: file, number: number, in: folder)
                             let status = try await download(AudiobookshelfReader.fileRequest(file, ofBook: book.id, on: server), destination)
                             guard status == 200 else { throw status == 403 ? AudiobookshelfError.notAllowed : AudiobookshelfError.unreadable }
                             files.append(destination)
@@ -290,6 +288,16 @@ public final class AudiobookshelfImportSession {
             self.phase = .done
             if self.model.worker === worker { await self.model.reloadAll() }
         }
+    }
+
+    /// Where a file is fetched to: a folder of its own within `folder`, as a book in disc
+    /// folders has several files of one name. The name is the server's to say, so only its
+    /// last part is used, and none that stands for a folder.
+    static func place(for file: AudiobookshelfFile, number: Int, in folder: URL) throws -> URL {
+        let own = folder.appendingPathComponent(String(format: "%05d", number), isDirectory: true)
+        try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        let name = (file.name as NSString).lastPathComponent
+        return own.appendingPathComponent(["", ".", "..", "/"].contains(name) ? "file" : name)
     }
 
     /// Stops the import after the book it is on. What has come in stays.
