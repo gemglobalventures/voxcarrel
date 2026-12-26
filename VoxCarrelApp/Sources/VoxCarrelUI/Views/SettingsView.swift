@@ -136,6 +136,8 @@ private struct GeneralSettings: View {
             Section("Importing") {
                 Toggle("Copy files when importing (leave originals in place)", isOn: $model.copyOnImport)
                     .accessibilityIdentifier("settings.copyOnImport")
+            }
+            Section("Book Details") {
                 Toggle("Open books ready to edit", isOn: $model.opensBooksReadyToEdit)
                     .help("Show the form with a book’s details at once, in place of the book’s page")
                     .accessibilityIdentifier("settings.opensReadyToEdit")
