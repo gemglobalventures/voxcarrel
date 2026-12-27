@@ -82,12 +82,13 @@ import VoxCarrelFixtures
     @Test func movingToTheMacSetsAsideACatalogueAlreadyThere() throws {
         let m = try onMac()
         try FileManager.default.copyItem(at: m.backup, to: m.root.appendingPathComponent("VoxCarrel.sqlite"))
-        let home = try CatalogueHome.moveToMac(libraryAt: m.root, libraries: m.libraries)
+        var told: URL?
+        let home = try CatalogueHome.moveToMac(libraryAt: m.root, libraries: m.libraries) { told = $0 }
         #expect(try LibraryStore.opening(m.root, libraries: m.libraries).books().map(\.title) == ["Kept"])
         #expect(CatalogueHome.all(in: m.libraries).map(\.home) == [home])
         let aside = try FileManager.default.contentsOfDirectory(at: m.libraries, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent != home.lastPathComponent }
-        #expect(aside.count == 1)
+        #expect(aside.count == 1 && aside.first?.lastPathComponent == told?.lastPathComponent)
         #expect(CatalogueBackups.bookCount(of: try #require(aside.first).appendingPathComponent("VoxCarrel.sqlite")) == 2)
     }
 
@@ -245,5 +246,16 @@ import VoxCarrelFixtures
     @Test func aRatingBeyondReasonIsHeldToTheScale() {
         #expect(CustomValue(.number(1e30), as: .rating) == .rating(10))
         #expect(CustomValue(.number(-1e30), as: .rating) == .rating(0))
+    }
+
+    /// A tag whose size is not written as it should be: TagLib writes the file all the same.
+    @Test func anMP3WhoseTagSaysNoTrueSizeIsStillWritten() throws {
+        let f = try F()
+        let file = f.inbox.appendingPathComponent("book.mp3")
+        var tag = MediaFixtures.id3v23Tag(title: "T")
+        tag[8] = 0x81
+        try (tag + MediaFixtures.makeSilentMP3(seconds: 2)).write(to: file)
+        try AudioTagIO.write(BookMetadata(title: "Dune", authors: ["A"]), cover: .keep, part: nil, to: file)
+        #expect(try AudioTagIO.read(file).metadata.title == "Dune")
     }
 }

@@ -191,7 +191,7 @@ public enum ContentPrint {
     static func hasSameSound(_ copy: URL, as original: URL) throws -> Bool {
         func sound(_ url: URL) throws -> [Stretch]? {
             switch FileFormat(url: url) {
-            case .mp3: tagMayBeFartherIn(url) ? nil : try readingMP3Sound(url).map { [$0] }
+            case .mp3: tagHasNoSureEnd(url) ? nil : try readingMP3Sound(url).map { [$0] }
             case .m4b, .m4a: try readingMP4Sound(url)
             default: nil
             }
@@ -206,12 +206,13 @@ public enum ContentPrint {
     }
 
     /// Whether an MP3's tag may be after other bytes, where TagLib finds it and writes it
-    /// again: what lies round it cannot then be told from the sound.
-    private static func tagMayBeFartherIn(_ url: URL) -> Bool {
+    /// again, or says no true size: what lies round it cannot then be told from the sound.
+    private static func tagHasNoSureEnd(_ url: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url), let head = try? handle.read(upToCount: 1024 * 1024) else { return false }
         try? handle.close()
         let mark = Data("ID3".utf8)
-        guard !head.starts(with: mark) else { return false }
+        // A tag whose size is not written as a tag's is, in sevens of bits, ends nobody knows where.
+        guard !head.starts(with: mark) else { return head.dropFirst(6).prefix(4).contains { $0 >= 0x80 } }
         let startsWithSound = head.count > 1 && head[head.startIndex] == 0xFF && head[head.startIndex + 1] & 0xE0 == 0xE0
         return !startsWithSound || head.range(of: mark) != nil
     }

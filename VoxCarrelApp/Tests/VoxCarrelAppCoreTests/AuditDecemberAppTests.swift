@@ -66,4 +66,10 @@ import VoxCarrelFixtures
         #expect(HighlightText.place(location: place, end: nil, kind: .time) == nil)
         #expect(HighlightText.place(location: 3_600, end: 3_630, kind: .time) == "at 1 h 0 min, 30 seconds long")
     }
+
+    // One that was already on this Mac is not left there without a word.
+    @Test func whereAnOlderCatalogueWentIsSaid() {
+        #expect(CatalogueText.moved(setAside: nil) == CatalogueText.moved)
+        #expect(CatalogueText.moved(setAside: URL(fileURLWithPath: "/Libraries/set-aside-1")).hasSuffix("not deleted: /Libraries/set-aside-1"))
+    }
 }
