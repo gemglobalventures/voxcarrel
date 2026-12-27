@@ -311,6 +311,7 @@ public struct BookDraft: Equatable, Sendable {
         if ratingChanged { fresh.rating = rating }
         if editionKindChanged { fresh.editionKind = editionKind }
         fresh.cover = cover
+        for edit in customEdits.values { fresh.setCustomText(edit.text, for: edit.field) }
         return fresh
     }
 
@@ -334,6 +335,12 @@ public struct BookDraft: Equatable, Sendable {
         if rating != sent.rating { fresh.rating = rating }
         if editionKind != sent.editionKind { fresh.editionKind = editionKind }
         if cover != sent.cover { fresh.cover = cover }
+        // A field typed back to what the book had is no longer among the edits here, but is
+        // among those sent.
+        for edit in customEdits.merging(sent.customEdits, uniquingKeysWith: { mine, _ in mine }).values {
+            let text = customText(for: edit.field)
+            if text != sent.customText(for: edit.field) { fresh.setCustomText(text, for: edit.field) }
+        }
         return fresh
     }
 

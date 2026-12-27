@@ -245,7 +245,7 @@ extension AppModel {
         if stranded > 0 {
             summary.stranded = LibraryCheckSummary.Section(
                 heading: stranded == 1 ? "1 file was left half-moved" : "\(stranded) files were left half-moved",
-                detail: "A move was interrupted before it finished. VoxCarrel has left "
+                detail: "A move or a change was interrupted before it finished. VoxCarrel has left "
                     + (stranded == 1 ? "this file" : "these files")
                     + " untouched; nothing was deleted. "
                     + (stranded == 1 ? "It is" : "They are")

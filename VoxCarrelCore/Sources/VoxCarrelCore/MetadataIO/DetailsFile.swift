@@ -123,7 +123,7 @@ public enum DetailsFile {
             meta("calibre:series", series)
             if let number = book.seriesNumber.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }),
                number.isFinite, number >= 0 {
-                meta("calibre:series_index", number == number.rounded() ? String(Int(number)) : String(number))
+                meta("calibre:series_index", number.plainText)
             }
         }
         // Out of ten there, out of five here.

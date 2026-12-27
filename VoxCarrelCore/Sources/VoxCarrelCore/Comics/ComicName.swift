@@ -51,10 +51,12 @@ public struct ComicName: Equatable, Sendable {
     }
 
     /// A number without leading zeros: "003" is "3", "010.5" is "10.5", "0" stays "0".
+    /// Text with nothing before or after its point ("." and the like) is left as it is.
     static func plain(_ number: String) -> String {
-        let parts = number.split(separator: ".", maxSplits: 1).map(String.init)
+        guard number.contains(where: { $0 != "." }) else { return number }
+        let parts = number.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         let whole = String(parts[0].drop { $0 == "0" })
-        return (whole.isEmpty ? "0" : whole) + (parts.count > 1 ? "." + parts[1] : "")
+        return (whole.isEmpty ? "0" : whole) + (parts.count > 1 && !parts[1].isEmpty ? "." + parts[1] : "")
     }
 
     /// What a collected volume's number is kept as, to tell it from an issue's: "v2".

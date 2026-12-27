@@ -69,6 +69,9 @@ extension LibraryService {
                 arguments: [patronId, bookId, source.rawValue]) {
                 had[mark.sourceId] = mark
             }
+            // What a merge brought is not in the phone's set, and stays.
+            let brought = try BroughtMarks.ids(in: .marks, db)
+            var again: [Int64] = []
             var seen = Set<String>()
             for incoming in given where !incoming.isDeleted && seen.insert(incoming.sourceId).inserted {
                 var mark = PatronMark(
@@ -77,6 +80,7 @@ extension LibraryService {
                     locationKind: incoming.locationKind, madeAt: incoming.madeAt, tags: incoming.tags)
                 if let before = had.removeValue(forKey: incoming.sourceId) {
                     mark.id = before.id
+                    if let id = before.id, brought.contains(id) { again.append(id) }
                     if mark == before {
                         report.unchanged += 1
                     } else {
@@ -92,10 +96,11 @@ extension LibraryService {
                 }
             }
             for gone in had.values {
-                guard let id = gone.id else { continue }
+                guard let id = gone.id, !brought.contains(id) else { continue }
                 try db.execute(sql: "DELETE FROM patronMark WHERE id = ?", arguments: [id])
                 report.removed += 1
             }
+            try BroughtMarks.remove(again, from: .marks, db)
         }
         return report
     }

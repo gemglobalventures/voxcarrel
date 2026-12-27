@@ -494,6 +494,11 @@ extension LibraryService {
             return report
         }
         let keptRoot = layout.root.standardizedFileURL.path
+        var missingKinds = Set<String>()
+        for row in report.booksWithMissingFiles.flatMap({ rowsByBook[$0] ?? [] }) {
+            let url = store.url(for: row)
+            if !fm.fileExists(atPath: url.path) { missingKinds.insert(Self.kindInFolder(comparable(url))) }
+        }
         for case let url as URL in walker {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let name = url.lastPathComponent
@@ -521,8 +526,14 @@ extension LibraryService {
             if hidden {
                 if Self.isStrandedMove(name) {
                     report.strandedFiles.append(url)
-                } else if Self.isWorkingCopy(name), (try? fm.removeItem(at: url)) != nil {
-                    report.removedWorkingCopies += 1
+                } else if Self.isWorkingCopy(name) {
+                    // Beside a book's file of its kind that is missing, it may be all that is
+                    // left of it: a write that broke off as the two changed places.
+                    if missingKinds.contains(Self.kindInFolder(comparable(url))) {
+                        report.strandedFiles.append(url)
+                    } else if (try? fm.removeItem(at: url)) != nil {
+                        report.removedWorkingCopies += 1
+                    }
                 }
             } else if FileFormat(url: url) != nil, !tracked.contains(comparable(url)) {
                 report.untrackedFiles.append(url)
@@ -754,6 +765,11 @@ extension LibraryService {
     /// `.voxcarrel-<UUID>.<ext>`: the working copy of a tag write (`SafeFileUpdate`).
     static func isWorkingCopy(_ name: String) -> Bool {
         name.range(of: "^\\.voxcarrel-\(uuidPattern)\\.[A-Za-z0-9]+$", options: .regularExpression) != nil
+    }
+
+    /// A file's folder and its ending, from its path as it is compared.
+    static func kindInFolder(_ path: String) -> String {
+        (path as NSString).deletingLastPathComponent + "/*." + (path as NSString).pathExtension.lowercased()
     }
 
     /// `.voxcarrel-moving-<UUID>`: a real file parked mid-move by the organiser.

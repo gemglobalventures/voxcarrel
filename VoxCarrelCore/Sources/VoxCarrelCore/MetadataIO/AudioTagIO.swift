@@ -206,6 +206,7 @@ enum AudioTagIO {
             } catch let error as NSError where error.domain == CTBErrorDomain {
                 throw error.code == 2 ? MetadataIOError.locked(name) : MetadataIOError.unreadable(name)
             }
+            TagWriteSeam.afterChange?(copy)
         } verify: { copy in
             let after: FileContents
             do {
@@ -216,6 +217,11 @@ enum AudioTagIO {
             guard let was = before.metadata.durationSeconds, let now = after.metadata.durationSeconds,
                   was > 0, now > 0, abs(now - was) < 0.05, after.chapters == before.chapters
             else { throw MetadataIOError.verificationFailed("duration or chapters changed") }
+            // TagLib does not say when a write or a read fails part-way, on a full disk or a
+            // drive that drops; and the length and the chapters are stated apart from the sound.
+            guard ContentPrint.hasSameSound(copy, as: url) else {
+                throw MetadataIOError.verificationFailed("its sound was not the same as the original's")
+            }
         }
         return WriteReport()
     }
@@ -243,6 +249,7 @@ enum AudioTagIO {
             } catch let error as NSError where error.domain == CTBErrorDomain {
                 throw error.code == 2 ? MetadataIOError.locked(name) : MetadataIOError.unreadable(name)
             }
+            TagWriteSeam.afterChange?(copy)
         } verify: { copy in
             guard let after = try? read(copy), let trackAfter = try? readTrackTags(copy) else {
                 throw MetadataIOError.verificationFailed("the changed copy no longer reads as audio")
@@ -250,6 +257,11 @@ enum AudioTagIO {
             guard let was = before.metadata.durationSeconds, let now = after.metadata.durationSeconds,
                   was > 0, now > 0, abs(now - was) < 0.05, after.chapters == before.chapters
             else { throw MetadataIOError.verificationFailed("duration or chapters changed") }
+            // TagLib does not say when a write or a read fails part-way, on a full disk or a
+            // drive that drops; and the length and the chapters are stated apart from the sound.
+            guard ContentPrint.hasSameSound(copy, as: url) else {
+                throw MetadataIOError.verificationFailed("its sound was not the same as the original's")
+            }
             var detailsBefore = before.metadata, detailsAfter = after.metadata
             detailsBefore.durationSeconds = nil
             detailsAfter.durationSeconds = nil
@@ -361,4 +373,9 @@ enum AudioTagIO {
         let number = firstSeries[hash.upperBound...].trimmingCharacters(in: .whitespaces)
         return (name.isEmpty ? nil : name, number.isEmpty ? nil : number)
     }
+}
+
+/// A test's way in to a write into an audio file: called with the changed copy, before it is checked.
+enum TagWriteSeam {
+    @TaskLocal static var afterChange: (@Sendable (URL) -> Void)?
 }

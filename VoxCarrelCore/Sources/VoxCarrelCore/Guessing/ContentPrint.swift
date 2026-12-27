@@ -96,6 +96,59 @@ public enum ContentPrint {
         return data
     }
 
+    // MARK: The same sound
+
+    /// Whether a changed copy of an audio file still has the sound of the file. Where the
+    /// sound was moved along to make room for longer tags, every byte of it was written
+    /// again, and every byte is compared; where it stayed in its place, its ends are.
+    /// True for a file whose sound cannot be found, which says nothing of the copy.
+    static func hasSameSound(_ copy: URL, as original: URL) -> Bool {
+        func sound(_ url: URL) -> [Stretch]? {
+            switch FileFormat(url: url) {
+            case .mp3: tagHasNoSureEnd(url) ? nil : mp3Sound(url).map { [$0] }
+            case .m4b, .m4a: mp4Sound(url)
+            default: nil
+            }
+        }
+        guard let was = sound(original) else { return true }
+        guard let now = sound(copy), now.map(\.length) == was.map(\.length) else { return false }
+        if now == was {
+            guard let digest = digest(of: original, was) else { return false }
+            return digest == Self.digest(of: copy, now)
+        }
+        guard let first = try? FileHandle(forReadingFrom: original), let second = try? FileHandle(forReadingFrom: copy) else { return false }
+        defer {
+            try? first.close()
+            try? second.close()
+        }
+        for (one, other) in zip(was, now) {
+            var done: UInt64 = 0
+            while done < one.length {
+                let count = Int(min(one.length - done, 1024 * 1024))
+                let same = autoreleasepool { () -> Bool in
+                    guard let a = read(first, at: one.start + done, count: count),
+                          let b = read(second, at: other.start + done, count: count) else { return false }
+                    return a == b
+                }
+                guard same else { return false }
+                done += UInt64(count)
+            }
+        }
+        return true
+    }
+
+    /// Whether an MP3's tag may be after other bytes, where TagLib finds it and writes it
+    /// again, or says no true size: what lies round it cannot then be told from the sound.
+    private static func tagHasNoSureEnd(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url), let head = try? handle.read(upToCount: 1024 * 1024) else { return false }
+        try? handle.close()
+        let mark = Data("ID3".utf8)
+        // A tag whose size is not written as a tag's is, in sevens of bits, ends nobody knows where.
+        guard !head.starts(with: mark) else { return head.dropFirst(6).prefix(4).contains { $0 >= 0x80 } }
+        let startsWithSound = head.count > 1 && head[head.startIndex] == 0xFF && head[head.startIndex + 1] & 0xE0 == 0xE0
+        return !startsWithSound || head.range(of: mark) != nil
+    }
+
     // MARK: MP3
 
     /// The sound of an MP3: what lies between the tags at its start (ID3v2, however
@@ -177,7 +230,7 @@ public enum ContentPrint {
             } else if length == 0 {
                 length = size - offset
             }
-            guard length >= headLength, offset + length <= size else { return nil }
+            guard length >= headLength, length <= size - offset else { return nil }
             if kind == "ftyp" { sawFileType = true }
             if kind == "mdat", length > headLength {
                 found.append(Stretch(start: offset + headLength, length: length - headLength))
@@ -216,12 +269,23 @@ public enum ContentPrint {
         }
         guard !parts.isEmpty else { return nil }
         parts.sort { $0.path < $1.path }
-        let total = parts.reduce(UInt64(0)) { $0 + $1.size }
+        guard let total = total(of: parts.map(\.size)) else { return nil }
         return Key(prefix: "epub:\(parts.count):\(total)") {
             var hasher = SHA256()
             for part in parts { hasher.update(data: Data("\(part.path)\u{0}\(part.sum)\u{0}\(part.size)\n".utf8)) }
             return hasher.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
         }
+    }
+
+    /// Nil when they add up to more than can be counted, as only made-up sizes do.
+    static func total(of sizes: [UInt64]) -> UInt64? {
+        var total: UInt64 = 0
+        for size in sizes {
+            let (sum, tooLarge) = total.addingReportingOverflow(size)
+            if tooLarge { return nil }
+            total = sum
+        }
+        return total
     }
 
     // MARK: PDF
