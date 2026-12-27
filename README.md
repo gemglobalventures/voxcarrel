@@ -21,15 +21,17 @@ VoxCarrel organizes your files into a tidy folder layout, writes metadata and co
 
 **[Watch the 30-second demo](https://voxcarrel.com/)**: a folder of 130 loose files, dropped in, reviewed, and sorted with covers.
 
-![The library as a cover grid, with series shown as stacks of covers and one book open in the inspector](Screenshots/library-grid.png)
+![The library as a cover grid, with series shown as stacks of covers, and the page of the book that is selected: its cover, rating, description and reading dates](Screenshots/library-grid.webp)
+
+**A page for every book:** its cover, rating, description, files and highlights, with Listen and Read at the top.
 
 | | |
 |---|---|
-| ![The library as a list, with a series opened to show its books in order](Screenshots/library-list.png) | ![Missing Books, listing the books each series lacks](Screenshots/missing-books.png) |
-| **List view:** series expand in reading order. | **Missing Books:** spot gaps in every series. |
-| ![Up Next, with books in progress and the next book of a series](Screenshots/up-next.png) | ![A book's details in the inspector, with genres, tags, rating and publisher](Screenshots/book-details.png) |
-| **Up Next:** what you're reading and what follows. | **Inspector:** edits write straight into your files. |
-| ![The import sheet, reviewing books before anything moves](Screenshots/import-review.png) | ![The import sheet offering to add audio to a book already in the library](Screenshots/import-joins.png) |
+| ![The library as a list, with a series opened to show its books in order](Screenshots/library-list.webp) | ![A book's details open for editing, with title, author, series, genres, tags and rating](Screenshots/edit-form.webp) |
+| **List view:** series expand in reading order. | **Edit:** changes write straight into your files. |
+| ![Up Next, with books in progress, the next book of a series, and one that is missing](Screenshots/up-next.webp) | ![Missing Books, listing the books each series lacks](Screenshots/missing-books.webp) |
+| **Up Next:** what you're reading and what follows. | **Missing Books:** spot gaps in every series. |
+| ![The import sheet, reviewing books before anything moves](Screenshots/import-review.webp) | ![The import sheet offering to add audio to a book already in the library](Screenshots/import-joins.webp) |
 | **Review sheet:** nothing moves until you approve. | **Smart matching:** audio joins an existing ebook. |
 
 *Screenshots show public domain editions from [Standard Ebooks](https://standardebooks.org) and recordings from [LibriVox](https://librivox.org).*
