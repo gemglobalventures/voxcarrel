@@ -62,11 +62,15 @@ extension LibraryService {
                 db, sql: "SELECT * FROM highlight WHERE bookId = ? AND source = ?", arguments: [bookId, source.rawValue]) {
                 had[highlight.sourceId] = highlight
             }
+            // What a merge brought is not in the phone's set, and stays.
+            let brought = try BroughtMarks.ids(in: .highlights, db)
+            var again: [Int64] = []
             var seen = Set<String>()
             for incoming in given where !incoming.isDeleted && seen.insert(incoming.sourceId).inserted {
                 var highlight = Self.highlight(incoming, source: source, bookId: bookId)
                 if let before = had.removeValue(forKey: incoming.sourceId) {
                     highlight.id = before.id
+                    if let id = before.id, brought.contains(id) { again.append(id) }
                     if HighlightMatch.key(highlight.text).isEmpty { highlight.text = before.text }
                     if highlight.note == nil { highlight.note = before.note }
                     if highlight == before {
@@ -84,10 +88,11 @@ extension LibraryService {
                 }
             }
             for gone in had.values {
-                guard let id = gone.id else { continue }
+                guard let id = gone.id, !brought.contains(id) else { continue }
                 try db.execute(sql: "DELETE FROM highlight WHERE id = ?", arguments: [id])
                 report.removed += 1
             }
+            try BroughtMarks.remove(again, from: .highlights, db)
         }
         return report
     }

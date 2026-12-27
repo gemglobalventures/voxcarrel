@@ -10,20 +10,10 @@ extension LibraryStore {
         try dbQueue.read { db in
             removed.highlightIds = try Int64.fetchAll(db, sql: "SELECT id FROM highlight WHERE bookId = ? ORDER BY id", arguments: [id])
             removed.markIds = try Int64.fetchAll(db, sql: "SELECT id FROM patronMark WHERE bookId = ? ORDER BY id", arguments: [id])
-            removed.phoneHighlights = try Self.phoneMarks(in: "highlight", ofBook: id, db)
-            removed.phoneMarks = try Self.phoneMarks(in: "patronMark", ofBook: id, db)
+            removed.broughtHighlightIds = try BroughtMarks.new(in: .highlights, ofBook: id, db)
+            removed.broughtMarkIds = try BroughtMarks.new(in: .marks, ofBook: id, db)
             removed.hardcoverTie = try Self.hardcoverTie(ofBook: id, in: db)
             removed.upNextPosition = try Int.fetchOne(db, sql: "SELECT position FROM upNext WHERE bookId = ?", arguments: [id])
-        }
-    }
-
-    /// The marks of a book that a phone keeps, and sends as one set for the book.
-    private static func phoneMarks(in table: String, ofBook id: Int64, _ db: Database) throws -> [MergeSnapshot.RemovedBook.PhoneMark] {
-        try Row.fetchAll(
-            db, sql: "SELECT id, source, sourceId FROM \(table) WHERE bookId = ? AND source IN (?, ?) ORDER BY id",
-            arguments: [id, HighlightSource.player.rawValue, HighlightSource.gleeman.rawValue]
-        ).compactMap { row in
-            HighlightSource(rawValue: row["source"]).map { .init(id: row["id"], source: $0, sourceId: row["sourceId"]) }
         }
     }
 
@@ -47,20 +37,9 @@ extension LibraryStore {
     }
 
     /// Gives the kept book what hangs on the entries that are about to be deleted.
-    ///
-    /// A phone's marks become the library's own: a phone sends all it has of a book as
-    /// one set, which takes the place of the last, and what it had of the entry that goes
-    /// is not in the set it has of the kept book.
     static func takeOver(from removedIds: [Int64], _ merge: MergeSnapshot, to keptId: Int64, in db: Database) throws {
-        for removed in merge.removed {
-            for (table, marks) in [("highlight", removed.phoneHighlights), ("patronMark", removed.phoneMarks)] {
-                for mark in marks {
-                    try db.execute(
-                        sql: "UPDATE \(table) SET source = ?, sourceId = ? WHERE id = ?",
-                        arguments: [HighlightSource.own.rawValue, "\(mark.source.rawValue):\(mark.id):\(mark.sourceId)", mark.id])
-                }
-            }
-        }
+        try BroughtMarks.add(merge.removed.flatMap(\.broughtHighlightIds), to: .highlights, db)
+        try BroughtMarks.add(merge.removed.flatMap(\.broughtMarkIds), to: .marks, db)
         for id in removedIds {
             try db.execute(sql: "UPDATE highlight SET bookId = ? WHERE bookId = ?", arguments: [keptId, id])
             try db.execute(sql: "UPDATE patronMark SET bookId = ? WHERE bookId = ?", arguments: [keptId, id])
@@ -85,16 +64,10 @@ extension LibraryStore {
             for row in removed.markIds {
                 try db.execute(sql: "UPDATE patronMark SET bookId = ? WHERE id = ? AND bookId = ?", arguments: [id, row, keptId])
             }
-            // The phone's again; but one it has sent since for another book stays there.
-            for (table, marks) in [("highlight", removed.phoneHighlights), ("patronMark", removed.phoneMarks)] {
-                for mark in marks {
-                    try db.execute(
-                        sql: "UPDATE OR IGNORE \(table) SET source = ?, sourceId = ? WHERE id = ? AND bookId = ?",
-                        arguments: [mark.source.rawValue, mark.sourceId, mark.id, id])
-                }
-            }
             if let tie = removed.hardcoverTie, merge.tieTakenFrom != id { try saveHardcoverTie(tie, in: db) }
         }
+        try BroughtMarks.remove(merge.removed.flatMap(\.broughtHighlightIds), from: .highlights, db)
+        try BroughtMarks.remove(merge.removed.flatMap(\.broughtMarkIds), from: .marks, db)
         if let from = merge.tieTakenFrom {
             // As it stands now: the two may have been put in step since.
             try db.execute(sql: "UPDATE hardcoverLink SET bookId = ? WHERE bookId = ?", arguments: [from, keptId])

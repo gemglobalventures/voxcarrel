@@ -140,4 +140,37 @@ import VoxCarrelFixtures
         #expect(Set(try service.highlights(forBook: m.gone).filter { $0.source == source }.map(\.sourceId)) == ["p1", "p2"])
         #expect(Set(try service.highlights(forBook: m.keep).filter { $0.source == source }.map(\.sourceId)) == ["k2", "k3"])
     }
+
+    /// Where a mark came from says what may be done with it (one a sleep timer made is sent nowhere), and
+    /// its id there is how it is known again: a merge changes neither.
+    @Test(arguments: [HighlightSource.player, .gleeman]) func aMergeLeavesWhereAMarkCameFrom(source: HighlightSource) throws {
+        let m = try made()
+        let service = m.f.service
+        try service.keepHighlights([mark("p1")], from: source, ofBook: m.gone)
+        try merge(m)
+        func brought() throws -> [Highlight] { try service.highlights(forBook: m.keep).filter { $0.source == source } }
+        #expect(try brought().map(\.sourceId) == ["p1"])
+        // Once the phone has it among the kept book's, it is the phone's to change and to take away.
+        try service.keepHighlights([mark("p1", note: "Changed"), mark("k2")], from: source, ofBook: m.keep)
+        #expect(Set(try brought().map(\.note)) == ["Changed", nil])
+        try service.keepHighlights([mark("k2")], from: source, ofBook: m.keep)
+        #expect(try brought().map(\.sourceId) == ["k2"])
+    }
+
+    /// Merged twice, and only the second undone: what the first brought is kept from the phone still.
+    @Test func undoingOneMergeLeavesWhatAnEarlierOneBrought() throws {
+        let m = try made()
+        let service = m.f.service
+        let last = try m.f.importNew([try m.f.makePDF("other.pdf")], F.meta("Dune Again", "Frank Herbert"))
+        try service.keepHighlights([mark("p1")], from: .player, ofBook: m.gone)
+        try merge(m)
+        try service.mergeBooks([last, m.keep], keep: last, roles: [:])
+        _ = try service.undoLast()
+        try service.keepHighlights([mark("k2")], from: .player, ofBook: m.keep)
+        #expect(Set(try service.highlights(forBook: m.keep).filter { $0.source == .player }.map(\.sourceId)) == ["p1", "k2"])
+        // And after both are undone, the phone may take its own away again.
+        _ = try service.undoLast()
+        try service.keepHighlights([], from: .player, ofBook: m.gone)
+        #expect(try service.highlights(forBook: m.gone).filter { $0.source == .player }.isEmpty)
+    }
 }

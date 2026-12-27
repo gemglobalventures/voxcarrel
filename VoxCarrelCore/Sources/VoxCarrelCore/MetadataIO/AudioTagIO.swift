@@ -220,7 +220,7 @@ enum AudioTagIO {
             // TagLib does not say when a write or a read fails part-way, on a full disk or a
             // drive that drops; and the length and the chapters are stated apart from the sound.
             guard ContentPrint.hasSameSound(copy, as: url) else {
-                throw MetadataIOError.verificationFailed("the sound changed")
+                throw MetadataIOError.verificationFailed("its sound was not the same as the original's")
             }
         }
         return WriteReport()
@@ -260,7 +260,7 @@ enum AudioTagIO {
             // TagLib does not say when a write or a read fails part-way, on a full disk or a
             // drive that drops; and the length and the chapters are stated apart from the sound.
             guard ContentPrint.hasSameSound(copy, as: url) else {
-                throw MetadataIOError.verificationFailed("the sound changed")
+                throw MetadataIOError.verificationFailed("its sound was not the same as the original's")
             }
             var detailsBefore = before.metadata, detailsAfter = after.metadata
             detailsBefore.durationSeconds = nil

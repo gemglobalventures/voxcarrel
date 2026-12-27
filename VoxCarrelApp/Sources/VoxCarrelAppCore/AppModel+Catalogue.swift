@@ -53,6 +53,11 @@ public enum CatalogueText {
         + "first. No book is moved or changed."
     public static let moveButton = "Move"
     public static let moved = "The catalogue is now kept on this Mac."
+    /// The same, naming what was already on this Mac for this library.
+    static func moved(setAside: URL?) -> String {
+        guard let setAside else { return moved }
+        return moved + " An older one of this library was already on this Mac. It was set aside, not deleted: \(setAside.path)"
+    }
     public static let movedBack = "The catalogue is back inside the library folder."
 
     static func failure(_ error: Error) -> String {
@@ -93,20 +98,23 @@ extension AppModel {
         }
         self.worker = nil
         var failure: Error?
+        var setAside: URL?
         do {
-            try await Task.detached {
+            setAside = try await Task.detached {
+                var setAside: URL?
                 if toMac {
-                    try CatalogueHome.moveToMac(libraryAt: root, libraries: CatalogueHome.standardFolder)
+                    try CatalogueHome.moveToMac(libraryAt: root, libraries: CatalogueHome.standardFolder) { setAside = $0 }
                 } else {
                     try CatalogueHome.moveBack(libraryAt: root, libraries: CatalogueHome.standardFolder)
                 }
+                return setAside
             }.value
         } catch {
             failure = error
         }
         busyLabel = nil
         await openLibrary()
-        alert = failure.map(CatalogueText.failure) ?? (toMac ? CatalogueText.moved : CatalogueText.movedBack)
+        alert = failure.map(CatalogueText.failure) ?? (toMac ? CatalogueText.moved(setAside: setAside) : CatalogueText.movedBack)
     }
 
     /// Writes into the files what was changed while their drive was away, when

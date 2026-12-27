@@ -174,9 +174,12 @@ public enum CatalogueHome {
     /// is renamed, never deleted. If anything fails before then, the library is as it was.
     /// A catalogue of the same library that is already on this Mac is set aside as well.
     ///
+    /// - Parameter whenSetAside: Told where a catalogue that was already on this Mac now is, once the move is done.
     /// - Returns: The folder the catalogue is now in.
     @discardableResult
-    public static func moveToMac(libraryAt root: URL, libraries: URL, now: Date = Date()) throws -> URL {
+    public static func moveToMac(
+        libraryAt root: URL, libraries: URL, now: Date = Date(), whenSetAside: (URL) -> Void = { _ in }
+    ) throws -> URL {
         let root = LibraryLayout.canonicalFolder(root)
         let files = FileManager.default
         var isDirectory: ObjCBool = false
@@ -229,6 +232,7 @@ public enum CatalogueHome {
             throw error
         }
         isMoved = true
+        if let setAside { whenSetAside(setAside.folder) }
         for extra in ["-wal", "-shm", "-journal"] { try? files.removeItem(atPath: inside.path + extra) }
         // As it is found from now on, so that every spelling of the folder is the same one.
         return find(forRoot: root, in: libraries) ?? home
