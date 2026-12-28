@@ -81,15 +81,16 @@ extension LibraryService {
                     }
                 } else {
                     // Its id there is the source's own: one kept under it on another book is moved here.
-                    try db.execute(
-                        sql: "DELETE FROM highlight WHERE source = ? AND sourceId = ?", arguments: [source.rawValue, incoming.sourceId])
+                    if let elsewhere = try Int64.fetchOne(
+                        db, sql: "SELECT id FROM highlight WHERE source = ? AND sourceId = ?",
+                        arguments: [source.rawValue, incoming.sourceId]) { try LibraryStore.removeHighlight(id: elsewhere, db) }
                     try highlight.insert(db)
                     report.added += 1
                 }
             }
             for gone in had.values {
                 guard let id = gone.id, !brought.contains(id) else { continue }
-                try db.execute(sql: "DELETE FROM highlight WHERE id = ?", arguments: [id])
+                try LibraryStore.removeHighlight(id: id, db)
                 report.removed += 1
             }
             try BroughtMarks.remove(again, from: .highlights, db)
@@ -158,6 +159,7 @@ extension LibraryService {
                 if let id = slots[key]![index].highlight.id { slots[key]![index].origins = storedOrigins[id] ?? [] }
             }
         }
+        let ofUnknown = try store.originsOfUnknownHighlights()
         var pendingBooks: [Int64: Book] = [:]
         var copiesToGive: [Int64: ExternalCopy] = [:]
         // Nothing is stored until every book has been looked at: one reading does for all.
@@ -224,6 +226,11 @@ extension LibraryService {
                     continue
                 }
 
+                // It is here, on a highlight only a newer version can read.
+                if known == nil, ofUnknown.contains(origin) {
+                    report.unchanged += 1
+                    continue
+                }
                 let given = Self.highlight(arriving, source: incoming.source, bookId: bookKey)
                 if let known, known.book == bookKey {
                     var slot = bookSlots[known.index]
@@ -281,12 +288,15 @@ extension LibraryService {
                     var highlight = slot.highlight
                     highlight.bookId = bookId
                     if slot.isRemoved {
-                        if let id = highlight.id { try db.execute(sql: "DELETE FROM highlight WHERE id = ?", arguments: [id]) }
+                        if let id = highlight.id { try LibraryStore.removeHighlight(id: id, db) }
                         continue
                     }
                     guard slot.isNew || slot.isChanged || slot.originsChanged else { continue }
                     // Its other sources are written again whole: one may have become the one it is kept under.
-                    if let id = highlight.id { try db.execute(sql: "DELETE FROM highlightOrigin WHERE highlightId = ?", arguments: [id]) }
+                    if let id = highlight.id {
+                        try db.execute(
+                            sql: "DELETE FROM highlightOrigin WHERE highlightId = ? AND \(HighlightSource.isKnown)", arguments: [id])
+                    }
                     if slot.isNew { try highlight.insert(db) } else { try highlight.update(db) }
                     guard let id = highlight.id else { continue }
                     for origin in slot.origins {

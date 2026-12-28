@@ -109,7 +109,7 @@ extension LibraryService {
     public func marks(ofBook bookId: Int64, for patronId: Int64) throws -> [PatronMark] {
         try store.dbQueue.read { db in
             try PatronMark.fetchAll(db, sql: """
-                SELECT * FROM patronMark WHERE bookId = ? AND patronId = ?
+                SELECT * FROM patronMark WHERE bookId = ? AND patronId = ? AND \(HighlightSource.isKnown)
                 ORDER BY location IS NULL, location, madeAt IS NULL, madeAt, id
                 """, arguments: [bookId, patronId])
         }
@@ -119,7 +119,7 @@ extension LibraryService {
     public func marksOfOthers(ofBook bookId: Int64) throws -> [PatronMark] {
         try store.dbQueue.read { db in
             try PatronMark.fetchAll(db, sql: """
-                SELECT * FROM patronMark WHERE bookId = ?
+                SELECT * FROM patronMark WHERE bookId = ? AND \(HighlightSource.isKnown)
                 ORDER BY patronId, location IS NULL, location, madeAt IS NULL, madeAt, id
                 """, arguments: [bookId])
         }

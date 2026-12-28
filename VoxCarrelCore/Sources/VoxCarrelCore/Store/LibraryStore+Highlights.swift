@@ -1,13 +1,49 @@
 import Foundation
 import GRDB
 
+// A newer version may have brought highlights from a source this one does not know. They cannot
+// be read as a `HighlightSource`, and one such row must not keep all the others from being
+// read: what reads passes over them, and what writes leaves them as they are.
+extension HighlightSource {
+    /// SQL that holds for a row whose `source` this version knows.
+    static let isKnown = "source IN (\(allCases.map { "'\($0.rawValue)'" }.joined(separator: ", ")))"
+}
+
 extension LibraryStore {
+    /// Takes out a highlight that no source this version knows has any more. One that a source
+    /// it does not know has as well is kept under that one, as it would be under any other.
+    static func removeHighlight(id: Int64, _ db: Database) throws {
+        guard let next = try Row.fetchOne(
+            db, sql: "SELECT source, sourceId FROM highlightOrigin WHERE highlightId = ? AND NOT \(HighlightSource.isKnown) ORDER BY rowid",
+            arguments: [id])
+        else {
+            try db.execute(sql: "DELETE FROM highlight WHERE id = ?", arguments: [id])
+            return
+        }
+        let (source, sourceId) = (next["source"] as String, next["sourceId"] as String)
+        try db.execute(sql: "DELETE FROM highlightOrigin WHERE source = ? AND sourceId = ?", arguments: [source, sourceId])
+        try db.execute(sql: "UPDATE highlight SET source = ?, sourceId = ? WHERE id = ?", arguments: [source, sourceId, id])
+    }
+
+    /// The sources that highlights kept under one this version does not know also came from.
+    func originsOfUnknownHighlights() throws -> Set<HighlightOrigin> {
+        try dbQueue.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT source, sourceId FROM highlightOrigin
+                WHERE highlightId IN (SELECT id FROM highlight WHERE NOT \(HighlightSource.isKnown))
+                """)
+            return Set(rows.compactMap { row in
+                HighlightSource(rawValue: row["source"]).map { HighlightOrigin(source: $0, sourceId: row["sourceId"]) }
+            })
+        }
+    }
+
     /// A book's highlights in the order of the book: by place, those with none after,
     /// then by when they were made.
     public func highlights(forBook bookId: Int64) throws -> [Highlight] {
         try dbQueue.read { db in
             try Highlight.fetchAll(db, sql: """
-                SELECT * FROM highlight WHERE bookId = ?
+                SELECT * FROM highlight WHERE bookId = ? AND \(HighlightSource.isKnown)
                 ORDER BY location IS NULL, location, madeAt IS NULL, madeAt, id
                 """, arguments: [bookId])
         }
@@ -18,7 +54,7 @@ extension LibraryStore {
         let scope = BookScope.ofBookIds
         return try dbQueue.read { db in
             var counts: [Int64: Int] = [:]
-            for row in try Row.fetchAll(db, sql: "SELECT bookId, COUNT(*) AS n FROM highlight WHERE 1\(scope) GROUP BY bookId") {
+            for row in try Row.fetchAll(db, sql: "SELECT bookId, COUNT(*) AS n FROM highlight WHERE \(HighlightSource.isKnown)\(scope) GROUP BY bookId") {
                 counts[row["bookId"]] = row["n"]
             }
             return counts
@@ -38,7 +74,8 @@ extension LibraryStore {
                     .replacingOccurrences(of: "_", with: "\\_") + "%"
             }
             let arguments = StatementArguments(words.flatMap { [pattern($0), pattern($0)] })
-            let sql = "SELECT DISTINCT bookId FROM highlight WHERE " + words.map { _ in each }.joined(separator: " AND ") + scope
+            let sql = "SELECT DISTINCT bookId FROM highlight WHERE \(HighlightSource.isKnown) AND "
+                + words.map { _ in each }.joined(separator: " AND ") + scope
             return Set(try Int64.fetchAll(db, sql: sql, arguments: arguments))
         }
     }
@@ -48,9 +85,9 @@ extension LibraryStore {
     func apply(highlights: [Highlight], removing: [(source: HighlightSource, sourceId: String)]) throws {
         try dbQueue.write { db in
             for mark in removing {
-                try db.execute(
-                    sql: "DELETE FROM highlight WHERE source = ? AND sourceId = ?",
-                    arguments: [mark.source.rawValue, mark.sourceId])
+                if let id = try Int64.fetchOne(
+                    db, sql: "SELECT id FROM highlight WHERE source = ? AND sourceId = ?",
+                    arguments: [mark.source.rawValue, mark.sourceId]) { try Self.removeHighlight(id: id, db) }
             }
             for var highlight in highlights {
                 if let id = try Int64.fetchOne(
@@ -65,9 +102,9 @@ extension LibraryStore {
         }
     }
 
-    /// Every highlight in the library.
+    /// Every highlight in the library whose source is known.
     func allHighlights() throws -> [Highlight] {
-        try dbQueue.read { db in try Highlight.fetchAll(db, sql: "SELECT * FROM highlight ORDER BY id") }
+        try dbQueue.read { db in try Highlight.fetchAll(db, sql: "SELECT * FROM highlight WHERE \(HighlightSource.isKnown) ORDER BY id") }
     }
 
     /// The other places each highlight came from, besides the one it is kept under.
