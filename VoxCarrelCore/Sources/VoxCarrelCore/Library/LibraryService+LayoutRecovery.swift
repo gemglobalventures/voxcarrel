@@ -82,6 +82,7 @@ extension LibraryService {
     /// everything that begins here moves or writes files.
     func refuseWhileLayoutChangeIsInterrupted() throws {
         if !store.booksAreReachable { throw LibraryError.booksNotReachable }
+        if let mac = otherMacAtWork() { throw LibraryError.libraryInUse(mac) }
         if hasInterruptedLayoutChange { throw LibraryError.layoutChangeInterrupted }
         if hasInterruptedMerge { throw LibraryError.mergeInterrupted }
         if hasInterruptedMend { throw LibraryError.mendInterrupted }

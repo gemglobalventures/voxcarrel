@@ -32,6 +32,8 @@ extension LibraryService {
     @discardableResult
     public func addGenre(_ name: String, group: GenreGroup) throws -> String {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         guard let name = GenreName.valid(name) else { throw GenreChangeError.invalidName }
         return try store.writeGenreList { db, listing in
             if let row = listing.rows.first(where: { GenreName.same($0.name, name) }) {
@@ -225,6 +227,8 @@ extension LibraryService {
         label: String, _ change: (Database, GenreListing) throws -> [GenreRename]
     ) throws {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         try beforeCommit?()
         let token = UUID().uuidString
         let recorded = try store.changeGenreList(

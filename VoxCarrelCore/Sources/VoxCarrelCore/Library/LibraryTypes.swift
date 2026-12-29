@@ -266,6 +266,24 @@ public struct ReconcileReport: Equatable, Sendable {
     public var partsOrderProblem: String?
     /// The files that stopped it being put right, each where it is now. None was moved.
     public var partsOrderFiles: [URL] = []
+    /// How many books had files moved by a save (or a change of a file's role) that was cut
+    /// short, and have them back where the catalogue has them. Said once.
+    public var savePutBack = 0
+    /// The titles of books whose files such a save moved and that could not be put back yet. It is
+    /// tried again before the next change and at the next check.
+    public var saveWaiting: [String] = []
+    /// The titles of books whose files took each other's names in such a save, where it can no
+    /// longer be told which is which. Said once.
+    public var saveUnsure: [String] = []
+    /// The label of an operation whose Undo had been cut short, and is now finished. Said once.
+    public var undoFinished: String?
+    /// Why such an Undo could not be finished yet, as a sentence.
+    public var undoProblem: String?
+    /// Whether choosing Undo may then finish it.
+    public var undoCanTryAgain = false
+    /// The name of another Mac that is changing this library now. Nothing was checked, put
+    /// right or deleted then.
+    public var inUseBy: String?
     /// Books whose recorded length was wrong because an MP3 of theirs states the wrong
     /// length, now corrected to the measured one.
     public var correctedLengths: Int
@@ -350,6 +368,12 @@ public enum LibraryError: Error, Equatable {
     /// The folder the books are in cannot be reached: the drive it is on is not
     /// connected. Nothing was changed.
     case booksNotReachable
+    /// This file of a book cannot be reached now, though its library may be: the drive it is
+    /// on is not connected. Nothing was changed.
+    case filesNotReachable(String)
+    /// VoxCarrel on another Mac, which this names, is changing the library now. Nothing was
+    /// changed.
+    case libraryInUse(String)
     /// Entries could not be merged as asked: why. Nothing was changed.
     case mergeRefused(MergeBlocker)
     /// A merge of entries was cut short (by a crash or a loss of power) and the library

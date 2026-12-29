@@ -11,6 +11,8 @@ extension LibraryService {
     ///   which case nothing has changed.
     public func setRole(_ role: FileRole, forFile fileId: Int64) throws {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         // M1
         guard let target = try store.file(id: fileId), let bookId = target.bookId,
               let book = try store.book(id: bookId)
@@ -87,9 +89,22 @@ extension LibraryService {
         }
         let records: [MoveRecord]
         do {
+            if !moves.isEmpty {
+                // One file can be given the name another had, and nothing would then look missing.
+                let parts = Self.partPositions(for: rows.map(\.role))
+                let before = Dictionary(zip(rows.map(\.id), parts), uniquingKeysWith: { first, _ in first })
+                try recordMoves(
+                    of: bookId, files, moves: moves.map { ($0.index, $0.move.to) }, written: role == .extra ? [] : [index],
+                    token: operation.token, states: ordered.map { (before[$0.id] ?? nil, nil) })
+                operation.recordsMoves = true
+            }
+            try stopIfTakenOver()
             records = try organiser.transfer(moves.map(\.move), mode: .move, pruneRoot: layout.root)
         } catch {
-            removeUndoData(token: operation.token)
+            if !Self.leftFilesOut(error) {
+                removeSaveRecord(operation.token)
+                removeUndoData(token: operation.token)
+            }
             throw error
         }
         for (index, move) in moves { files[index].url = move.to }
@@ -152,6 +167,8 @@ extension LibraryService {
         for bookIds: [Int64], writing: (WorkingFile) -> Bool, label: (Int) -> String
     ) throws -> [SaveOutcome] {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         var operation = PendingOperation()
         var handled = Set<Int64>()
 
@@ -242,6 +259,8 @@ extension LibraryService {
     ///   in the Trash stay there.
     public func removeBook(id: Int64, moveFilesToTrash: Bool) throws {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         guard let leaving = try store.book(id: id) else { throw LibraryError.bookNotFound(id) }
         let urls = try store.files(bookId: id).map { store.url(for: $0) }
         // The book's details file goes with it, when the folder is the book's alone.
@@ -253,6 +272,11 @@ extension LibraryService {
 
         if moveFilesToTrash {
             let fm = FileManager.default
+            // One that is not there is no hindrance; one that cannot be looked at now would stay
+            // behind with nothing in the library to say whose it is.
+            for url in urls where !fm.fileExists(atPath: url.path) && !isTrulyMissing(url) {
+                throw LibraryError.filesNotReachable(url.lastPathComponent)
+            }
             for url in urls where fm.fileExists(atPath: url.path) {
                 try trashItem(url)  // M5: stops here, before the database is touched
             }
@@ -404,6 +428,13 @@ extension LibraryService {
     public func reconcile() throws -> ReconcileReport {
         if !store.booksAreReachable { throw LibraryError.booksNotReachable }
         var report = ReconcileReport()
+        // What another Mac is in the middle of is not something that was cut short.
+        let work = holdLibrary()
+        defer { withExtendedLifetime(work) {} }
+        if let mac = otherMacAtWork() {
+            report.inUseBy = mac
+            return report
+        }
         let fm = FileManager.default
 
         // FP43: a change of folder layout that was cut short is put right before
@@ -438,6 +469,20 @@ extension LibraryService {
         report.partsOrderProblem = order.problem
         report.partsOrderFiles = order.unresolved
         if order.problem != nil { return report }
+        // Saves and an Undo that were cut short. Neither stops what follows.
+        let saves = try recoverInterruptedSaves(tells: true)
+        report.savePutBack = saves.putBack + savesPutBackUntold
+        savesPutBackUntold = 0
+        report.saveWaiting = saves.waiting
+        report.saveUnsure = saves.unsure
+        do {
+            report.undoFinished = try finishInterruptedUndo()
+        } catch {
+            report.undoProblem = Self.describe(error)
+            if case LibraryError.undoCutShort(_, canTryAgain: false) = error {} else {
+                report.undoCanTryAgain = try store.lastBatch() != nil
+            }
+        }
 
         // R1, R2
         let pattern = try folderPattern()

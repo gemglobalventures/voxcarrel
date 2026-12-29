@@ -214,6 +214,8 @@ extension LibraryService {
         isCancelled: () -> Bool = { false }
     ) throws -> MendReport {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         var report = MendReport()
         // The files of each book together, in the order asked for.
         var chosen: [(bookId: Int64, files: [(id: Int64, size: Int64)])] = []
@@ -617,15 +619,17 @@ extension LibraryService {
 
     /// Whether nothing is at a path though its place can be read: the library's folder is
     /// there, and no folder on the way is a link, or a drive, that leads nowhere now.
-    private func isTrulyMissing(_ url: URL) -> Bool {
+    func isTrulyMissing(_ url: URL) -> Bool {
         var info = stat()
         guard lstat(url.path, &info) != 0, errno == ENOENT || errno == ENOTDIR else { return false }
         guard store.booksAreReachable, DriveProbe.shared.answers(url) else { return false }
         var above = url.deletingLastPathComponent()
         while above.pathComponents.count > 1 {
             if lstat(above.path, &info) == 0 {
-                if info.st_mode & S_IFMT == S_IFLNK { return false }
-                return above.path != "/Volumes"
+                guard info.st_mode & S_IFMT == S_IFLNK else { return above.path != "/Volumes" }
+                // A link that leads to a folder can be read as well as the folder can.
+                guard stat(above.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return false }
+                return above.resolvingSymlinksInPath().path != "/Volumes"
             }
             guard errno == ENOENT || errno == ENOTDIR else { return false }
             above = above.deletingLastPathComponent()
@@ -720,6 +724,8 @@ extension LibraryService {
     public func putPartsInOrder(bookId: Int64, order: PartOrder, shown: PartsOrderShown? = nil) throws -> [SaveOutcome] {
         guard store.booksAreReachable else { throw LibraryError.booksNotReachable }
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
         guard !book.keptOutside else { return [.failed(bookId: bookId, reason: MendReason.partsKeptOutside)] }
         var rows = try store.files(bookId: bookId)

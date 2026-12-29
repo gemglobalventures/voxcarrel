@@ -215,6 +215,11 @@ public enum UserMessage {
         case .booksNotReachable:
             "The drive this library's books are on is not connected, so nothing that touches the files can be "
                 + "done for now. Connect it and try again."
+        case .filesNotReachable(let name):
+            "“\(name)” cannot be reached now, so the book was not removed. Its drive may not be connected. Connect it and "
+                + "try again, or remove the book and keep its files."
+        case .libraryInUse(let mac):
+            "VoxCarrel on \(mac) is changing this library now, so nothing was changed here. Try again when it has finished."
         case .layoutChangeInterrupted:
             "A change of folder layout was interrupted and has not been put right yet, so nothing else can be "
                 + "changed for now. Close the library and open it again: VoxCarrel will try once more to put "

@@ -81,25 +81,32 @@ extension LibraryStore {
     }
 
     /// Stores highlights for books, replacing any stored under the same source and
-    /// source id, and removes those named for removal. One transaction.
+    /// source id, and removes those named for removal. What the owner added to a stored one (a
+    /// note, tags, that it is a favourite) stays where the new one has none, and one they
+    /// added to is not removed. One transaction.
     func apply(highlights: [Highlight], removing: [(source: HighlightSource, sourceId: String)]) throws {
         try dbQueue.write { db in
             for mark in removing {
-                if let id = try Int64.fetchOne(
-                    db, sql: "SELECT id FROM highlight WHERE source = ? AND sourceId = ?",
-                    arguments: [mark.source.rawValue, mark.sourceId]) { try Self.removeHighlight(id: id, db) }
+                if let stored = try Self.highlight(mark.source, mark.sourceId, db), let id = stored.id,
+                   (stored.note ?? "").isEmpty, stored.tags.isEmpty, !stored.isFavourite { try Self.removeHighlight(id: id, db) }
             }
             for var highlight in highlights {
-                if let id = try Int64.fetchOne(
-                    db, sql: "SELECT id FROM highlight WHERE source = ? AND sourceId = ?",
-                    arguments: [highlight.source.rawValue, highlight.sourceId]) {
-                    highlight.id = id
+                if let stored = try Self.highlight(highlight.source, highlight.sourceId, db) {
+                    highlight.id = stored.id
+                    if (highlight.note ?? "").isEmpty { highlight.note = stored.note }
+                    if highlight.tags.isEmpty { highlight.tags = stored.tags }
+                    highlight.isFavourite = highlight.isFavourite || stored.isFavourite
                     try highlight.update(db)
                 } else {
                     try highlight.insert(db)
                 }
             }
         }
+    }
+
+    private static func highlight(_ source: HighlightSource, _ sourceId: String, _ db: Database) throws -> Highlight? {
+        try Highlight.fetchOne(
+            db, sql: "SELECT * FROM highlight WHERE source = ? AND sourceId = ?", arguments: [source.rawValue, sourceId])
     }
 
     /// Every highlight in the library whose source is known.

@@ -112,7 +112,7 @@ extension AppModel {
             // again, corrects the length of books whose files stated the wrong one, and marks
             // files it finds to state the wrong length.
             if reloads,
-               report.recoveredMerge || !report.booksWithMissingFiles.isEmpty || !report.booksRecovered.isEmpty
+               report.recoveredMerge || report.savePutBack > 0 || report.undoFinished != nil || !report.booksWithMissingFiles.isEmpty || !report.booksRecovered.isEmpty
                 || report.correctedLengths > 0 || report.filesWithWrongLength > 0 || report.shopNotesCleared > 0
                 // A re-encode that was cut short was recorded, under new rows.
                 || report.reencodesRecorded > 0 {
@@ -131,6 +131,8 @@ extension AppModel {
                 || report.recoveredMend || report.mendProblem != nil || !report.mendFilesLeft.isEmpty
                 || report.mendCopiesTrashed > 0
                 || report.partsOrderPutBack != nil || report.partsOrderProblem != nil
+                || report.savePutBack > 0 || report.undoFinished != nil || report.undoProblem != nil
+                || report.inUseBy != nil || !report.saveWaiting.isEmpty || !report.saveUnsure.isEmpty
             var titles: [String] = []
             if !report.booksWithMissingFiles.isEmpty {
                 // Q10: named now, so that the check can list them whatever the window shows later.
@@ -299,6 +301,44 @@ extension AppModel {
             summary.recoveredLayout = [summary.recoveredLayout, text].compactMap { $0 }.joined(separator: " ")
         }
 
+        var cutShort: [String] = []
+        if check.savePutBack > 0 {
+            cutShort.append(
+                check.savePutBack == 1
+                    ? "A change to a book was interrupted. Its files have been put back as they were, and the change was not made."
+                    : "A change to \(check.savePutBack) books was interrupted. Their files have been put back as they were, "
+                        + "and the change was not made.")
+        }
+        func named(_ titles: [String]) -> String {
+            titles.prefix(5).map { "“\($0)”" }.joined(separator: ", ") + (titles.count > 5 ? " and \(titles.count - 5) more" : "")
+        }
+        if !check.saveWaiting.isEmpty {
+            cutShort.append(
+                "A change to books was interrupted, and the files of these could not be put back yet: \(named(check.saveWaiting)). "
+                    + "VoxCarrel tries again when the library is next opened.")
+        }
+        if !check.saveUnsure.isEmpty {
+            cutShort.append(
+                "A change to books was interrupted while files of a book were taking each other's names, and it cannot be told "
+                    + "which is which. Nothing was deleted. Open the files of these books to see that each is the right one: "
+                    + "\(named(check.saveUnsure)).")
+        }
+        if let label = check.undoFinished {
+            cutShort.append("Undoing “\(label)” was interrupted. It has now been finished.")
+        }
+        if let reason = check.undoProblem {
+            cutShort.append("An Undo was interrupted, and could not be finished yet. \(Self.sentence(reason))"
+                + (check.undoCanTryAgain ? " Choose Undo to try again." : ""))
+        }
+        if let mac = check.inUseBy {
+            cutShort.append(
+                "VoxCarrel on \(mac) is changing this library now, so it was not checked. When that has finished, choose "
+                    + "Library > \(Self.checkNowTitle).")
+        }
+        if !cutShort.isEmpty {
+            summary.recoveredLayout = ([summary.recoveredLayout].compactMap { $0 } + cutShort).joined(separator: " ")
+        }
+
         let missing = check.booksWithMissingFiles.count
         if missing > 0 {
             summary.missing = LibraryCheckSummary.Section(
@@ -405,7 +445,8 @@ extension AppModel {
                 + " marked with a warning, and the inspector says what is wrong and whether it can be repaired."
         }
 
-        if check.recoveredMend || check.mendCopiesTrashed > 0 || check.partsOrderPutBack != nil { summary.intro = LibraryCheckSummary.filesPutBack }
+        if check.recoveredMend || check.mendCopiesTrashed > 0 || check.partsOrderPutBack != nil || check.savePutBack > 0
+            || check.undoFinished != nil { summary.intro = LibraryCheckSummary.filesPutBack }
         let isEmpty = summary.missing == nil && summary.untracked == nil && summary.stranded == nil
             && summary.mendCopies == nil && summary.spareCopies == nil
             && summary.reencodeOriginals == nil && summary.correctedLengths == nil && summary.wrongLengthFiles == nil

@@ -62,6 +62,8 @@ extension LibraryService {
     ///   written, that error, after the file has been moved back.
     public func locateFile(fileId: Int64, at chosen: URL) throws {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         let fm = FileManager.default
         // L1
         guard let row = try store.file(id: fileId), let bookId = row.bookId,

@@ -59,6 +59,8 @@ extension LibraryService {
     /// involved this book, it can no longer be undone and is forgotten.
     public func replaceAudio(ofBook bookId: Int64, with staged: URL, keepingOldFiles: Bool = false) throws -> AudioReplacement {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
         let rows = try store.files(bookId: bookId)
         let old = rows.filter { $0.role == .audio }

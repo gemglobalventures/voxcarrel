@@ -15,6 +15,8 @@ extension LibraryService {
         progress: (@Sendable (Int, Int) -> Void)? = nil
     ) throws -> ImportResult {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         let pattern = try folderPattern()
         var operation = PendingOperation()
         // Books already changed by an earlier item of this call.

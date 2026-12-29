@@ -199,7 +199,7 @@ extension LibraryService {
         try keepListens(of: rows, intent.files)
         removePartsOrderIntent()
         // Other books of the same save can have been written.
-        if recorded == nil { removeUndoData(token: intent.token) }
+        if recorded == nil, !hasSaveRecord(intent.token) { removeUndoData(token: intent.token) }
         return PartsOrderRecovery(putBack: title)
     }
 
@@ -268,7 +268,7 @@ extension LibraryService {
     /// Puts a file back byte for byte, where the operation had kept it whole: it is known by
     /// its size and date, if no other file of the book had the same.
     /// - Returns: False when there is none, or it could not take the file's place.
-    private func putBackKept(
+    func putBackKept(
         _ file: PartsOrderIntent.File, at home: URL, among files: [PartsOrderIntent.File], token: String
     ) -> Bool {
         guard files.filter({ $0.stamp == file.stamp }).count == 1 else { return false }
@@ -280,7 +280,7 @@ extension LibraryService {
     }
 
     /// Tags are no sound: what a listen found goes over to a file that got its own back.
-    private func keepListens(of rows: [BookFile], _ files: [PartsOrderIntent.File]) throws {
+    func keepListens(of rows: [BookFile], _ files: [PartsOrderIntent.File]) throws {
         var rewrites: [Int64: FileRewrite] = [:]
         let byPath = Dictionary(rows.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         for file in files where file.tags != nil {

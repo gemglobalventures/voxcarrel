@@ -45,6 +45,8 @@ extension LibraryService {
     @discardableResult
     public func bringIntoLibrary(_ bookIds: [Int64], mode: TransferMode) throws -> BroughtIn {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         var edits: [BookEdit] = []
         var result = BroughtIn(brought: 0, problems: [])
         var outside: [Book] = []

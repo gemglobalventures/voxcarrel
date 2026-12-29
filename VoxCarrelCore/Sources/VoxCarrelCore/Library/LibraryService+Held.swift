@@ -34,12 +34,18 @@ extension LibraryStore {
                     """,
                 arguments: [bookId, coverChanged, now])
         }
+        // There is something new to write.
+        try setSetting(Self.heldTried(bookId), nil)
     }
+
+    /// Where it is noted what the files of a held book were when they could not be written.
+    static func heldTried(_ bookId: Int64) -> String { "heldEdit.tried.\(bookId)" }
 
     func clearHeld(_ bookIds: [Int64]) throws {
         try dbQueue.write { db in
             for id in bookIds { try db.execute(sql: "DELETE FROM heldEdit WHERE bookId = ?", arguments: [id]) }
         }
+        for id in bookIds { try setSetting(Self.heldTried(id), nil) }
     }
 }
 
@@ -94,6 +100,11 @@ extension LibraryService {
             updated.rating = edit.rating
             updated.editionKind = edit.editionKind
             updated.customValues = edit.customValues
+            // Undo would write the book as it was before an earlier operation, and this change
+            // is in none it knows of: it goes no further back than here.
+            var cut = LibraryChange()
+            cut.cutsJournalThrough = try newestBatchInvolving(bookId: edit.bookId, files: [])
+            if cut.cutsJournalThrough != nil { try store.apply(cut) }
             try store.update(updated)
             // The covers are kept beside the catalogue, on this Mac.
             switch edit.cover {
@@ -117,7 +128,10 @@ extension LibraryService {
     /// Gives the files what the catalogue has, for every book with changes waiting:
     /// their details are written into them, a changed cover with them, and each book
     /// is filed where it now belongs. One operation. A book that could not be written
-    /// is still waiting afterwards. Does nothing while the books cannot be reached.
+    /// is still waiting afterwards, and is tried again once something about its files is
+    /// different: a file that can never be written would else be tried, told of and put on the
+    /// list for Undo each time the library is opened. Does nothing while the books cannot be
+    /// reached.
     @discardableResult
     public func applyHeldEdits() throws -> HeldEditsResult {
         guard store.booksAreReachable else { throw LibraryError.booksNotReachable }
@@ -129,6 +143,7 @@ extension LibraryService {
                 gone.append(id)
                 continue
             }
+            if let tried = try store.setting(LibraryStore.heldTried(id)), try tried == filesAsTheyAre(id) { continue }
             var cover = CoverChange.keep
             if coverChanged { cover = covers.image(for: id).map(CoverChange.set) ?? .remove }
             edits.append(BookEdit(book: book, cover: cover))
@@ -136,7 +151,11 @@ extension LibraryService {
         try store.clearHeld(gone)
         guard !edits.isEmpty else { return HeldEditsResult(caughtUp: 0, problems: []) }
         forcedWrites = Set(edits.map(\.bookId))
-        defer { forcedWrites = [] }
+        catchingUp = held
+        defer {
+            forcedWrites = []
+            catchingUp = [:]
+        }
         let outcomes = try save(edits) { count, _ in
             count == 1 ? "Catch up 1 book with changes made while its drive was away"
                 : "Catch up \(count) books with changes made while their drive was away"
@@ -145,9 +164,16 @@ extension LibraryService {
         var done: [Int64] = []
         for outcome in outcomes {
             switch outcome {
-            case .saved(let bookId, _, _, _):
+            case .saved(let bookId, _, _, let problems):
                 // Only those asked for: an edition named afresh beside them was not waiting.
                 if held[bookId] != nil {
+                    // One that is not there at all has nothing to catch up with.
+                    if let problem = problems.first(where: { !$0.isNote }), try holdsAFileNotWritten(bookId) {
+                        let title = (try? store.book(id: bookId))??.title ?? "A book"
+                        result.problems.append("“\(title)” is still waiting: \(problem.file): \(problem.reason)")
+                        try store.setSetting(LibraryStore.heldTried(bookId), filesAsTheyAre(bookId))
+                        continue
+                    }
                     done.append(bookId)
                     result.caughtUp += 1
                 }
@@ -158,5 +184,23 @@ extension LibraryService {
         }
         try store.clearHeld(done)
         return result
+    }
+
+    /// What decides whether a book's files can be written, as a text to compare: each file and
+    /// its folder, when either was last changed in any way, and whether this Mac may write there.
+    private func filesAsTheyAre(_ bookId: Int64) throws -> String {
+        try store.files(bookId: bookId).flatMap { row -> [String] in
+            let url = store.url(for: row)
+            return [url, url.deletingLastPathComponent()].map {
+                var info = stat()
+                guard lstat($0.path, &info) == 0 else { return "-" }
+                return "\(info.st_size) \(info.st_ctimespec.tv_sec).\(info.st_ctimespec.tv_nsec) \(info.st_flags) \(access($0.path, W_OK))"
+            }
+        }.joined(separator: "|")
+    }
+
+    /// Whether a file of the book that could not be written is there, or may be.
+    private func holdsAFileNotWritten(_ bookId: Int64) throws -> Bool {
+        try store.files(bookId: bookId).contains { $0.writeProblem != nil && !isTrulyMissing(store.url(for: $0)) }
     }
 }

@@ -372,6 +372,8 @@ FolderMover(
     @discardableResult
     public func applyLayoutChange(to pattern: FolderPattern) throws -> LayoutChangePlan {
         try refuseWhileLayoutChangeIsInterrupted()
+        let held = try startWork()
+        defer { withExtendedLifetime(held) {} }
         let patternBefore = try folderPattern()
         let textBefore = try store.folderPatternText()
         let work = try layoutChange(to: pattern)
@@ -450,6 +452,7 @@ FolderMover(
 
         do {
             try beforeCommit?()
+            try stopIfTakenOver()
             try store.apply(change)
         } catch {
             if error is FolderMover.Halted { throw error }
@@ -592,6 +595,7 @@ FolderMover(
         }
         do {
             try beforeCommit?()
+            try stopIfTakenOver()
             try store.apply(change)
         } catch {
             if error is FolderMover.Halted { throw error }

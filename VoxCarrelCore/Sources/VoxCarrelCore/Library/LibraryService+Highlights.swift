@@ -239,6 +239,8 @@ extension LibraryService {
                         // Its own source says what it is; a note written here stays where that has none.
                         var after = given
                         after.id = before.id
+                        // Words written out here for a mark that comes with none stay too.
+                        if HighlightMatch.key(after.text).isEmpty { after.text = before.text }
                         if after.note == nil { after.note = before.note }
                         // What another source gave it is not lost each time this one is looked at.
                         if !slot.origins.isEmpty { Self.fill(&after, from: before) }

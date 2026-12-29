@@ -46,6 +46,8 @@ extension LibraryService {
             return outcomes
         }
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         let askedCount = edits.count
         let pattern = try folderPattern()
         var operation = PendingOperation()
@@ -86,7 +88,10 @@ extension LibraryService {
             }
         } else if operation.partsOrder == nil {
             // E12: nothing to commit; the journal and earlier undo data stay as they were.
-            removeUndoData(token: operation.token)
+            if !operation.leftFilesOut {
+                if operation.recordsMoves { removeSaveRecord(operation.token) }
+                removeUndoData(token: operation.token)
+            }
         }
 
         return zip(asked, prepared).map { edit, result in
@@ -260,8 +265,17 @@ extension LibraryService {
         // E6
         let records: [MoveRecord]
         do {
+            // A copy leaves the files the catalogue has where they are.
+            try stopIfTakenOver()
+            if edit.audioOrder == nil, !moves.isEmpty, saveTransferMode == .move {
+                try recordMoves(
+                    of: edit.bookId, files, moves: moves.map { ($0.index, $0.move.to) }, written: written, token: operation.token,
+                    states: files.indices.map { (partsBefore[ordered[$0].id] ?? nil, coversBefore[$0]) })
+                operation.recordsMoves = true
+            }
             records = try organiser.transfer(moves.map(\.move), mode: saveTransferMode, pruneRoot: layout.root)
         } catch {
+            if edit.audioOrder == nil, Self.leftFilesOut(error) { operation.leftFilesOut = true }
             // Every file is where it was, or the record stays to say where it belongs.
             if edit.audioOrder != nil, !Self.leftFilesOut(error) {
                 removePartsOrderIntent()

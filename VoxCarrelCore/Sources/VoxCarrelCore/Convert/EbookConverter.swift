@@ -134,6 +134,8 @@ extension LibraryService {
     /// recorded operation involved this book, it can no longer be undone and is forgotten.
     public func convertToEPUB(bookId: Int64, with converter: any EbookConverter) throws -> EbookConversion {
         try refuseWhileLayoutChangeIsInterrupted()
+        let held = try startWork()
+        defer { withExtendedLifetime(held) {} }
         guard converter.isAvailable else { throw ConversionError.noConverter }
         guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
         guard let source = try fileToConvert(ofBook: bookId), let folderPath = book.folderPath else {

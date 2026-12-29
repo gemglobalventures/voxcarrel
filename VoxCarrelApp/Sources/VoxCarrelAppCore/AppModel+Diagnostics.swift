@@ -182,12 +182,19 @@ public enum DiagnosticsText {
             "A mend could not be put right: \(report.mendProblem == nil ? "no" : "yes")",
             "An order of parts was put back: \(report.partsOrderPutBack == nil ? "no" : "yes")",
             "An order of parts could not be put right: \(report.partsOrderProblem == nil ? "no" : "yes")",
+            "Books put back after a change was cut short: \(report.savePutBack)",
+            "Books not put back yet: \(report.saveWaiting.count)",
+            "Books whose files cannot be told apart: \(report.saveUnsure.count)",
+            "An Undo was finished: \(report.undoFinished == nil ? "no" : "yes")",
+            "An Undo could not be finished: \(report.undoProblem == nil ? "no" : "yes")",
+            "In use by another Mac: \(report.inUseBy == nil ? "no" : "yes")",
         ]
         if includingTitles {
             if let reason = report.layoutChangeProblem { lines.append("  Layout: \(reason)") }
             if let reason = report.mergeProblem { lines.append("  Merge: \(reason)") }
             if let reason = report.mendProblem { lines.append("  Mend: \(reason)") }
             if let reason = report.partsOrderProblem { lines.append("  Order of parts: \(reason)") }
+            if let reason = report.undoProblem { lines.append("  Undo: \(reason)") }
         }
         return lines.joined(separator: "\n") + "\n"
     }

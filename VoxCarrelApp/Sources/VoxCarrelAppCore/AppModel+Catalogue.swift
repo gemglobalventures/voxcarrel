@@ -37,7 +37,7 @@ public enum CatalogueText {
         let done = result.caughtUp == 1
             ? "The changes made to 1 book while its drive was away are now in its files."
             : "The changes made to \(result.caughtUp) books while their drive was away are now in their files."
-        return ([done] + result.problems).joined(separator: "\n")
+        return ((result.caughtUp > 0 ? [done] : []) + result.problems).joined(separator: "\n")
     }
     public static let moveTitle = "Keep the Catalogue on This Mac…"
     public static let moveBackTitle = "Move It Back to the Library Folder…"

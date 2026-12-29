@@ -316,6 +316,8 @@ extension LibraryService {
     @discardableResult
     public func undoLastReporting() throws -> UndoReport {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         let batch: OperationBatch
         let snapshot: OperationSnapshot?
         switch try recordedOperation() {
@@ -550,6 +552,9 @@ extension LibraryService {
             }
         }
         try beforeCommit?()
+        try stopIfTakenOver()
+        // The files are back already, and behind the catalogue whether this is written or not.
+        for (id, coverChanged) in snapshot?.caughtUp ?? [:] { try store.hold(bookId: id, coverChanged: coverChanged, now: Date()) }
         try store.apply(change)
 
         // What has been learnt since about the length of the restored books' files, and

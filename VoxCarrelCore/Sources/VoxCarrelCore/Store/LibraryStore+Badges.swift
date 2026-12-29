@@ -14,13 +14,13 @@ extension LibraryStore {
         }
     }
 
-    private func setting(_ key: String) throws -> String? {
+    func setting(_ key: String) throws -> String? {
         try dbQueue.read { db in
             try String.fetchOne(db, sql: "SELECT value FROM librarySetting WHERE key = ?", arguments: [key])
         }
     }
 
-    private func setSetting(_ key: String, _ value: String?) throws {
+    func setSetting(_ key: String, _ value: String?) throws {
         try dbQueue.write { db in
             if let value {
                 try db.execute(

@@ -146,6 +146,25 @@ public final class LibraryService {
     /// written the catalogue, before it tidies up after itself.
     var afterLayoutCommit: (() throws -> Void)?
 
+    /// How the library is shared with other Macs. A test seam.
+    var sharing = LibrarySharing.thisMac
+
+    /// What says to other Macs that this one is changing the library, for as long as
+    /// the operation that began it does.
+    weak var currentWork: LibraryWork?
+
+    /// Books put back after a save that was cut short, before another operation began and
+    /// with no one told. The next check says so.
+    var savesPutBackUntold = 0
+
+    /// The books whose files are being given what changed while their drive was away, each with
+    /// whether its cover did.
+    var catchingUp: [Int64: Bool] = [:]
+
+    /// Test seam: called right before an operation is committed. Throwing from it stands in for
+    /// the app stopping dead there: nothing is put back and nothing tidied up.
+    var stopBeforeCommit: (() throws -> Void)?
+
     /// Test seam: called at each stage of a merge. Throwing from it stands in for the
     /// app stopping dead there: the merge ends at once, with nothing put back and
     /// nothing tidied up.
@@ -707,6 +726,8 @@ public final class LibraryService {
             guard let order = readPartsOrderIntent() else { return }
             kept.insert(order.token)
         }
+        // Nor saves.
+        kept.formUnion(saveRecordTokens())
         // Nor a mend.
         let settled = settledMends
         for name in names where !kept.contains(name) && (!holdsMendIntent(name) || settled.contains(name)) {
@@ -1241,6 +1262,11 @@ public final class LibraryService {
         var leftPartsOut: Bool {
             partsOrder.map { order in !snapshots.contains { $0.bookId == order.bookId } } ?? false
         }
+        /// True once the moves of a book of it are on the disk (`MovedBook`).
+        var recordsMoves = false
+        /// True when files of a book that is not among those written could not be put back: the
+        /// record stays, and says where they belong.
+        var leftFilesOut = false
         /// How the times of that book's marks change with the order; nil where it has none by
         /// time, or they cannot be moved.
         var partsMove: PartsMove?
@@ -1309,9 +1335,11 @@ public final class LibraryService {
         change.merge = operation.merge
         change.batch = .init(label: label, moves: operation.records, snapshot: nil)
 
+        try stopBeforeCommit?()
         let books: [Book]
         do {
             try beforeCommit?()
+            try stopIfTakenOver()
             books = try store.apply(change) { written, marksMoved in
                 var snapshot = OperationSnapshot(token: operation.token, books: operation.snapshots)
                 snapshot.merge = operation.merge
@@ -1324,6 +1352,7 @@ public final class LibraryService {
                 snapshot.marksMoved = marksMoved
                 snapshot.partsOrdered = operation.partsOrdered
                 snapshot.shelfRules = operation.shelfRules
+                snapshot.caughtUp = self.catchingUp.filter { id, _ in written.contains { $0.id == id } }
                 for (index, book) in written.enumerated() {
                     if let id = book.id { snapshot.books[index].bookId = id }
                 }
@@ -1340,6 +1369,13 @@ public final class LibraryService {
         }
 
         // The database is committed; what follows cannot fail the operation.
+        if operation.recordsMoves || operation.leftFilesOut {
+            if operation.leftFilesOut {
+                settleInSaveRecord(books.compactMap(\.id), token: operation.token)
+            } else {
+                removeSaveRecord(operation.token)
+            }
+        }
         for (book, cover) in zip(books, operation.storedCovers) {
             guard let id = book.id else { continue }
             switch cover {
@@ -1374,7 +1410,13 @@ public final class LibraryService {
     func rollBack(_ operation: PendingOperation) -> [String] {
         let fm = FileManager.default
         var stranded: [String] = []
-        var mayBePutBack = operation.leftPartsOut
+        var mayBePutBack = operation.leftPartsOut || operation.leftFilesOut
+        if operation.recordsMoves {
+            // Another Mac took this for cut short, and has put the files back.
+            guard hasSaveRecord(operation.token) else { return [] }
+            noteGoingBack(token: operation.token)
+        }
+        var areBack: [Int64] = []
         for index in operation.writes.indices.reversed() {
             let records = operation.itemRecords[index]
             let states = operation.snapshots[index].fileStates
@@ -1396,22 +1438,31 @@ public final class LibraryService {
             }
             do {
                 try undoFiles(records, states: states, token: operation.token)
+                areBack.append(operation.snapshots[index].bookId)
             } catch {
                 // Parts that took each other's names are put back when the library is next opened.
                 if operation.partsOrder != nil { mayBePutBack = true }
+                // So are the files of a save.
+                if operation.recordsMoves { mayBePutBack = true }
                 // The book's files stay where the operation put them, but get their
                 // earlier tags back all the same (a copy has an untouched original).
+                // Not those that took each other's names: until they are back, what they are now is
+                // how they are known, and they are given their tags then.
                 let copies = Set(records.filter(\.wasCopy).map(\.to))
+                let areMixed = operation.recordsMoves && !Set(records.map(\.to)).isDisjoint(with: records.map(\.from))
                 for state in states
-                where !copies.contains(state.pathAfter) && fm.fileExists(atPath: state.pathAfter) {
+                where !areMixed && !copies.contains(state.pathAfter) && fm.fileExists(atPath: state.pathAfter) {
                     try? restoreFile(state, at: state.pathAfter, token: operation.token)
                 }
                 stranded += records.filter { fm.fileExists(atPath: $0.to) }.map { "\($0.to) (from \($0.from))" }
             }
         }
         // What would still put a file back is not thrown away here.
-        if !mayBePutBack {
+        if mayBePutBack {
+            if hasSaveRecord(operation.token) { settleInSaveRecord(areBack, token: operation.token) }
+        } else {
             if operation.partsOrder != nil { removePartsOrderIntent() }
+            if operation.recordsMoves { removeSaveRecord(operation.token) }
             removeUndoData(token: operation.token)
         }
         return stranded
@@ -1474,6 +1525,10 @@ public final class LibraryService {
                     + "else can be changed"
             case .booksNotReachable:
                 return "The drive the books are on is not connected, so nothing that touches the files can be done"
+            case .filesNotReachable(let name):
+                return "\"\(name)\" cannot be reached now: the drive it is on may not be connected"
+            case .libraryInUse(let mac):
+                return "VoxCarrel on \(mac) is changing this library now"
             case .layoutChangeFailed(let book, let reason):
                 return "The folder of \(book) could not be moved, so the folder layout was not changed: \(reason)"
             case .mergeRefused(let blocker): return describe(blocker)

@@ -113,6 +113,8 @@ extension LibraryService {
     /// keeps both: it runs on a queue of its own, and does one thing at a time.
     public func reencodeMixed(bookId: Int64) throws -> ReencodeReport {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         var report = ReencodeReport()
         let (layout, refused) = try filesToReencode(bookId)
         guard let layout else {

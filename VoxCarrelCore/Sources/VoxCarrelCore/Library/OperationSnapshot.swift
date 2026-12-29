@@ -84,6 +84,11 @@ struct OperationSnapshot: Codable, Equatable {
     /// ignores them, and leaves the new name in them.
     var shelfRules: [ShelfRuleChange] = []
 
+    /// The books whose files the operation gave what had changed while their drive was away,
+    /// each with whether its cover had. Undo gives the files back what they had and leaves the
+    /// catalogue, so those files are behind again. Older code ignores it, and does not say so.
+    var caughtUp: [Int64: Bool] = [:]
+
     init(token: String, books: [BookSnapshot]) {
         self.token = token
         self.books = books
@@ -107,6 +112,7 @@ struct OperationSnapshot: Codable, Equatable {
         marksMoved = try c.decodeIfPresent(MarksMoved.self, forKey: .marksMoved)
         partsOrdered = try c.decodeIfPresent(PartsOrdered.self, forKey: .partsOrdered)
         shelfRules = try c.decodeIfPresent([ShelfRuleChange].self, forKey: .shelfRules) ?? []
+        caughtUp = try c.decodeIfPresent([Int64: Bool].self, forKey: .caughtUp) ?? [:]
     }
 
     /// The snapshot in `data`, or nil when it cannot be read or was written by newer code.

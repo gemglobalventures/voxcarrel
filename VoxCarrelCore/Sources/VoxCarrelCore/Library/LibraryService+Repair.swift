@@ -18,6 +18,8 @@ extension LibraryService {
     /// gives `.failed`. Nothing is recorded for undo when no file was changed.
     public func repairLengthHeaders(for bookIds: [Int64]) throws -> [SaveOutcome] {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         var operation = PendingOperation()
         var handled = Set<Int64>()
         var repairedFiles = 0

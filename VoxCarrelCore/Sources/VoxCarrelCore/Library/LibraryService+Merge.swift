@@ -487,6 +487,11 @@ extension LibraryService {
     ///   when the commit fails, or `LibraryError.rollbackIncomplete`.
     @discardableResult
     public func mergeBooks(_ bookIds: [Int64], keep: Int64, roles: [Int64: FileRole]) throws -> Int64 {
+        // Before it is worked out what is where. An interrupted change refuses it below.
+        let isFree = !hasInterruptedLayoutChange && !hasInterruptedMerge && !hasInterruptedMend && !hasInterruptedPartsOrder
+        if isFree, let mac = otherMacAtWork() { throw LibraryError.libraryInUse(mac) }
+        let held = isFree ? try startWork() : nil
+        defer { withExtendedLifetime(held) {} }
         let work = try mergeWork(bookIds: bookIds, keep: keep, roles: roles)
         if let blocker = work.blockers.first {
             switch blocker {
