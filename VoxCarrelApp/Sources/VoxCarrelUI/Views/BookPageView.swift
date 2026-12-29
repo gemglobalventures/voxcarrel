@@ -151,8 +151,10 @@ struct BookPageView: View {
             if let none = detail.noFilesText {
                 Text(none).font(.callout).foregroundStyle(.secondary)
             } else {
+                // The list is below the line that opens it, not in it: a group that holds its
+                // content is what VoiceOver finds under the pointer in place of every button there.
                 DisclosureGroup(isExpanded: $filesAreShown) {
-                    FileListView(detail: detail).padding(.top, 6)
+                    EmptyView()
                 } label: {
                     Text(detail.files.count == 1 ? "1 file" : "\(detail.files.count) files")
                         .font(.callout)
@@ -165,6 +167,7 @@ struct BookPageView: View {
                     if needed { filesAreShown = true }
                 }
                 .onChange(of: detail.row.id) { filesAreShown = detail.filesNeedALook }
+                if filesAreShown { FileListView(detail: detail) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
