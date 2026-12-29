@@ -4,27 +4,20 @@ What is planned, release by release. This is a direction, not a promise: there a
 
 This file is the one public roadmap. The [README](README.md) points here, and the roadmap page on [voxcarrel.com](https://voxcarrel.com/roadmap/) is built from it.
 
-## 1.2: Readwise Books and smarter shelves (out now)
+## 1.3: Audio checks and repairs (out now)
 
-- [x] Readwise Books: what you finished, your ratings and your reading sessions
-  You see every change first, and Undo takes it all back.
-- [x] Sign in with Readwise, on Readwise's own page
-- [x] Time spent reading, by month and for each book
-- [x] "Is not" in a smart shelf: Genre is not Horror, Tag is not Grown-up
-- [x] A rule for books with no description, to fill them in
-- [x] A choice field's list you can change
-- [x] New badges: Christmas and Re-reader
-- [x] Faster with a library on a network drive
-- [x] A warning when a list offered to a person lets new books in (Pro)
-- [x] Covers in more audiobook players (Pro)
-- [x] A player on your own network asks to be allowed, and you allow it once on the Mac (Pro)
+- [x] Check Files finds more wrong with audiobooks: a wrong length, broken chapters, an index at the end of the file, and parts that differ in format, are out of order, are missing or are there twice
+- [x] Worth Replacing: the books whose sound is too damaged to be worth mending
+- [x] A page for every book, laid out to read, with its form a click away
+- [x] Covers with a spine edge, and books that glide to their new places
+- [x] An import's covers land on a shelf as the books come in
+- [x] A change to many books that was cut short is put right when the library is next opened
+- [x] A book listened through for damaged sound, to say where it is (Pro)
+- [x] Audiobooks mended from their details, and Undo puts the files back as they were (Pro)
+- [x] Parts put in order, and bookmarks go with them (Pro)
+- [x] M4B and M4A parts of different formats made alike (Pro)
 
-## 1.3: Audio checks and repairs (next)
-
-- [ ] Audiobooks checked in the background: damaged sound, mixed formats, a wrong length, broken chapter lists, a book in parts (Pro)
-- [ ] Repairs you can undo, with the original kept until you are sure (Pro)
-
-## 1.4: Find and tidy books across your drives (planned)
+## 1.4: Find and tidy books across your drives (next)
 
 - [ ] Find scattered books across your Mac and network drives
 - [ ] See books by place: which drive or folder each is kept on
