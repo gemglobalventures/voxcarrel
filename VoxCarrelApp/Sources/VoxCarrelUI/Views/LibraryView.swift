@@ -475,7 +475,7 @@ private struct StatusBarStrip: View {
                     if model.chooseStatusItem(item.id) { openSettings() }
                 } label: {
                     Text(item.text)
-                        .foregroundStyle(item.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(item.isWarning ? AnyShapeStyle(.warning) : AnyShapeStyle(.secondary))
                 }
                 .buttonStyle(.plain)
                 .help(item.help)

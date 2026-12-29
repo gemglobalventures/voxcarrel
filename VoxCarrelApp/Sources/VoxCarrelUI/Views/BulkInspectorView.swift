@@ -40,7 +40,7 @@ struct BulkInspectorView: View {
                         if let note = draft.note(for: field) {
                             Label(note, systemImage: "exclamationmark.triangle")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(.warning)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("inspector.bulk.\(field.rawValue).note")
                         }

@@ -516,7 +516,7 @@ private struct OfferLayout: View {
                 if let reason {
                     Text(reason)
                         .font(.caption)
-                        .foregroundStyle(reasonIsWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(reasonIsWarning ? AnyShapeStyle(.warning) : AnyShapeStyle(.secondary))
                         .lineLimit(3)
                         .help(reason)
                         .accessibilityIdentifier("lookup.offer.\(id).reason")

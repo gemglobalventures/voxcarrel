@@ -83,7 +83,7 @@ struct MergeBooksSheet: View {
 
             Label(state.summary, systemImage: state.willNeedAttention ? "exclamationmark.triangle" : "info.circle")
                 .font(.callout)
-                .foregroundStyle(state.willNeedAttention ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .foregroundStyle(state.willNeedAttention ? AnyShapeStyle(.warning) : AnyShapeStyle(.secondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("merge.summary")
 
@@ -195,7 +195,7 @@ private struct MergeFileRowView: View {
             if row.isChanged {
                 Text("Changed")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize()
                     .help("You gave this file another role than VoxCarrel would")
                     .accessibilityIdentifier("merge.file.\(row.id).changed")

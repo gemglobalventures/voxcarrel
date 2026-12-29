@@ -150,7 +150,7 @@ extension EditionVerdict {
     var badgeTint: Color {
         switch self {
         case .sameEdition: .green
-        case .differentEdition, .unknown: .orange
+        case .differentEdition, .unknown: .warning
         }
     }
 

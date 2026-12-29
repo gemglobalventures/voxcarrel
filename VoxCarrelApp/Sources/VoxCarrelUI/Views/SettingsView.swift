@@ -115,7 +115,7 @@ private struct GeneralSettings: View {
                 if let note = model.librarySyncNote {
                     Label(note, systemImage: "icloud")
                         .font(.callout)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.warning)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("settings.librarySyncNote")
                 }
@@ -565,7 +565,7 @@ private struct HardcoverAccountSettings: View {
             if let problem = model.hardcoverProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings.hardcover.problem")
             }
@@ -603,7 +603,7 @@ private struct AudibleAccountSettings: View {
                             ForEach(health) { line in
                                 Label(line.text, systemImage: line.isWorking ? "checkmark.circle" : "exclamationmark.triangle")
                                     .font(.callout)
-                                    .foregroundStyle(line.isWorking ? Color.secondary : Color.orange)
+                                    .foregroundStyle(line.isWorking ? Color.secondary : Color.warning)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .accessibilityIdentifier("settings.audible.health.\(line.id)")
                             }
@@ -741,7 +741,7 @@ private struct ReadwiseSettings: View {
             if let problem = model.readwiseProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings.readwise.problem")
             }
@@ -915,7 +915,7 @@ private struct SourceRow: View {
             if let note = row.note {
                 Label(note, systemImage: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings.source.\(row.source.rawValue).note")
             }

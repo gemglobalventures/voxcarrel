@@ -45,7 +45,7 @@ struct FolderLayoutSettings: View {
             if let unreadable = model.layoutUnreadableText {
                 Label(unreadable, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings.layout.unreadable")
             }

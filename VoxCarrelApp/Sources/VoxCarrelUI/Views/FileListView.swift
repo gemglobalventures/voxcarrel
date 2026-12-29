@@ -121,7 +121,7 @@ private struct FileItem: View {
             if let problem = file.file.writeProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("inspector.file.\(file.id).writeProblem")
@@ -129,7 +129,7 @@ private struct FileItem: View {
             if let problem = file.lengthProblemText {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("inspector.file.\(file.id).lengthProblem")
@@ -137,7 +137,7 @@ private struct FileItem: View {
             ForEach(file.findingLines) { line in
                 Label(line.text, systemImage: "stethoscope")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("inspector.file.\(file.id).checkFinding.\(line.id)")

@@ -39,7 +39,7 @@ struct ManageGenresSheet: View {
             if let problem = manager.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("genres.manage.problem")
             }

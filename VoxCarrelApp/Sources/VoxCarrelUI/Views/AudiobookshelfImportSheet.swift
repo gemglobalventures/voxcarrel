@@ -102,7 +102,7 @@ struct AudiobookshelfImportSheet: View {
             if let problem = session.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("abs.import.problem")
             }

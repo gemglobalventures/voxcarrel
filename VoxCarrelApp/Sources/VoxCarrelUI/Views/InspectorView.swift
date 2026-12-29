@@ -337,7 +337,7 @@ struct InspectorPane<Content: View>: View {
 
 /// The colour of everything that says "there are edits not yet saved".
 enum EditedMark {
-    static let tint = Color.orange
+    static let tint = Color.warning
 }
 
 /// A pencil and a few words across the top of the inspector while there are edits not

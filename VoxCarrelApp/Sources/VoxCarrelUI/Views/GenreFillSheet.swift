@@ -152,7 +152,7 @@ struct GenreFillSheet: View {
     private func problemLabel(_ problem: String) -> some View {
         Label(problem, systemImage: "exclamationmark.triangle")
             .font(.callout)
-            .foregroundStyle(.orange)
+            .foregroundStyle(.warning)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("genres.fill.problem")
     }

@@ -186,7 +186,7 @@ private struct EntryRow: View {
                             // IH6: the caution mark says what, when pointed at.
                             Image(systemName: ImportReview.questionSymbol)
                                 .font(.caption)
-                                .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
+                                .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.warning))
                                 .help(question)
                                 .accessibilityLabel(question)
                                 .accessibilityIdentifier("review.entry.\(index).question")
@@ -238,7 +238,7 @@ private struct EntryRow: View {
 
     private func statusStyle(_ status: ImportReview.Status) -> AnyShapeStyle {
         if isSelected { return AnyShapeStyle(.primary) }
-        return status.isBlocking ? AnyShapeStyle(.red) : AnyShapeStyle(.orange)
+        return status.isBlocking ? AnyShapeStyle(.red) : AnyShapeStyle(.warning)
     }
 
     private var included: Binding<Bool> {
@@ -434,7 +434,7 @@ private struct EntryDetail: View {
                     if let problem = review.sameFolderProblem(of: entry.id) {
                         Label(problem, systemImage: "exclamationmark.triangle")
                             .font(.callout)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.warning)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("review.sameFolderProblem")
                     }
@@ -590,7 +590,7 @@ private struct StandingOut: ViewModifier {
         if isOn {
             content
                 .buttonStyle(.borderedProminent)
-                .tint(.orange)
+                .tint(.warning)
         } else {
             content
         }

@@ -74,7 +74,7 @@ struct ReadwiseBooksSheet: View {
                     if problem.remedy == .signIn, let why = model.readwiseProblem, why != ReadwiseText.ended {
                         Label(why, systemImage: "exclamationmark.triangle")
                             .font(.callout)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
