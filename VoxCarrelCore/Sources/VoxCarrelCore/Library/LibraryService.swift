@@ -681,7 +681,8 @@ public final class LibraryService {
 
     /// An image saved with `saveUndoImage`, or nil when it is gone.
     func undoImage(named name: String, token: String) -> CoverImage? {
-        (try? Data(contentsOf: undoFolder(token).appendingPathComponent(name))).map(CoverImage.stored)
+        guard isKept(name, token: token) else { return nil }
+        return (try? Data(contentsOf: undoFolder(token).appendingPathComponent(name))).map(CoverImage.stored)
     }
 
     /// What to remember about a file's own cover before a write that will change it.
@@ -698,9 +699,17 @@ public final class LibraryService {
         return try saveUndoImage(image, token: token)
     }
 
+    /// False where a link stands in the place of the undo folder: what it leads to is not
+    /// this library's to clear.
+    private var holdsUndoData: Bool {
+        var info = stat()
+        return lstat(layout.undoFolder.path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+    }
+
     /// Removes one operation's undo data, and the undo folder itself once it is empty.
     func removeUndoData(token: String) {
         let fm = FileManager.default
+        guard Self.isUndoFileName(token), holdsUndoData else { return }
         try? fm.removeItem(at: undoFolder(token))
         if let left = try? fm.contentsOfDirectory(atPath: layout.undoFolder.path), left.isEmpty {
             try? fm.removeItem(at: layout.undoFolder)
@@ -713,7 +722,7 @@ public final class LibraryService {
     /// cannot be told.
     func discardUndoData(except token: String?) {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: layout.undoFolder.path), !names.isEmpty else { return }
+        guard holdsUndoData, let names = try? fm.contentsOfDirectory(atPath: layout.undoFolder.path), !names.isEmpty else { return }
         var kept: Set<String> = token.map { [$0] } ?? []
         guard let batches = try? store.batches() else { return }
         for batch in batches {
@@ -901,6 +910,14 @@ public final class LibraryService {
             Dictionary(files.map { ($0.record.to, $0.stamp) }, uniquingKeysWith: { first, _ in first })
         }
 
+        // A note says what these files were, and is not to say which files they are.
+        let names = Set(moves.flatMap { [$0.from, $0.to] })
+        func read(_ data: Data) -> [FileToMoveBack]? {
+            (try? JSONDecoder().decode([FileToMoveBack].self, from: data)).flatMap { files in
+                files.allSatisfy { moves.contains($0.record) && names.contains($0.place ?? $0.record.to) } ? files : nil
+            }
+        }
+
         var files: [FileToMoveBack]?
         var afresh = records
         // What `moved-back` says, where it is there, and the files in it where they are now.
@@ -914,7 +931,7 @@ public final class LibraryService {
                 // One that could not be written in full has no files in it. One by 1.2, or from
                 // before the tags were back, has the sizes and dates from before them: a file
                 // whose tags were written since is not recognised by it.
-                var back = (try? JSONDecoder().decode([FileToMoveBack].self, from: data)) ?? []
+                var back = read(data) ?? []
                 if back.contains(where: { $0.isByName == true }) { back = [] }
                 let places = try placesSince(back)
                 let areBack = zip(back, places).filter { $0.record.from == $1 }.map(\.0.record.to)
@@ -930,7 +947,7 @@ public final class LibraryService {
                 }
             } else if try Self.stampNow(begun) != nil {
                 let data = Result { try Data(contentsOf: begun) }
-                files = (try? data.get()).flatMap { try? JSONDecoder().decode([FileToMoveBack].self, from: $0) }
+                files = (try? data.get()).flatMap(read)
                 // A note that cannot be read is no hindrance where nothing was moved yet.
                 if files == nil {
                     guard try movesInForce(moves).count == moves.count else {
@@ -1323,6 +1340,11 @@ public final class LibraryService {
     func commit(_ operation: PendingOperation, label: String) throws -> [Book] {
         var change = LibraryChange()
         change.writes = operation.writes
+        if operation.merge == nil {
+            for (index, snapshot) in operation.snapshots.enumerated() where index < change.writes.count {
+                change.writes[index].bookBefore = snapshot.bookBefore
+            }
+        }
         change.deletedBookIds = operation.deletedBookIds
         change.sentRecordMoves = operation.sentRecordMoves
         change.membershipsAdded = operation.membershipsAdded
@@ -1399,6 +1421,20 @@ public final class LibraryService {
         return books
     }
 
+    /// Whether another Mac took this operation for one that was cut short, has put its files back
+    /// and thrown its record away. A record that only cannot be reached now is still there.
+    private func wasPutBackElsewhere(_ operation: PendingOperation) -> Bool {
+        guard currentWork?.wasTakenAway == true else { return false }
+        if operation.partsOrder != nil {
+            return readPartsOrderIntent().map { $0.token != operation.token } ?? isTrulyMissing(partsOrderIntentURL)
+        }
+        if operation.merge != nil {
+            return readMergeIntent().map { $0.token != operation.token } ?? isTrulyMissing(mergeIntentURL)
+        }
+        if operation.recordsMoves { return isTrulyMissing(saveRecordURL(operation.token)) }
+        return operation.snapshots.contains { !$0.audioMends.isEmpty } && isTrulyMissing(mendIntentURL(operation.token))
+    }
+
     /// Puts the disk back as it was before an operation that could not be committed:
     /// book by book, newest first, the transfers are reversed and the earlier tags written
     /// back on a best-effort basis; then the operation's undo data is removed. The cover
@@ -1411,15 +1447,30 @@ public final class LibraryService {
         let fm = FileManager.default
         var stranded: [String] = []
         var mayBePutBack = operation.leftPartsOut || operation.leftFilesOut
-        if operation.recordsMoves {
-            // Another Mac took this for cut short, and has put the files back.
-            guard hasSaveRecord(operation.token) else { return [] }
-            noteGoingBack(token: operation.token)
-        }
+        // Another Mac took this for cut short, and has put back what it moved or mended. Done
+        // twice, parts that exchanged names would have each other's again.
+        let isBack = wasPutBackElsewhere(operation)
+        if operation.recordsMoves, !isBack { noteGoingBack(token: operation.token) }
         var areBack: [Int64] = []
         for index in operation.writes.indices.reversed() {
-            let records = operation.itemRecords[index]
-            let states = operation.snapshots[index].fileStates
+            var records = operation.itemRecords[index]
+            var states = operation.snapshots[index].fileStates
+            let tookNames = !Set(records.map(\.to)).isDisjoint(with: records.map(\.from))
+            if isBack, !records.isEmpty || !operation.snapshots[index].audioMends.isEmpty {
+                // Only what was moved after all is still to go back, and only while the catalogue
+                // has the book as it was: else the other Mac has done something with it since.
+                let before = operation.snapshots[index]
+                guard let rows = try? store.files(bookId: before.bookId), rows.map(\.path) == before.filesBefore.map(\.path) else { continue }
+                records = records.filter { fm.fileExists(atPath: $0.to) && !fm.fileExists(atPath: $0.from) }
+                if records.isEmpty { continue }
+                // Where a name was another's too, the file there now may not be the one meant.
+                if tookNames {
+                    stranded += records.map { "\($0.to) (from \($0.from))" }
+                    continue
+                }
+                let moved = Set(records.map(\.to))
+                states = states.filter { moved.contains($0.pathAfter) }
+            }
             // Length headers the operation rewrote go back first: no file was moved since.
             for repair in operation.snapshots[index].headerRepairs {
                 try? headerRepair.restore(repair, at: URL(fileURLWithPath: repair.pathAfter))
@@ -1449,7 +1500,7 @@ public final class LibraryService {
                 // Not those that took each other's names: until they are back, what they are now is
                 // how they are known, and they are given their tags then.
                 let copies = Set(records.filter(\.wasCopy).map(\.to))
-                let areMixed = operation.recordsMoves && !Set(records.map(\.to)).isDisjoint(with: records.map(\.from))
+                let areMixed = operation.recordsMoves && tookNames
                 for state in states
                 where !areMixed && !copies.contains(state.pathAfter) && fm.fileExists(atPath: state.pathAfter) {
                     try? restoreFile(state, at: state.pathAfter, token: operation.token)
@@ -1458,10 +1509,11 @@ public final class LibraryService {
             }
         }
         // What would still put a file back is not thrown away here.
-        if mayBePutBack {
+        if mayBePutBack || (isBack && hasSaveRecord(operation.token)) {
             if hasSaveRecord(operation.token) { settleInSaveRecord(areBack, token: operation.token) }
         } else {
-            if operation.partsOrder != nil { removePartsOrderIntent() }
+            // One that is there now can be the other Mac's own.
+            if operation.partsOrder != nil, !isBack { removePartsOrderIntent() }
             if operation.recordsMoves { removeSaveRecord(operation.token) }
             removeUndoData(token: operation.token)
         }

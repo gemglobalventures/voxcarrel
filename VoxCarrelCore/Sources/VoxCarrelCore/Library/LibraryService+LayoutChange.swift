@@ -405,6 +405,7 @@ FolderMover(
                 return row
             }
             var write = LibraryChange.BookWrite(book: book, files: files)
+            write.bookBefore = item.book
             write.restoresFileIds = true
             change.writes.append(write)
             saved.books.append(
@@ -420,6 +421,7 @@ FolderMover(
                     needsAttentionBefore: book.needsAttention))
             book.needsAttention = true
             var write = LibraryChange.BookWrite(book: book, files: try store.files(bookId: id))
+            write.bookBefore = book
             write.restoresFileIds = true
             change.writes.append(write)
         }

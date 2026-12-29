@@ -181,7 +181,7 @@ struct ImportShowView: View {
             let now = Date()
             guard shown == nil || show.done == show.total || now.timeIntervalSince(lastDrawn) > 0.14 else { return }
             lastDrawn = now
-            withAnimation(Motion.land) { shown = show }
+            withAnimation(reduceMotion ? nil : Motion.land) { shown = show }
         }
     }
 

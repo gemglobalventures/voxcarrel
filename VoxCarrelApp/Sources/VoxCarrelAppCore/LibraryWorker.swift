@@ -1584,11 +1584,14 @@ public actor LibraryWorker {
     /// Removes each in turn; returns the ids that could not be removed, with why.
     public func removeBooks(ids: [Int64], moveFilesToTrash: Bool) -> [(id: Int64, reason: String)] {
         var failures: [(id: Int64, reason: String)] = []
-        for id in bookIds(ids) {
-            do {
-                try service.removeBook(id: id, moveFilesToTrash: moveFilesToTrash)
-            } catch {
-                failures.append((id, UserMessage.text(for: error)))
+        // Other Macs are told once, not for each book.
+        service.holdingLibrary {
+            for id in bookIds(ids) {
+                do {
+                    try service.removeBook(id: id, moveFilesToTrash: moveFilesToTrash)
+                } catch {
+                    failures.append((id, UserMessage.text(for: error)))
+                }
             }
         }
         return failures
@@ -1724,9 +1727,24 @@ public actor LibraryWorker {
         return ReencodeDone(report, names: (try? partNames(ofBook: bookId)) ?? [:])
     }
 
+    /// The rows of the files of a book, read once for all the files of it that are asked after.
+    private struct RowsOnce {
+        let store: LibraryStore
+        private var known: [Int64: [BookFile]] = [:]
+
+        init(_ store: LibraryStore) { self.store = store }
+
+        mutating func of(_ bookId: Int64) throws -> [BookFile] {
+            if let rows = known[bookId] { return rows }
+            let rows = try store.files(bookId: bookId)
+            known[bookId] = rows
+            return rows
+        }
+    }
+
     /// The row of a file to mend as it is now.
-    private func row(of wanted: MendWanted) throws -> (id: Int64, file: BookFile) {
-        let rows = try store.files(bookId: wanted.bookId)
+    private func row(of wanted: MendWanted, in once: inout RowsOnce) throws -> (id: Int64, file: BookFile) {
+        let rows = try once.of(wanted.bookId)
         guard let file = rows.first(where: { $0.id == wanted.fileId }) ?? rows.first(where: { $0.path == wanted.path }),
               let id = file.id
         else { throw LibraryError.fileNotFound(wanted.fileId) }
@@ -1736,9 +1754,10 @@ public actor LibraryWorker {
     /// How many of the files are listened to again before they are filled with silence: what
     /// is known of their damage is of another file, or not all of it was kept.
     func listensBeforeMending(_ wanted: [MendWanted]) throws -> Int {
-        try wanted.filter { item in
+        var rows = RowsOnce(store)
+        return try wanted.filter { item in
             guard item.kinds.contains(.silence) else { return false }
-            let file = try row(of: item).file, url = store.url(for: file)
+            let file = try row(of: item, in: &rows).file, url = store.url(for: file)
             guard let listen = file.checked?.listen else { return false }
             return listen.result(for: url) == nil && !(listen.silenceRefused != nil && listen.describes(fileAt: url))
         }.count
@@ -1747,9 +1766,10 @@ public actor LibraryWorker {
     /// The chapters these mends would write. A file that has none to write is left out of it.
     func chaptersToWrite(_ wanted: [MendWanted], isAll: Bool) throws -> MendChapters {
         var sheet = MendChapters(files: [], wanted: [], isAll: isAll)
+        var rows = RowsOnce(store)
         for var item in wanted {
             if item.kinds.contains(.chapters) {
-                let (id, file) = try row(of: item)
+                let (id, file) = try row(of: item, in: &rows)
                 if let chapters = try service.plannedChapters(fileId: id) {
                     guard let stamp = stamp(of: store.url(for: file)) else { throw LibraryError.booksNotReachable }
                     item.chapters = chapters
@@ -1772,8 +1792,9 @@ public actor LibraryWorker {
     ) throws -> MendDone {
         var done = MendDone()
         var asked: [(fileId: Int64, kinds: Set<AudioMendKind>)] = []
+        var rows = RowsOnce(store)
         for item in wanted {
-            let (id, file) = try row(of: item)
+            let (id, file) = try row(of: item, in: &rows)
             var kinds = item.kinds
             if kinds.contains(.chapters), let shown = item.chapters, try service.plannedChapters(fileId: id) != shown {
                 done.refused.append(UserMessage.leftLine(store.url(for: file).lastPathComponent, MendText.chaptersChanged))

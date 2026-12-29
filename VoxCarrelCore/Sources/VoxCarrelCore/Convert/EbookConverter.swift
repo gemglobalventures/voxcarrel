@@ -173,6 +173,7 @@ extension LibraryService {
                 of: book, in: Self.appOnlyFields(files: workingFiles(for: newRows), hasStoredCover: false))
             var change = LibraryChange()
             change.writes = [.init(book: updated, files: newRows)]
+            change.writes[0].bookBefore = book
             change.cutsJournalThrough = try newestBatchInvolving(bookId: bookId, files: rows.map { store.url(for: $0) })
             try beforeCommit?()
             try store.apply(change)

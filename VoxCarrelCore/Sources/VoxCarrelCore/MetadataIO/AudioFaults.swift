@@ -8,7 +8,9 @@ struct PartsNotCompared: Error {}
 /// BookMend's findings as Check Files keeps them.
 public enum AudioFaults {
     /// What is wrong with how an M4B or M4A is put together: its index, the length it
-    /// states and its chapter lists. Nothing is decoded. An MP3 has none of these.
+    /// states and its chapter lists. Nothing is decoded. An MP3 has no index or chapter list,
+    /// and the length it states is `MP3Length`'s to check, which has its own repair: BookMend
+    /// finds it too, and it would be said twice.
     ///
     /// A file BookMend cannot make sense of gives nothing, as the other readers of
     /// Check Files already say that it is bad.

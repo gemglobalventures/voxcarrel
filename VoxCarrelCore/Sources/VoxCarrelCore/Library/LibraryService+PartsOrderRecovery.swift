@@ -110,7 +110,7 @@ extension LibraryService {
     func readPartsOrderIntent() -> PartsOrderIntent? {
         guard let data = try? Data(contentsOf: partsOrderIntentURL),
               let intent = try? JSONDecoder().decode(PartsOrderIntent.self, from: data),
-              intent.version <= PartsOrderIntent.currentVersion
+              intent.version <= PartsOrderIntent.currentVersion, Self.isUndoFileName(intent.token)
         else { return nil }
         return intent
     }
@@ -166,6 +166,7 @@ extension LibraryService {
             PartsOrderRecovery(unresolved: files, problem: began + reason)
         }
 
+        guard areOwn(intent.files) else { return stopped(Self.notOwn(partsOrderIntentURL), []) }
         let places: [URL]
         do {
             let now = try partsNow(intent.files)
@@ -274,7 +275,7 @@ extension LibraryService {
         guard files.filter({ $0.stamp == file.stamp }).count == 1 else { return false }
         let folder = undoFolder(token)
         let kept = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
-            .filter { $0.hasSuffix(".orig") }.map { folder.appendingPathComponent($0, isDirectory: false) }
+            .filter { $0.hasSuffix(".orig") && isKept($0, token: token) }.map { folder.appendingPathComponent($0, isDirectory: false) }
             .filter { FileStamp(fileAt: $0) == file.stamp }
         return kept.count == 1 && putKeptFile(kept[0], inPlaceOf: home, before: file.stamp)
     }

@@ -210,7 +210,7 @@ extension LibraryService {
     /// too where that cannot be told now: nothing there can be read or changed either.
     func isInsideLibrary(_ path: String) -> Bool {
         let parts = (path as NSString).pathComponents
-        guard !parts.isEmpty, !path.hasPrefix("/"), !parts.contains("..") else { return false }
+        guard !parts.isEmpty, !path.hasPrefix("/"), !parts.contains(".."), !path.utf8.contains(0) else { return false }
         func real(_ url: URL) -> String? {
             guard let found = realpath(url.path, nil) else { return nil }
             defer { free(found) }

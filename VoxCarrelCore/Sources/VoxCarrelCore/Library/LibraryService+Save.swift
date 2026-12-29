@@ -295,6 +295,8 @@ extension LibraryService {
         if !written.isEmpty {
             let parts = Self.partPositions(for: files.map(\.role))
             for index in files.indices where written.contains(index) {
+                // Put back by another Mac, a name is another file's: the commit says so.
+                if currentWork?.wasTakenAway == true { break }
                 writeTags(
                     metadata, cover: edit.cover, part: parts[index], to: &files[index],
                     restorePart: partsBefore[ordered[index].id] ?? nil, coverBefore: coversBefore[index],

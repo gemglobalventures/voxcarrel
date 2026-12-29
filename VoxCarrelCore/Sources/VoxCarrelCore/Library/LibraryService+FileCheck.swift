@@ -208,6 +208,8 @@ extension LibraryService {
     /// Not undone by Undo. A book kept where its files are is not touched.
     public func repairEbook(fileId: Int64) throws -> EbookRepairReport {
         try refuseWhileLayoutChangeIsInterrupted()
+        let work = try startWork()
+        defer { withExtendedLifetime(work) {} }
         guard let file = try store.file(id: fileId), let bookId = file.bookId else { throw LibraryError.fileNotFound(fileId) }
         guard let book = try store.book(id: bookId) else { throw LibraryError.bookNotFound(bookId) }
         guard file.format == .epub, !book.keptOutside else { throw EpubRepair.Failure.leftAlone }

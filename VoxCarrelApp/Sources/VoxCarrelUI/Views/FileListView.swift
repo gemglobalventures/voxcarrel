@@ -10,8 +10,11 @@ struct FileListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(detail.files) { file in
-                FileItem(file: file)
+            // Only those in sight are drawn: a book can have hundreds of parts.
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(detail.files) { file in
+                    FileItem(file: file)
+                }
             }
             if detail.showsMendAll {
                 Button(detail.mendAllTitle) { Task { await model.mendAll() } }

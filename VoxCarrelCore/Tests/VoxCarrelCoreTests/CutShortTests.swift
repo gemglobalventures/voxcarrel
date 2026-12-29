@@ -409,6 +409,40 @@ import VoxCarrelFixtures
         #expect(try allAreThere(f.store) && f.store.files(bookId: 1).first?.path == "Ann Lee/One/One.m4b")
     }
 
+    // CS31: nor does it take back what the other has done since: the same rename again, or new
+    // details. A file it did move after it was taken for dead goes back.
+    @Test(arguments: ["rename", "details", "moved"]) func CS31_whatTheOtherDidSinceStays(since: String) throws {
+        let f = try F()
+        f.service.sharing = sharing("Ann")
+        let id = try f.importNew([try f.makeM4B("a.m4b", tags: F.meta("One", "Ann Lee"))], F.meta("One", "Ann Lee"))
+        let other = reopened(f)
+        other.sharing = sharing("Bo")
+        f.service.beforeCommit = {
+            try FileManager.default.removeItem(at: f.service.layout.hiddenFolder.appendingPathComponent("working-Ann.json"))
+            #expect(try other.reconcile().savePutBack == 1)
+            switch since {
+            case "rename": try other.renamePerson(.authors, from: "Ann Lee", to: "Anna Lee")
+            case "details":
+                var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+                edit.metadata.summary = "New words"
+                _ = try other.save([edit])
+            default:
+                let goal = f.lib("Anna Lee/One/One.m4b")
+                try FileManager.default.createDirectory(at: goal.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: f.lib("Ann Lee/One/One.m4b"), to: goal)
+            }
+        }
+        #expect(throws: LibraryError.libraryInUse("another Mac")) {
+            try f.service.renamePerson(.authors, from: "Ann Lee", to: "Anna Lee")
+        }
+        f.service.beforeCommit = nil
+        let url = f.store.url(for: try #require(try f.store.files(bookId: id).first))
+        #expect(try allAreThere(f.store))
+        let book = try #require(try f.store.book(id: id)), tags = try f.tags(url)
+        #expect(book.authors == [since == "rename" ? "Anna Lee" : "Ann Lee"] && tags.authors == book.authors)
+        if since == "details" { #expect(book.summary == "New words" && tags.summary == "New words") }
+    }
+
     // CS20: files out of reach are waited for, not forgotten.
     @Test func CS20_filesOutOfReachAreWaitedFor() throws {
         let f = try F()
@@ -425,6 +459,25 @@ import VoxCarrelFixtures
         try FileManager.default.moveItem(at: away, to: place)
         #expect(try reopened(f).reconcile().savePutBack == 1)
         #expect(try allAreThere(f.store))
+    }
+
+    // CS30: a book that was on its way into an author's folder that is a link is put back too,
+    // as others are there. If it is the first, it is not known whose link it is: it waits.
+    @Test(arguments: [true, false]) func CS30_aBookOnItsWayBeyondALinkIsPutBack(othersAreThere: Bool) throws {
+        let f = try F()
+        let place = f.base.appendingPathComponent("Elsewhere", isDirectory: true)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: f.lib("Ann Lee"), withDestinationURL: place)
+        if othersAreThere { _ = try f.importNew([try f.makeEPUB("b.epub")], F.meta("Two", "Ann Lee")) }
+        let id = try f.importNew([try f.makeM4B("a.m4b", tags: F.meta("One", "Bo"))], F.meta("One", "Bo"))
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.metadata.authors = ["Ann Lee"]
+        cutShort(f) { _ = try f.service.save([edit]) }
+        let report = try reopened(f).reconcile()
+        #expect(report.savePutBack == (othersAreThere ? 1 : 0))
+        #expect(try allAreThere(f.store) == othersAreThere)
+        #expect(report.saveWaiting == (othersAreThere ? [] : ["One"]))
+        #expect(f.hiddenTree().contains { $0.hasPrefix("save-") } == !othersAreThere)
     }
 
     // CS21: files under each other's names that cannot be told apart are told of, once.

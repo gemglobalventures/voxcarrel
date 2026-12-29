@@ -51,6 +51,10 @@ public struct LibraryChange: Sendable {
         /// For undo: insert the file rows under the ids they carry instead of fresh ones,
         /// so that a restored book's files are the rows they were. The ids must be free.
         var restoresFileIds = false
+        /// The book as the operation read it, when it began. Work on files takes long, and
+        /// another Mac can have changed how far the book was read since: that is kept, unless
+        /// the operation changes it too.
+        var bookBefore: Book?
         /// When set, these replace the started and finished lines `apply` would write for
         /// this book: each is one finished line, written with the change's batch.
         public var readings: [PlannedReading]?
@@ -282,6 +286,7 @@ extension LibraryStore {
             for write in change.writes {
                 var book = write.book
                 let before = undoes ? nil : try book.id.flatMap { try Book.fetchOne(db, key: $0) }
+                if let was = write.bookBefore, let before, book.hasSameReading(as: was) { book.takeReading(of: before) }
                 let formsBefore = undoes ? nil : try book.id.map { try Self.forms(ofBook: $0, in: db) }
                 if book.id == nil {
                     try book.insert(db)

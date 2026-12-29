@@ -16,6 +16,13 @@ final class LibraryWork {
         var name: String
         /// Another at each writing. The clocks of two Macs and a drive need not agree.
         var beat: Int
+
+        /// Its name as it is shown: it comes from a file others can write.
+        var shownName: String {
+            let plain = name.unicodeScalars.filter { !$0.properties.generalCategory.isUnseen }
+            let text = String(String.UnicodeScalarView(plain)).trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)
+            return text.isEmpty ? "another Mac" : String(text)
+        }
     }
 
     private let url: URL
@@ -25,18 +32,27 @@ final class LibraryWork {
         url = folder.appendingPathComponent(Self.prefix + mac + ".json", isDirectory: false)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var note = Note(mac: mac, name: name, beat: Int.random(in: 0..<1_000_000))
-        guard let first = try? JSONEncoder().encode(note), (try? first.write(to: url)) != nil else { return nil }
+        // Nothing is written through a link that stands there.
+        guard let first = try? JSONEncoder().encode(note) else { return nil }
+        if !Self.write(first, to: url, O_CREAT) {
+            unlink(url.path)
+            guard Self.write(first, to: url, O_CREAT) else { return nil }
+        }
         timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "voxcarrel.library-work", qos: .utility))
         timer.schedule(deadline: .now() + seconds, repeating: seconds)
         timer.setEventHandler { [url] in
             note.beat += 1
             guard let data = try? JSONEncoder().encode(note) else { return }
             // Never made again: once it has been taken away the work is over.
-            let descriptor = open(url.path, O_WRONLY | O_TRUNC | O_CLOEXEC)
-            guard descriptor >= 0 else { return }
-            try? FileHandle(fileDescriptor: descriptor, closeOnDealloc: true).write(contentsOf: data)
+            _ = Self.write(data, to: url)
         }
         timer.resume()
+    }
+
+    private static func write(_ data: Data, to url: URL, _ flags: Int32 = 0) -> Bool {
+        let descriptor = open(url.path, O_WRONLY | O_TRUNC | O_CLOEXEC | O_NOFOLLOW | flags, 0o644)
+        guard descriptor >= 0 else { return false }
+        return (try? FileHandle(fileDescriptor: descriptor, closeOnDealloc: true).write(contentsOf: data)) != nil
     }
 
     deinit {
@@ -47,21 +63,37 @@ final class LibraryWork {
 
     /// Whether another Mac took this one's note away, having heard nothing for so long (it slept,
     /// or the drive did not answer) that it took the work for cut short.
+    /// Once it was, it stays so: tags may have been left out because of it.
+    private var hasGone = false
     var wasTakenAway: Bool {
         var info = stat()
-        return lstat(url.path, &info) != 0 && errno == ENOENT
+        if !hasGone { hasGone = lstat(url.path, &info) != 0 && errno == ENOENT }
+        return hasGone
     }
 
     static func notes(in folder: URL) -> [(url: URL, note: Note?)] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(prefix) }.map {
             let url = folder.appendingPathComponent($0, isDirectory: false)
             return (url, read(url))
+        }.filter { item in
+            var info = stat()
+            return lstat(item.url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
         }
     }
 
     /// Nil while it is being written, too.
     static func read(_ url: URL) -> Note? {
         (try? Data(contentsOf: url, options: .uncached)).flatMap { try? JSONDecoder().decode(Note.self, from: $0) }
+    }
+}
+
+private extension Unicode.GeneralCategory {
+    /// Line breaks, and marks that turn the text after them round.
+    var isUnseen: Bool {
+        switch self {
+        case .control, .format, .lineSeparator, .paragraphSeparator: true
+        default: false
+        }
     }
 }
 
@@ -101,6 +133,13 @@ extension LibraryService {
         return work
     }
 
+    /// Runs several operations one after another, telling other Macs once and not for each.
+    public func holdingLibrary<T>(_ body: () throws -> T) rethrows -> T {
+        let work = holdLibrary()
+        defer { withExtendedLifetime(work) {} }
+        return try body()
+    }
+
     /// Begins an operation on files, once nothing refuses it: tells other Macs, makes sure none
     /// began at the same moment, and puts right what a save cut short has left.
     /// - Returns: What is to be kept until the operation is over.
@@ -131,7 +170,7 @@ extension LibraryService {
             Thread.sleep(forTimeInterval: min(0.5, sharing.beat / 2))
             for (index, other) in others.enumerated() {
                 guard let now = LibraryWork.read(other.url) else { continue }
-                if let before = other.note, now.beat != before.beat { return now.name }
+                if let before = other.note, now.beat != before.beat { return now.shownName }
                 others[index].note = now
             }
             if others.allSatisfy({ FileStamp.fileNumber(at: $0.url) == nil }) { return nil }

@@ -597,7 +597,7 @@ extension LibraryService {
     /// a file in the operation's own undo folder is read, whatever the snapshot says.
     /// - Throws: When it could not be read now.
     private func mendRecord(_ name: String, token: String) throws -> UndoRecord? {
-        guard Self.isUndoFileName(name) else { return nil }
+        guard Self.isUndoFileName(name), !leadsAway(undoFolder(token)) else { return nil }
         let url = undoFolder(token).appendingPathComponent(name)
         var info = stat()
         guard lstat(url.path, &info) == 0 else {
@@ -614,7 +614,7 @@ extension LibraryService {
     /// Whether a name can be that of a file in an operation's own undo folder, and not lead
     /// out of it.
     static func isUndoFileName(_ name: String) -> Bool {
-        !name.isEmpty && !name.contains("/") && name != "." && name != ".."
+        !name.isEmpty && !name.utf8.contains(UInt8(ascii: "/")) && !name.utf8.contains(0) && name != "." && name != ".."
     }
 
     /// Whether nothing is at a path though its place can be read: the library's folder is

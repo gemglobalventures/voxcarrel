@@ -597,11 +597,13 @@ extension LibraryService {
         // MB4, MB6: one batch, all or nothing.
         let records: [MoveRecord]
         do {
+            // Without its record nothing would put the files back.
+            try stopIfTakenOver()
             records = try organiser.transfer(work.moves, mode: .move, pruneRoot: layout.root)
         } catch {
             removeUndoData(token: operation.token)
             // While a file could not be put back the record stays, for the next launch.
-            if case OrganiserError.rollbackIncomplete = error {} else { removeMergeIntent() }
+            if case OrganiserError.rollbackIncomplete = error {} else if readMergeIntent()?.token == operation.token { removeMergeIntent() }
             throw error
         }
         for index in files.indices { files[index].url = work.locations[index] }
@@ -620,6 +622,8 @@ extension LibraryService {
         let partsAfter = Self.partPositions(for: files.map(\.role))
         var tagsWritten = 0
         for index in files.indices where writes[index] {
+            // Put back by another Mac, a name is another file's: the commit says so.
+            if currentWork?.wasTakenAway == true { break }
             writeTags(
                 merged.metadata, cover: .keep, part: partsAfter[index], to: &files[index],
                 restorePart: ordered[index].row.id.flatMap { partBefore[$0] }, coverBefore: nil,
@@ -711,7 +715,8 @@ extension LibraryService {
             _ = try commit(operation, label: "Merge Books")
         } catch {
             // Every file is back. (While one could not be put back the record stays.)
-            if case LibraryError.rollbackIncomplete = error {} else { removeMergeIntent() }
+            // One that another Mac has written since is its own.
+            if case LibraryError.rollbackIncomplete = error {} else if readMergeIntent()?.token == operation.token { removeMergeIntent() }
             throw error
         }
         try mergeCheckpoint?(.committed)

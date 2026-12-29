@@ -59,6 +59,120 @@ private final class MovesEnd: FileManager, @unchecked Sendable {
         #expect(parts.isSaved(try f.service.putPartsInOrder(bookId: id, order: .tracks)))
     }
 
+    // PO1: the other Mac took this one for dead, and put the parts back. They are not
+    // exchanged again when it wakes, wherever it was.
+    @Test(arguments: [PartsOrderCheckpoint.moved, .tagged(1), .written])
+    func PO1_partsAnotherMacPutBackStayWhereTheyAre(stage: PartsOrderCheckpoint) throws {
+        let f = try F()
+        func sharing(_ mac: String) -> LibrarySharing {
+            LibrarySharing(mac: mac, name: mac, isOnNetwork: { _ in true }, beat: 0.1, patience: 1)
+        }
+        f.service.sharing = sharing("Ann")
+        let id = try parts.filed(f, tracks: ["3", "1", "2"])
+        let was = try state(f, id)
+        let other = reopened(f)
+        other.sharing = sharing("Bo")
+        f.service.partsOrderCheckpoint = {
+            guard $0 == stage else { return }
+            try FileManager.default.removeItem(at: f.service.layout.hiddenFolder.appendingPathComponent("working-Ann.json"))
+            #expect(try other.reconcile().partsOrderPutBack == "Parts")
+        }
+        #expect(throws: LibraryError.libraryInUse("another Mac")) { try f.service.putPartsInOrder(bookId: id, order: .tracks) }
+        f.service.partsOrderCheckpoint = nil
+        #expect(try state(f, id) == was)
+        try isSettled(f, id)
+    }
+
+    // PO2: the same for a mend, which is not said to be there still.
+    @Test func PO2_aMendAnotherMacPutBackIsNotSaidToBeThere() throws {
+        let f = try F()
+        func sharing(_ mac: String) -> LibrarySharing {
+            LibrarySharing(mac: mac, name: mac, isOnNetwork: { _ in true }, beat: 0.1, patience: 1)
+        }
+        f.service.sharing = sharing("Ann")
+        let file = try f.makeM4B("a.m4b", tags: F.meta("One", "Ann Lee"))
+        try MediaFixtures.moveIndexToEnd(file)
+        let id = try f.importNew([file], F.meta("One", "Ann Lee"))
+        let row = try #require(try f.store.files(bookId: id).first), fileId = try #require(row.id)
+        let was = try Data(contentsOf: f.store.url(for: row))
+        let other = reopened(f)
+        other.sharing = sharing("Bo")
+        f.service.beforeCommit = {
+            try FileManager.default.removeItem(at: f.service.layout.hiddenFolder.appendingPathComponent("working-Ann.json"))
+            #expect(try other.reconcile().recoveredMend)
+        }
+        #expect(throws: LibraryError.libraryInUse("another Mac")) { try f.service.mendAudio([(fileId, [.index])], progress: { _ in }, isCancelled: { false }) }
+        #expect(try Data(contentsOf: f.store.url(for: row)) == was)
+    }
+
+    // PO3: how far a book was read is not taken back by work that began before.
+    @Test func PO3_aStatusSetMeanwhileStays() throws {
+        let f = try F()
+        let id = try f.importNew([try f.makeM4B("a.m4b", tags: F.meta("One", "Ann Lee"))], F.meta("One", "Ann Lee"))
+        var edit = BookEdit(book: try #require(try f.store.book(id: id)))
+        edit.metadata.title = "Won"
+        let other = reopened(f)
+        f.service.beforeCommit = { try other.setReadStatus(.finished, for: [id]) }
+        _ = try f.service.save([edit])
+        f.service.beforeCommit = nil
+        let book = try #require(try f.store.book(id: id))
+        #expect(book.title == "Won" && book.readStatus == .finished && book.dateFinished != nil)
+        try f.service.undoLast()
+        #expect(try f.store.book(id: id)?.title == "One")
+    }
+
+    // PO5: what the other Mac has begun since is its own: its record stays.
+    @Test func PO5_theOthersOwnRecordStays() throws {
+        let f = try F()
+        func sharing(_ mac: String) -> LibrarySharing {
+            LibrarySharing(mac: mac, name: mac, isOnNetwork: { _ in true }, beat: 0.1, patience: 1)
+        }
+        f.service.sharing = sharing("Ann")
+        let id = try parts.filed(f, tracks: ["3", "1", "2"])
+        let was = try state(f, id)
+        let other = reopened(f)
+        other.sharing = sharing("Bo")
+        f.service.partsOrderCheckpoint = {
+            guard $0 == .written else { return }
+            try FileManager.default.removeItem(at: f.service.layout.hiddenFolder.appendingPathComponent("working-Ann.json"))
+            #expect(try other.reconcile().partsOrderPutBack == "Parts")
+            try other.writePartsOrderIntent(PartsOrderIntent(token: "Bo", bookId: id, files: []))
+        }
+        #expect(throws: LibraryError.libraryInUse("another Mac")) { try f.service.putPartsInOrder(bookId: id, order: .tracks) }
+        #expect(other.readPartsOrderIntent()?.token == "Bo")
+        other.removePartsOrderIntent()
+        #expect(try state(f, id) == was)
+    }
+
+    // PO6: a record that is not to be found is no sign that the files are back.
+    @Test func PO6_withoutItsRecordTheFilesStillGoBack() throws {
+        let f = try F()
+        let id = try parts.filed(f, tracks: ["3", "1", "2"])
+        let was = try state(f, id)
+        f.service.beforeCommit = {
+            f.service.removePartsOrderIntent()
+            throw Stopped()
+        }
+        #expect(throws: Stopped.self) { try f.service.putPartsInOrder(bookId: id, order: .tracks) }
+        f.service.beforeCommit = nil
+        #expect(try state(f, id) == was)
+    }
+
+    // PO4: several operations in a row tell other Macs once.
+    @Test func PO4_severalOperationsAreOneWork() throws {
+        let f = try F()
+        f.service.sharing = LibrarySharing(mac: "Ann", name: "Ann", isOnNetwork: { _ in true }, beat: 0.1, patience: 1)
+        let ids = try ["One", "Two"].map { try f.importNew([try f.makeEPUB("\($0).epub")], F.meta($0, "Ann Lee")) }
+        try f.service.holdingLibrary {
+            let work = try #require(f.service.currentWork)
+            for id in ids {
+                try f.service.removeBook(id: id, moveFilesToTrash: false)
+                #expect(f.service.currentWork === work && !work.wasTakenAway)
+            }
+        }
+        #expect(f.service.currentWork == nil && !f.hiddenTree().contains { $0.contains("working-") })
+    }
+
     @Test(arguments: [PartsOrderCheckpoint.recorded, .moved, .tagged(1), .tagged(2), .tagged(3), .written])
     func AM69_anOrderCutShortIsTakenBackWhenTheLibraryIsOpened(stage: PartsOrderCheckpoint) throws {
         let f = try F()

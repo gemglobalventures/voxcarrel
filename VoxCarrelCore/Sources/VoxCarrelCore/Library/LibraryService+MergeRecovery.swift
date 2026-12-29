@@ -108,7 +108,7 @@ extension LibraryService {
         removeIntent(named: MergeIntent.fileName)
     }
 
-    private func readMergeIntent() -> MergeIntent? {
+    func readMergeIntent() -> MergeIntent? {
         guard let data = try? Data(contentsOf: mergeIntentURL),
               let intent = try? JSONDecoder().decode(MergeIntent.self, from: data),
               intent.version <= MergeIntent.currentVersion
@@ -264,7 +264,7 @@ extension LibraryService {
             guard let now = FileStamp.fileNumber(at: url), now != file.identity, now != file.keptFileNumber
             else { continue }
             let kept = undoFolder(intent.token).appendingPathComponent(file.original)
-            guard fm.fileExists(atPath: kept.path) else { continue }
+            guard isKept(file.original, token: intent.token) else { continue }
             guard putKeptFile(kept, inPlaceOf: url, before: file.before) else {
                 throw MergeRestoreFailure(
                     reason: "A merge of books was interrupted, and \"\(url.lastPathComponent)\" could not be put "
@@ -321,6 +321,9 @@ extension LibraryService {
             }
             removeMergeIntent()
             return MergeRecovery()
+        }
+        guard try isOwn(intent) else {
+            return MergeRecovery(problem: "A merge of books was interrupted, and " + Self.notOwn(mergeIntentURL))
         }
         do {
             let changed = try restoreMergedFiles(intent)

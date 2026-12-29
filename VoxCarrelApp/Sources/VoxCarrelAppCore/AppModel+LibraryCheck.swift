@@ -104,7 +104,8 @@ extension AppModel {
                 || mendRecoveryIsUnresolved || partsOrderRecoveryIsUnresolved
             // On a drive with no Trash every file from before a re-encode stays, which its owner
             // knows after one telling. Nothing was looked for while something is to be put right.
-            if !layoutChangeIsUnresolved {
+            // Nor while another Mac is at work.
+            if !layoutChangeIsUnresolved, report.inUseBy == nil {
                 let new = try await worker.tellOriginals(report.reencodeOriginals)
                 if !asked { report.reencodeOriginals = new }
             }
@@ -336,7 +337,7 @@ extension AppModel {
                     + "Library > \(Self.checkNowTitle).")
         }
         if !cutShort.isEmpty {
-            summary.recoveredLayout = ([summary.recoveredLayout].compactMap { $0 } + cutShort).joined(separator: " ")
+            summary.recoveredLayout = ([summary.recoveredLayout].compactMap { $0 } + cutShort).joined(separator: "\n\n")
         }
 
         let missing = check.booksWithMissingFiles.count

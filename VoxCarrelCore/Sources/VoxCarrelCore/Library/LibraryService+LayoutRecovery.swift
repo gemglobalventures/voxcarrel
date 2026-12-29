@@ -237,6 +237,7 @@ extension LibraryService {
         let parking = layout.movingFolder
         for operation in (try? fm.contentsOfDirectory(atPath: parking.path)) ?? [] {
             let folder = parking.appendingPathComponent(operation, isDirectory: true)
+            guard !leadsAway(folder) else { continue }
             for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
                 let url = folder.appendingPathComponent(name, isDirectory: true)
                 if let identity = Self.folderIdentity(url) { found[identity] = url }
@@ -253,7 +254,7 @@ extension LibraryService {
         let parking = layout.movingFolder
         for operation in (try? fm.contentsOfDirectory(atPath: parking.path)) ?? [] {
             let folder = parking.appendingPathComponent(operation, isDirectory: true)
-            guard let names = try? fm.contentsOfDirectory(atPath: folder.path),
+            guard !leadsAway(folder), let names = try? fm.contentsOfDirectory(atPath: folder.path),
                   names.allSatisfy({ $0 == FolderMover.manifestName })
             else { continue }
             unlink(folder.appendingPathComponent(FolderMover.manifestName).path)
@@ -372,6 +373,9 @@ extension LibraryService {
             return LayoutRecovery(
                 problem: "A change of folder layout was interrupted, and the record of it cannot be read "
                     + "(\(layoutIntentURL.path))")
+        }
+        guard isOwn(intent) else {
+            return LayoutRecovery(problem: "A change of folder layout was interrupted, and " + Self.notOwn(layoutIntentURL))
         }
         // The token is read from the journal as it is, whatever else the undo data holds.
         struct Token: Decodable { var token: String }

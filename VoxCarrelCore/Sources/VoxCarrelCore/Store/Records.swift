@@ -431,6 +431,14 @@ public struct Book: Codable, Equatable, Identifiable, Sendable,
         self.dateFinished = nil
     }
 
+    func hasSameReading(as other: Book) -> Bool {
+        readStatus == other.readStatus && dateStarted == other.dateStarted && dateFinished == other.dateFinished
+    }
+
+    mutating func takeReading(of other: Book) {
+        (readStatus, dateStarted, dateFinished) = (other.readStatus, other.dateStarted, other.dateFinished)
+    }
+
     /// Sets the read status and keeps the dates consistent with it:
     /// unread clears both; in progress records when it started and clears the
     /// finish date; finished records the finish date (and a start date if none); did not

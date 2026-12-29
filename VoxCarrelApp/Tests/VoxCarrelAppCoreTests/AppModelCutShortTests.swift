@@ -34,4 +34,39 @@ import VoxCarrelFixtures
         #expect(CatalogueText.caughtUp(HeldEditsResult(caughtUp: 0, problems: ["“One” is still waiting."])) == "“One” is still waiting.")
         #expect(CatalogueText.caughtUp(HeldEditsResult(caughtUp: 1, problems: [])).hasPrefix("The changes made to 1 book"))
     }
+
+    /// What another Mac's work hides from one check is not told as new at the next.
+    @Test func whatWasToldOnceStaysToldWhileAnotherMacWorks() async throws {
+        let h = try await Harness.demo()
+        let kept = h.root.appendingPathComponent("a.before-bookmend.m4b")
+        let worker = try #require(h.model.worker)
+        #expect(try await worker.tellOriginals([kept]) == [kept])
+        #expect(try await worker.tellOriginals([kept]).isEmpty)
+
+        let hidden = h.root.appendingPathComponent(".voxcarrel")
+        try await worker.withService {
+            $0.sharing = LibrarySharing(mac: "Bo", name: "Bo", isOnNetwork: { _ in true }, beat: 0.1, patience: 5)
+        }
+        let ann = LibraryWork(in: hidden, mac: "Ann", name: "Ann's Mac", every: 0.05)
+        await h.model.checkLibraryNow()
+        #expect(h.model.libraryCheck?.inUseBy == "Ann's Mac")
+        withExtendedLifetime(ann) {}
+        #expect(try await worker.tellOriginals([kept]).isEmpty)
+    }
+
+    /// Changes that could not be written once the drive was back are said to be waiting.
+    @Test func aCatchUpThatFailsIsTold() async throws {
+        let h = try await Harness.demo()
+        let worker = try #require(h.model.worker)
+        let id = try h.id("Salt Road")
+        try await worker.withService {
+            $0.sharing = LibrarySharing(mac: "Bo", name: "Bo", isOnNetwork: { _ in true }, beat: 0.1, patience: 5)
+            try $0.store.dbQueue.write { try $0.execute(sql: "INSERT INTO heldEdit (bookId, since) VALUES (?, CURRENT_TIMESTAMP)", arguments: [id]) }
+        }
+        let ann = LibraryWork(in: h.root.appendingPathComponent(".voxcarrel"), mac: "Ann", name: "Ann's Mac", every: 0.05)
+        h.model.heldEditCount = 1
+        await h.model.catchUpHeldEdits(with: worker)
+        #expect(h.model.alert?.contains("not in the files yet: ") == true && h.model.alert?.contains("Ann's Mac") == true)
+        withExtendedLifetime(ann) {}
+    }
 }

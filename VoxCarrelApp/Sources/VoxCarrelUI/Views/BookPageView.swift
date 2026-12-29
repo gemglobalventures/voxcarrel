@@ -10,11 +10,18 @@ struct BookPageView: View {
 
     @Environment(AppModel.self) private var model
     let detail: BookDetail
+    /// Made with the view and not in its body, which is asked again at every step of work that
+    /// is under way: the description is read from HTML for it.
+    private let page: BookPage
     @State private var descriptionIsOpen = false
     @State private var filesAreShown = false
 
+    init(detail: BookDetail) {
+        self.detail = detail
+        page = BookPage(detail)
+    }
+
     var body: some View {
-        let page = BookPage(detail)
         ScrollView {
             VStack(spacing: 14) {
                 let reasons = detail.attentionLines

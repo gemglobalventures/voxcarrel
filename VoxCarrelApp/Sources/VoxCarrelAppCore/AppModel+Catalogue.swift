@@ -39,6 +39,9 @@ public enum CatalogueText {
             : "The changes made to \(result.caughtUp) books while their drive was away are now in their files."
         return ((result.caughtUp > 0 ? [done] : []) + result.problems).joined(separator: "\n")
     }
+    static func notCaughtUp(_ reason: String) -> String {
+        "The changes made while the drive was away are not in the files yet: \(reason)\nThey are kept, and tried again when the library is next opened."
+    }
     public static let moveTitle = "Keep the Catalogue on This Mac…"
     public static let moveBackTitle = "Move It Back to the Library Folder…"
     public static let movingLabel = "Moving the catalogue…"
@@ -123,11 +126,17 @@ extension AppModel {
         guard heldEditCount > 0, !libraryIsAway else { return }
         let was = busyLabel
         busyLabel = CatalogueText.catchingUpLabel
-        let result = try? await worker.applyHeldEdits()
+        var said: String?
+        do {
+            let result = try await worker.applyHeldEdits()
+            if result.caughtUp > 0 || !result.problems.isEmpty { said = CatalogueText.caughtUp(result) }
+        } catch {
+            said = CatalogueText.notCaughtUp(UserMessage.text(for: error))
+        }
         busyLabel = was
         guard self.worker === worker else { return }
         await reloadAll()
-        if let result, result.caughtUp > 0 || !result.problems.isEmpty { alert = CatalogueText.caughtUp(result) }
+        if let said { alert = said }
     }
 
     /// While the books' drive is away: looks for it every few seconds, and opens the

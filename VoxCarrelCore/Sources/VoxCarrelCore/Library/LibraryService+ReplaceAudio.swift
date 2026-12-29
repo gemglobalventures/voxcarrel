@@ -109,6 +109,7 @@ extension LibraryService {
 
             var change = LibraryChange()
             change.writes = [.init(book: updated, files: newRows)]
+            change.writes[0].bookBefore = book
             change.cutsJournalThrough = try newestBatchInvolving(bookId: bookId, files: oldURLs)
             try beforeCommit?()
             try store.apply(change)

@@ -366,7 +366,7 @@ struct FileStamp: Codable, Equatable {
     func isMoved(from earlier: FileStamp) -> Bool {
         guard size == earlier.size else { return false }
         if self == earlier { return true }
-        let apart = abs(Double(seconds - earlier.seconds) + Double(nanoseconds - earlier.nanoseconds) / 1_000_000_000)
+        let apart = abs(Double(seconds) - Double(earlier.seconds) + (Double(nanoseconds) - Double(earlier.nanoseconds)) / 1_000_000_000)
         return apart < 0.001 || (apart <= 2 && nanoseconds % 10_000_000 == 0)
     }
 

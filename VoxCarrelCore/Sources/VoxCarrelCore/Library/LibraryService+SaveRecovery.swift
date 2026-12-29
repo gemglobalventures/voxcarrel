@@ -31,7 +31,7 @@ struct MovedBook: Codable, Equatable {
 extension LibraryService {
     private static let saveRecordPrefix = "save-", saveRecordSuffix = ".jsonl"
 
-    private func saveRecordURL(_ token: String) -> URL {
+    func saveRecordURL(_ token: String) -> URL {
         layout.hiddenFolder.appendingPathComponent(Self.saveRecordPrefix + token + Self.saveRecordSuffix, isDirectory: false)
     }
 
@@ -39,7 +39,9 @@ extension LibraryService {
     func saveRecordTokens() -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: layout.hiddenFolder.path)) ?? []).sorted().compactMap {
             guard $0.hasPrefix(Self.saveRecordPrefix), $0.hasSuffix(Self.saveRecordSuffix) else { return nil }
-            return String($0.dropFirst(Self.saveRecordPrefix.count).dropLast(Self.saveRecordSuffix.count))
+            let token = String($0.dropFirst(Self.saveRecordPrefix.count).dropLast(Self.saveRecordSuffix.count))
+            // Its undo folder is named by it, and is removed.
+            return Self.isUndoFileName(token) ? token : nil
         }
     }
 
@@ -80,7 +82,7 @@ extension LibraryService {
         try FileManager.default.createDirectory(at: layout.hiddenFolder, withIntermediateDirectories: true)
         let url = saveRecordURL(token)
         let isNew = FileStamp.fileNumber(at: url) == nil
-        let descriptor = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
+        let descriptor = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o644)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         // Begun on a line of its own: the one before can have been cut short.
@@ -201,6 +203,10 @@ extension LibraryService {
         let rows = try store.files(bookId: moved.bookId)
         // Changed since, or no longer in the library: the record is of another time.
         guard !files.isEmpty, Set(rows.map(\.path)).isSuperset(of: files.map(\.from)) else { return .left }
+        guard moved.back.map({ $0.count == files.count }) ?? true else { return .left }
+        // Not one this library could have written, as far as can be told: it is not acted on, and
+        // not thrown away either.
+        guard areOwn(files) else { return .notNow }
         let homes = files.map { recordURL($0.from) }, goals = files.map { recordURL($0.to) }
         do {
             guard let places = try placesNow(of: moved) else { return .unsure }

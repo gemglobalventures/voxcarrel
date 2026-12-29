@@ -269,6 +269,46 @@ final class StoppingFileManager: FileManager, @unchecked Sendable {
         #expect(try service.reconcile() == ReconcileReport())
     }
 
+    /// The entry the file came from is gone by then, and with it the only word of where it was.
+    @Test func aWrittenMergeThatTookAFileFromOutsideIsOnlyTidiedUp() throws {
+        let f = try F()
+        let inside = try f.importNew([try f.makeEPUB("dune.epub")], F.meta("Dune", "Frank Herbert"))
+        let result = try f.service.importItems([
+            ImportItem(candidate: f.candidate([try f.makePDF("loose/notes.pdf")], BookMetadata(title: "Loose Notes"))),
+        ])
+        guard case .needsAttention(let outside) = result.outcomes[0] else {
+            Issue.record("expected it to be catalogued in place")
+            return
+        }
+        f.service.mergeCheckpoint = { if $0 == .committed { throw Stopped() } }
+        #expect(throws: Stopped.self) { try f.service.mergeBooks([inside, outside], keep: inside, roles: [:]) }
+        #expect(hasRecord(f))
+        #expect(try reopened(f).reconcile() == ReconcileReport())
+        #expect(!hasRecord(f))
+    }
+
+    /// A merge another Mac took for cut short and put back is not put back once more.
+    @Test(arguments: [MergeCheckpoint.recorded, .moved, .tagsWritten(3)])
+    func aMergeAnotherMacPutBackStaysAsItIs(_ stage: MergeCheckpoint) throws {
+        let f = try F()
+        func sharing(_ mac: String) -> LibrarySharing {
+            LibrarySharing(mac: mac, name: mac, isOnNetwork: { _ in true }, beat: 0.1, patience: 1)
+        }
+        f.service.sharing = sharing("Ann")
+        let s = try entries(f)
+        let before = try whole(f)
+        let other = try reopened(f)
+        other.sharing = sharing("Bo")
+        f.service.mergeCheckpoint = {
+            guard $0 == stage else { return }
+            try FileManager.default.removeItem(at: f.service.layout.hiddenFolder.appendingPathComponent("working-Ann.json"))
+            #expect(try other.reconcile().recoveredMerge == (stage != .recorded))
+        }
+        #expect(throws: LibraryError.libraryInUse("another Mac")) { try f.service.mergeBooks(s.ids, keep: s.kept, roles: [:]) }
+        #expect(try whole(f) == before)
+        #expect(!hasRecord(f))
+    }
+
     @Test func theCoverTheKeptBookTakesIsSetWhenTheMergeStoppedBeforeItWas() throws {
         let f = try F()
         let s = try entries(f)

@@ -43,7 +43,8 @@ public enum BackupText {
     public static let confirmMessage =
         "Every book's details, series, shelves, highlights and history go back to what they were then. The details "
         + "as they are now are kept as a backup first, so this can be taken back. No file is moved or changed: books "
-        + "imported, moved or renamed since the backup will be found by the library's check as files it does not know."
+        + "imported, moved or renamed since the backup will be found by the library's check as files it does not know. If you put the parts of a book in order since the backup, undo that first: its files "
+        + "keep their new order, and its bookmarks would be at the wrong spots."
 
     public static func last(_ line: BackupLine) -> String { "Last backup: \(line.text)" }
 

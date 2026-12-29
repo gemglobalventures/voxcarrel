@@ -36,6 +36,14 @@ import VoxCarrelFixtures
         return try f.importedId(result.outcomes[0])
     }
 
+    @Test func EC0_aStatusSetWhileItIsMadeStays() throws {
+        let f = try F()
+        let id = try book(f)
+        f.service.beforeCommit = { try LibraryService(store: f.store).setReadStatus(.finished, for: [id]) }
+        _ = try f.service.convertToEPUB(bookId: id, with: FakeConverter())
+        #expect(try f.store.book(id: id)?.readStatus == .finished)
+    }
+
     @Test func EC1_anEPUBIsAddedBesideTheFileItWasMadeFromWhichIsLeftAsItWas() throws {
         let f = try F()
         let id = try book(f)

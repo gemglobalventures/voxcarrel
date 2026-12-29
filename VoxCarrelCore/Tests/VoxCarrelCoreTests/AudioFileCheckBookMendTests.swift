@@ -558,3 +558,17 @@ import VoxCarrelFixtures
         #expect(took < .seconds(13))
     }
 }
+
+/// The length an MP3 states is found twice over, by VoxCarrel and by BookMend, and said once.
+@Suite struct MP3LengthSaidOnceTests {
+    @Test func aWrongLengthOfAnMP3IsVoxCarrelsToSay() throws {
+        let url = try makeTempDir().appendingPathComponent("a.mp3")
+        try MediaFixtures.makeMP3(.wrongHeader()).data.write(to: url)
+        #expect(try QuickCheck.findings(for: url).map(\.fault) == [.wrongLength])
+        #expect(try AudioTagIO.read(url).lengthProblem?.repairable == true)
+        #expect(try AudioFaults.quick(url).isEmpty)
+        // Repaired here, it is right for both.
+        #expect(try MP3HeaderRepair().repair(url) != nil)
+        #expect(try QuickCheck.findings(for: url).isEmpty && AudioTagIO.read(url).lengthProblem == nil)
+    }
+}
