@@ -27,6 +27,8 @@ VoxCarrel organizes your files into a tidy folder layout, writes metadata and co
 
 | | |
 |---|---|
+| ![Audiobook Faults, listing three audiobooks whose files are put together wrongly, with the details of one saying its parts are out of order and a button to put them in order](Screenshots/check-files.webp) | ![Statistics for 2026: nine books, 51 hours, a chart of books by month, and the genres and authors read most](Screenshots/statistics.webp) |
+| **Check Files:** finds audiobooks with faults, and says what is wrong. | **Statistics:** your year of reading and listening. |
 | ![The library as a list, with a series opened to show its books in order](Screenshots/library-list.webp) | ![A book's details open for editing, with title, author, series, genres, tags and rating](Screenshots/edit-form.webp) |
 | **List view:** series expand in reading order. | **Edit:** changes write straight into your files. |
 | ![Up Next, with books in progress, the next book of a series, and one that is missing](Screenshots/up-next.webp) | ![Missing Books, listing the books each series lacks](Screenshots/missing-books.webp) |
