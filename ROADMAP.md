@@ -17,17 +17,28 @@ This file is the one public roadmap. The [README](README.md) points here, and th
 - [x] Parts put in order, and bookmarks go with them (Pro)
 - [x] M4B and M4A parts of different formats made alike (Pro)
 
-## 1.4: Find and tidy books across your drives (next)
+## 1.3.1: Steadier (next)
+
+- [ ] Descriptions shown as plain text, not as code
+- [ ] Your server answers only on the Wi-Fi networks you call home (Pro)
+- [ ] Your place, marks and finished books kept in step with Gleeman more exactly (Pro)
+
+## 1.4: Audiobooks from your own ebooks (planned)
+
+- [ ] An ebook you own, read aloud and made into an audiobook, on your Mac (Pro)
+- [ ] Names checked before it starts, and put right later without making the whole book again (Pro)
+
+## 1.5: Find and tidy books across your drives (planned)
 
 - [ ] Find scattered books across your Mac and network drives
 - [ ] See books by place: which drive or folder each is kept on
-- [ ] Books kept on your Audiobookshelf, Plex or Grimmory server, left where they are, as books on a network drive are
 - [ ] The copies an import set aside, listed with their sizes
 - [ ] Import from a network drive that counts from the start and can be stopped
 - [ ] Zip and rar archives opened in the Inbox
 
 ## Not yet placed
 
+- [ ] Books kept on your Audiobookshelf, Plex or Grimmory server, left where they are, as books on a network drive are
 - [ ] Highlights from Apple Books, from the notes in a PDF, and from more readers
 - [ ] More for comics: details written into the file, manga, reading orders
 - [ ] More identifiers on a book, with ISBN and ASIN linked
